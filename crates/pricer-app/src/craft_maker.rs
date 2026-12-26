@@ -148,6 +148,23 @@ fn work_out(kit: &Kit, q: &Question, stop: &(dyn Fn() -> bool + Sync)) -> Done {
     Some((answer, Some(plans)))
 }
 
+/// Whether an item's rolls are still about what `m` gives: within half as
+/// much again of its best and half of its least. A tier that was reworked
+/// altogether kept only its name, and isn't what the player saw.
+fn near(m: &ModDef, lines: &[String]) -> bool {
+    let rolls: Vec<f64> = lines
+        .iter()
+        .flat_map(|l| pricer_core::numbers::numbers(l))
+        .map(|n| n.value.abs())
+        .collect();
+    rolls.len() == m.stats.len()
+        && m.stats.iter().zip(&rolls).all(|(s, &roll)| {
+            // "20% reduced" is a negative roll shown without its sign.
+            let (a, b) = (s.min.unsigned_abs() as f64, s.max.unsigned_abs() as f64);
+            roll >= a.min(b) * 0.5 && roll <= a.max(b) * 1.5
+        })
+}
+
 struct Working {
     stop: Arc<AtomicBool>,
     done: Arc<Mutex<Option<Done>>>,
@@ -441,12 +458,14 @@ impl Maker {
             let exact = known.iter().find(|k| m.id.as_ref() == Some(&k.id));
             // An item from before a patch can have rolls its tier no longer
             // gives. What is wanted is a new one, so the tier of that name
-            // as it is today will do, when the name means only one kind.
+            // as it is today will do, when the name means only one kind and
+            // its rolls are still about as good.
             let named = || {
                 let mut same = known
                     .iter()
                     .filter(|k| !m.name.is_empty() && k.affix == m.affix && k.name == m.name);
-                same.next().filter(|_| same.next().is_none())
+                same.next()
+                    .filter(|k| same.next().is_none() && near(k, &m.lines))
             };
             match exact.or_else(named) {
                 Some(k) => picks.push(k.id.clone()),
@@ -733,7 +752,7 @@ mod tests {
         m.open = true;
         m.bring(ring(
             80,
-            "{ Suffix Modifier \"Chaos1\" (Tier: 1) }\n+45 to Chaos Resistance\n\
+            "{ Suffix Modifier \"Chaos1\" (Tier: 1) }\n+24 to Chaos Resistance\n\
              { Suffix Modifier \"of Old\" (Tier: 1) }\n+9 to Spirit\n",
         ));
         m.tick(&kit, "Ctrl+D", || {});
@@ -741,6 +760,14 @@ mod tests {
         assert_eq!(m.not_copied, ["+9 to Spirit"]);
         m.start_over();
         assert!(m.not_copied.is_empty());
+        // Four times what the tier gives now: no longer the same thing.
+        m.bring(ring(
+            80,
+            "{ Suffix Modifier \"Chaos1\" (Tier: 1) }\n+80 to Chaos Resistance\n",
+        ));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert_eq!(m.picks, ["Life1"]);
+        assert_eq!(m.not_copied, ["+80 to Chaos Resistance"]);
     }
 
     /// Nothing can be made of a Normal ring when none of the orbs that begin

@@ -187,7 +187,7 @@ fn left(
     wanted(ui, m, kit, act);
     if !m.not_copied.is_empty() {
         ui.add_space(4.0);
-        ui.label(RichText::new("Not taken over, since nothing known adds it:").color(BAD));
+        ui.label(RichText::new("Not taken over, as nothing known rolls like it:").color(BAD));
         for line in &m.not_copied {
             ui.label(RichText::new(line).color(MUTED));
         }
