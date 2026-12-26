@@ -4679,6 +4679,7 @@ fn listing_buttons(
     // button (its own scope) got only the width left
     // over, and "Travel" ran down it a letter a line.
     if !bought.seller().is_empty() {
+        super::picture::name(ui.ctx(), bought.seller());
         ui.label(
             RichText::new(format!("sold by {}", bought.seller()))
                 .small()

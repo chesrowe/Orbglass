@@ -942,6 +942,7 @@ fn live(ui: &mut Ui, alerts: &[LiveAlert], icons: &mut Icons, height: f32) -> Op
                                 }
                             }
                             ui.label(&h.title);
+                            super::picture::name(ui.ctx(), &h.seller);
                             ui.label(RichText::new(&h.seller).small().color(MUTED));
                             ui.end_row();
                         }

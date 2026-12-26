@@ -9,7 +9,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard,
-    SetClipboardData,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -146,6 +146,22 @@ pub fn restore(saved: &Saved) -> Result<(), String> {
     result
 }
 
+/// Puts a picture on the clipboard: as Windows has them (`dib`), which every
+/// program takes, and as a PNG, which browsers and chat programs like better.
+pub fn put_picture(dib: &[u8], png: &[u8]) -> Result<(), String> {
+    const CF_DIB: u32 = 8;
+    // SAFETY: a static, NUL-terminated name.
+    let png_format = unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) };
+    let mut formats = vec![(CF_DIB, dib.to_vec())];
+    if png_format != 0 {
+        formats.push((png_format, png.to_vec()));
+    }
+    restore(&Saved {
+        formats,
+        incomplete: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,7 +184,6 @@ mod tests {
     #[test]
     #[ignore = "uses the real clipboard"]
     fn text_and_binary_formats_come_back() {
-        use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
         let original = save().expect("the clipboard opens");
         // SAFETY: a static, NUL-terminated name.
         let custom = unsafe { RegisterClipboardFormatW(windows::core::w!("poe2-pricer-test")) };

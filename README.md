@@ -77,6 +77,8 @@ hand is in [`docs/manual-checks.md`](docs/manual-checks.md).
 - **[Campaign tracker](#campaign-tracker-and-the-games-log).** Every
   missable permanent reward and quest item, act by act, ticked by itself
   from the game's log.
+- **[Share a picture](#share-a-picture).** The camera button on every
+  window copies a picture of it to paste to a friend, names covered.
 - **Looks like the game.** Fonts, tooltip frames, item pictures and
   currency icons are read from your game install (read-only). Wherever a
   window names a skill, the skill's own icon from the game's skill bar is
@@ -522,6 +524,19 @@ small arrow on the current tab lifts it out into a window of its own, to
 see both at once; closing that window (or its "Put back" button) puts the
 tab back. A search goes on while you look at another tab or close the
 window: its tab and the menu's row say "working", then "ready".
+
+### Share a picture
+
+Every window has a small camera in its title bar, and the price panel one
+beside its x. Press it and a picture of that window, as you see it, is on the
+clipboard: paste it into Discord or anywhere else with Ctrl+V. The note that
+comes up also saves it as a file (in your Pictures, in the folder Orbglass).
+
+Names are covered in the picture: account names (sellers' and your own), your
+characters, email addresses and your Windows user name. When a name was
+covered, the note has **Copy with names** for that one picture; the next one
+has them covered again. Words you wrote yourself, such as a build's notes, are
+only covered where they hold one of those names, so look before you send.
 
 ### Market at a glance
 

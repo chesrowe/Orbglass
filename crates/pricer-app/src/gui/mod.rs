@@ -40,6 +40,7 @@ mod no_build;
 mod optimizer;
 mod pack_grid;
 mod panel;
+mod picture;
 mod placed;
 mod pob_config;
 mod preview;
@@ -2172,6 +2173,7 @@ impl App {
 
         // Size the window to the panel (its scroll bar too), at its saved place.
         let panel_rect = shown.response.rect;
+        picture::finish(&ctx, panel_rect);
         let px = |points: f32| (points * ppp).ceil() as i32;
         let panel_size = (px(panel_rect.width()), px(panel_rect.height()));
         // Placed by the panel alone, so a tooltip never moves it (out from
@@ -2669,6 +2671,7 @@ fn searched(content: &mut Content, result: Result<Box<TradeQuote>, NetError>) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.keep_pictures(&ctx);
         self.keep_window_hotkeys();
         self.keep_recap_key();
         self.keep_timer_key();
