@@ -441,40 +441,58 @@ mod tests {
             AssignProcessToJobObject(job, GetCurrentProcess()).unwrap();
         }
         let dir = tempfile::tempdir().unwrap();
-        // PowerShell stands in for the search: it needs no PoB, stays a
-        // while, and takes the `--log` put after it for a comment.
-        let said = dir.path().join("said.txt");
-        let script = format!(
-            "Set-Content '{}' $env:RUST_TEST_SAYS; Start-Sleep 60 #",
-            said.display()
-        );
+        // A script stands in for the search: it needs no PoB, stays a while
+        // and minds no `--log` put after it. Not PowerShell or cmd, which
+        // end at once without a console, as the search has none.
+        let script = dir.path().join("a search.js");
+        std::fs::write(
+            &script,
+            "var said = new ActiveXObject('Scripting.FileSystemObject')\
+             .CreateTextFile(WScript.Arguments(0));\
+             said.Write(new ActiveXObject('WScript.Shell')\
+             .ExpandEnvironmentStrings('%RUST_TEST_SAYS%'));\
+             said.Close(); WScript.Sleep(60000);",
+        )
+        .unwrap();
         // SAFETY: this test runs alone in its process.
         unsafe { std::env::set_var("RUST_TEST_SAYS", "our environment") };
-        let args = ["-NoProfile", "-Command", &script].map(Into::into);
+        let exe = Path::new(r"C:\Windows\System32\wscript.exe");
         let log = dir.path().join("the log.txt");
-        let exe = Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
-        let (pid, on_its_own) = apart(exe, &args, &log).unwrap();
-        assert!(on_its_own);
-        // SAFETY: a process just started; the handle is closed once.
-        unsafe {
-            let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).unwrap();
-            assert!(!in_a_job(p), "still in a job");
-            let _ = CloseHandle(p);
-            let (mut its, mut ours) = (0, 1);
-            ProcessIdToSessionId(pid, &raw mut its).unwrap();
-            ProcessIdToSessionId(std::process::id(), &raw mut ours).unwrap();
-            assert_eq!(its, ours, "another session can't see the game's window");
+        // As the app does it, whichever way out this system allows; then
+        // the last one, which the first may not have needed.
+        for windows_starts_it in [false, true] {
+            let said = dir.path().join(format!("said {windows_starts_it}.txt"));
+            let args: Vec<std::ffi::OsString> =
+                vec!["//B".into(), script.clone().into(), said.clone().into()];
+            let pid = if windows_starts_it {
+                by_windows(exe, &args, &log).unwrap()
+            } else {
+                let (pid, on_its_own) = apart(exe, &args, &log).unwrap();
+                assert!(on_its_own);
+                pid
+            };
+            // SAFETY: a process just started; the handle is closed once.
+            unsafe {
+                let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).unwrap();
+                assert!(!in_a_job(p), "still in a job");
+                let _ = CloseHandle(p);
+                let (mut its, mut ours) = (0, 1);
+                ProcessIdToSessionId(pid, &raw mut its).unwrap();
+                ProcessIdToSessionId(std::process::id(), &raw mut ours).unwrap();
+                assert_eq!(its, ours, "another session can't see the game's window");
+            }
+            let began = std::time::Instant::now();
+            while !std::fs::read_to_string(&said).is_ok_and(|t| t == "our environment") {
+                assert!(
+                    began.elapsed().as_secs() < 30,
+                    "not our environment: {:?}",
+                    std::fs::read_to_string(&said)
+                );
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            let _ = Command::new("taskkill")
+                .args(["/F", "/PID", &pid.to_string()])
+                .status();
         }
-        let began = std::time::Instant::now();
-        while !std::fs::read_to_string(&said).is_ok_and(|t| t.contains("our environment")) {
-            assert!(
-                began.elapsed().as_secs() < 50,
-                "it never got our environment"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-        let _ = Command::new("taskkill")
-            .args(["/F", "/PID", &pid.to_string()])
-            .status();
     }
 }
