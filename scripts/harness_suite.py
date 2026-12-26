@@ -99,7 +99,8 @@ def on_screen(out: Path) -> str:
     widgets = json.loads(path.read_text(encoding="utf-8"))
     shown = [w.get("label") or w.get("value") for w in widgets if w.get("bounds")]
     text = " | ".join(" ".join(t.split()) for t in shown if t and t.strip())
-    return text if len(text) <= 4000 else text[:4000] + " ..."
+    # Both ends of a long screen: what a script was after can be at the bottom.
+    return text if len(text) <= 6000 else f"{text[:2000]} ... {text[-4000:]}"
 
 
 def judge(meta: dict, done, steps: list) -> str | None:

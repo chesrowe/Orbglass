@@ -295,31 +295,43 @@ fn stop(file: &Path, state: &LongState, wait: Duration) -> Result<()> {
     }
 }
 
-/// Starts a search again with its own set-up, and waits until it says it's
-/// going: PoB takes a while to load, and may say no. `file` is where it's
-/// kept from then on (one from before set-ups named their skill gets a
-/// name of its own when it starts from nothing).
-fn go_on(req: &Request, file: &mut PathBuf, state: &LongState) -> Result<String> {
+/// Starts a search again with its own set-up, on as many `workers` as it had
+/// unless told, without waiting to see it go (the phone page looks again).
+pub fn start_again(
+    config_file: &Path,
+    cache_dir: &Path,
+    file: &Path,
+    state: &LongState,
+    workers: Option<u32>,
+) -> Result<long_start::Started> {
     // A dead search's program can leave this behind, and `run` only clears
     // it once PoB has loaded.
     let _ = std::fs::remove_file(crate::long_search::stop_path(file));
     let options = long_start::Options {
         // Before the number was kept: as many as had begun. One without a
         // first answer only means the others were still waiting for it.
-        workers: req.workers.or(state.worker_count).or_else(|| {
+        workers: workers.or(state.worker_count).or_else(|| {
             u32::try_from(state.workers.len())
                 .ok()
                 .filter(|n| (*n > 1 || state.seed.is_some()) && state.focus.is_none())
         }),
         no_pause: state.never_pauses,
     };
-    let started = long_start::start(
-        &req.config_file,
-        &req.cache_dir,
+    long_start::start(
+        config_file,
+        cache_dir,
         Path::new(&state.build),
         &state.ask,
         &options,
-    )?;
+    )
+}
+
+/// Starts a search again with its own set-up, and waits until it says it's
+/// going: PoB takes a while to load, and may say no. `file` is where it's
+/// kept from then on (one from before set-ups named their skill gets a
+/// name of its own when it starts from nothing).
+fn go_on(req: &Request, file: &mut PathBuf, state: &LongState) -> Result<String> {
+    let started = start_again(&req.config_file, &req.cache_dir, file, state, req.workers)?;
     let began = Instant::now();
     loop {
         if crate::long_search::read(&started.state)

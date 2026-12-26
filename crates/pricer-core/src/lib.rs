@@ -61,6 +61,7 @@ pub mod pob_items;
 pub mod pob_skills;
 pub mod pob_tree;
 pub mod price;
+pub mod price_history;
 pub mod pseudo;
 pub mod query;
 pub mod quick;

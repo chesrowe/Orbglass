@@ -38,6 +38,7 @@ mod maps;
 mod optimize;
 mod passives;
 mod paths;
+mod phone;
 mod planner;
 mod pob;
 mod pob_calc;
@@ -263,6 +264,10 @@ enum Command {
         /// Show at most this many items.
         #[arg(long, default_value_t = 25)]
         top: usize,
+        /// Instead of the board: what this item of it cost and how many were
+        /// traded, day by day this league.
+        #[arg(long, value_name = "NAME")]
+        history: Option<String>,
     },
     /// What the game's log (Client.txt) says lately: areas entered,
     /// level-ups, deaths, whispers and buyers, trades, rewards, NPC speech.
@@ -1295,6 +1300,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// The phone page without the overlay, until stopped (Ctrl+C): on this PC
+    /// alone, with a code printed to sign in with. In the overlay it is
+    /// turned on in the Settings.
+    Phone {
+        /// The port (default: the config's; 0: any free one).
+        #[arg(long)]
+        port: Option<u16>,
+    },
     /// Your own items for sale, as the trade site lists them (one search,
     /// then ten listings a fetch, spaced out).
     Shop {
@@ -1531,13 +1544,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
             league,
             json,
             top,
+            history,
         }) => {
             let config = load_config(&config_path)?.config;
             let tab = pricer_core::market::tab(&tab).ok_or_else(|| {
                 let names: Vec<&str> = pricer_core::market::TABS.iter().map(|t| t.label).collect();
                 anyhow::anyhow!("no tab {tab:?}; try one of {}", names.join(", "))
             })?;
-            check::market(&config, &paths.cache_dir, tab, league, json, top)?;
+            match history {
+                Some(name) => {
+                    check::price_history(&config, &paths.cache_dir, tab, league, json, &name)?;
+                }
+                None => check::market(&config, &paths.cache_dir, tab, league, json, top)?,
+            }
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Harness {
@@ -1772,6 +1791,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 rotation,
                 json,
             })?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::Phone { port }) => {
+            let config = load_config(&config_path)?.config;
+            let port = port.unwrap_or(config.phone_port);
+            phone::run(config, config_path.clone(), paths.cache_dir.clone(), port)?;
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Flips {

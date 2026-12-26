@@ -1,0 +1,107 @@
+name: Guarding the gauntlet
+
+# Says which existing tests a pull request weakens, changes or takes away
+# (scripts/test_guard.py). Ches, 2026-12-26: new tests are free; a changed or
+# removed one Ches wants to see, with a reason, judged by someone other than
+# the agent that made it.
+#
+# REPORT ONLY: it blocks nothing and never fails a pull request. Ches hasn't
+# yet chosen how a yes is given; until then it must stay so.
+#
+# Why `pull_request_target`: GitHub then runs main's copy of this file and of
+# the scripts, so a pull request can't edit the guard that looks at it. That
+# is only safe while NOTHING from the pull request is run: its commits are
+# fetched and read as data, never checked out, built or imported. Don't add a
+# step that does.
+#
+# Where to read it: the run's own summary page. Only the run can write it. The
+# comment on the pull request is a copy for convenience: anyone with the
+# owner's login could edit that.
+on:
+  pull_request_target:
+    # "edited", as the reason is read from the pull request's text.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: test-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Tests changed or removed (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.pull_request.number }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      BASE: ${{ github.event.pull_request.base.sha }}
+      # Through the environment, never written into a command: it is whatever
+      # the author typed.
+      BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # main's copy (the default for this trigger, said to be sure).
+          ref: ${{ github.event.repository.default_branch }}
+          # All of it: the place where the branch left main has to be found.
+          fetch-depth: 0
+          persist-credentials: false
+      # The fresh reviewer needs a key of Ches's. Without one the report comes
+      # without its notes.
+      - name: Compare the tests
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.GAUNTLET_ANTHROPIC_KEY }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin "+refs/pull/$NUMBER/head:refs/guard/head"
+          # From where the branch left main, so that main's own changes since
+          # aren't laid at this pull request's door.
+          from="$(git merge-base "$BASE" "$HEAD")"
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.md"
+          review=()
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            pip install -q --user --break-system-packages anthropic==2.25.0
+            review=(--review)
+          fi
+          # -I: Python takes nothing from the folder it runs in. It also hides
+          # packages installed for the user, so they are named.
+          python3 -I -c '
+          import runpy, site, sys
+          sys.path.append(site.getusersitepackages())
+          sys.argv = sys.argv[1:]
+          runpy.run_path(sys.argv[0], run_name="__main__")
+          ' scripts/test_guard.py --base "$from" --head "$HEAD" --body "$RUNNER_TEMP/body.md" \
+            "${review[@]}" --out "$RUNNER_TEMP/report.md" --json "$RUNNER_TEMP/report.json"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+      # A message only for what matters most: a test gone or switched off, a
+      # check lost, the runner edited, or one the reviewer calls weaker. Of the
+      # last 50 pull requests 7 had one; a comment on all 32 with any edit would soon be
+      # read by nobody. One comment, kept up to date.
+      - name: Say so on the pull request
+        run: |
+          set -euo pipefail
+          serious="$(jq .serious "$RUNNER_TEMP/report.json")"
+          mark="<!-- guarding-the-gauntlet -->"
+          old="$(gh api --paginate "repos/$REPO/issues/$NUMBER/comments?per_page=100" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$mark\"))) | .id" | head -n 1)"
+          if [ "$serious" = 0 ] && [ -z "$old" ]; then exit 0; fi
+          {
+            echo "$mark"
+            echo "## Guarding the gauntlet"
+            echo
+            echo "Report only: nothing is blocked. [The run's own page]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID) has the copy nobody can edit."
+            echo
+            # GitHub refuses a comment over 65,536 characters.
+            head -c 60000 "$RUNNER_TEMP/report.md"
+          } > "$RUNNER_TEMP/comment.md"
+          if [ -n "$old" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$old" -F "body=@$RUNNER_TEMP/comment.md" --silent
+          else
+            gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F "body=@$RUNNER_TEMP/comment.md" --silent
+          fi
