@@ -130,6 +130,7 @@ impl Player {
         let m = s.replay.moment(s.at);
         json!({
             "open": true,
+            "problem": null,
             "at": s.at,
             "playing": s.playing,
             "speed": self.speed,
