@@ -219,7 +219,7 @@ fn left(
             .color(MUTED),
     );
     ui.add_space(10.0);
-    let wide = vec2(ui.available_width().min(360.0), 34.0);
+    let wide = vec2(ui.available_width(), 34.0);
     if button(ui, "button-green", wide, "Try it in the simulator")
         .on_hover_text("Opens the item in the next tab, where trying costs nothing")
         .clicked()
@@ -513,15 +513,15 @@ fn result(ui: &mut Ui, i: usize, r: &Outcome, a: &Advisor, icons: &mut Icons, ac
         ui.with_layout(right_side(), |ui| {
             money(ui, icons, &a.money(r.worth), WHITE, Some(15.0));
             let then = if r.keep_going {
-                "keep going: worth about"
+                "go on: worth about"
             } else {
-                "sell it for about"
+                "sells for about"
             };
             ui.label(caps(ui, then, 13.0).color(MUTED));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 let words = egui::Button::selectable(open, RichText::new(&what).color(PRICE));
                 if ui
-                    .add(words.truncate())
+                    .add(words.wrap())
                     .on_hover_text("Click if this is what you got, and pick it from the list")
                     .clicked()
                 {
@@ -593,7 +593,7 @@ fn others(
                 ui.label(caps(ui, "costs", 13.0).color(MUTED));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     let name = egui::Label::new(caps(ui, &c.name, 15.0).color(WHITE));
-                    ui.add(name.truncate().selectable(false));
+                    ui.add(name.wrap().selectable(false));
                 });
             });
         });
@@ -640,7 +640,9 @@ fn losing(share: f64) -> String {
     }
 }
 
-/// A profit or a loss, its sign and colour with it.
+/// A profit or a loss, its sign and colour with it. The sign is part of the
+/// amount's own text: these stand in rows filled from the right, where a
+/// label of its own ended up behind the number ("4.9+").
 fn signed(ui: &mut Ui, icons: &mut Icons, a: &Advisor, exalted: f64, size: f32) {
     let m = a.money(exalted.abs());
     let (sign, colour) = if exalted < 0.0 {
@@ -648,10 +650,25 @@ fn signed(ui: &mut Ui, icons: &mut Icons, a: &Advisor, exalted: f64, size: f32) 
     } else {
         ("+", GOOD)
     };
+    let icon = icons.get(ui.ctx(), &m.currency);
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 1.0;
-        ui.label(RichText::new(sign).color(colour).size(size).strong());
-        money(ui, icons, &m, colour, Some(size));
+        ui.spacing_mut().item_spacing.x = 2.0;
+        // Without its picture the currency is named.
+        let words = if icon.is_some() {
+            pricer_core::price::amount_text(m.amount)
+        } else {
+            m.to_string()
+        };
+        ui.label(
+            RichText::new(format!("{sign}{words}"))
+                .color(colour)
+                .size(size)
+                .strong(),
+        );
+        if let Some(icon) = &icon {
+            ui.add(egui::Image::new(icon).fit_to_exact_size(egui::Vec2::splat(size * 1.35)))
+                .on_hover_text(&m.currency);
+        }
     });
 }
 

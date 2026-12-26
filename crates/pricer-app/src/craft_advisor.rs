@@ -236,9 +236,11 @@ pub(crate) fn shown(exalted: f64, rates: Option<&Rates>) -> Money {
     // Whole orbs: these are averages, and a decimal would claim more.
     if money.currency == "exalted" && money.amount >= 10.0 {
         money.amount = money.amount.round();
-    } else {
+    } else if money.amount >= 0.1 {
         money.amount = (money.amount * 10.0).round() / 10.0;
     }
+    // Less than that is shown as it is (0.021): a plain orb rounded to 0
+    // read as free.
     money.amount *= exalted.signum();
     money
 }

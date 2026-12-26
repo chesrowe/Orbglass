@@ -71,7 +71,7 @@ struct Question {
 
 type Done = Option<(Answer, Option<Arc<Plans>>)>;
 
-fn work_out(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Done {
+fn work_out(kit: &Kit, q: &Question, stop: &(dyn Fn() -> bool + Sync)) -> Done {
     // The same luck every time: the answer changes with the item and the
     // prices, never by itself.
     const SEED: u64 = 1;

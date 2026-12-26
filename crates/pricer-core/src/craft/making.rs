@@ -8,10 +8,11 @@
 //! others fill its prefixes and suffixes. That leaves some hundreds of
 //! different states instead of billions of items. For each one, every orb,
 //! omen, essence, bone and mark the simulator knows is followed to
-//! everything it can do, with its odds; the rules are
-//! [`Session`]'s, so there is one set of them in the app. Then the cheapest thing to do in each state is worked out exactly, given that the
-//! item can always be thrown away and another base bought (policy
-//! iteration, a standard method for "what to do next" under chance).
+//! everything it can do, with its odds; the rules are [`Session`]'s, so
+//! there is one set of them in the app. Then the cheapest thing to do in
+//! each state is worked out exactly, given that the item can always be
+//! thrown away and another base bought (policy iteration, a standard method
+//! for "what to do next" under chance).
 //!
 //! What a state leaves out can matter: which junk modifier it is decides
 //! what an Omen of Whittling removes, say. So the plan is then played out
@@ -25,9 +26,11 @@
 //! they come) and Upgrading Forgemarks.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::advisor::{Bench, Costs, Move, Use, wordless};
 use super::coe::CoeData;
+use super::desc::Descriptions;
 use super::forge::{Mark, Material};
 use super::kit::{Kit, Pool};
 use super::omens::OmenKind;
@@ -40,6 +43,9 @@ use crate::item::ParsedItem;
 /// How many different states are followed at most: past this the goal has
 /// too many modifiers to work out in a few seconds.
 const MOST_STATES: usize = 12_000;
+/// How many of them are followed before what they led to is put together:
+/// enough that the threads are kept busy, few enough to stop soon.
+const BATCH: usize = 256;
 /// How many times a reveal's options are drawn to learn its odds.
 const REVEALS: usize = 1500;
 /// How many times a plan is played out, and the steps all runs of one plan
@@ -246,6 +252,7 @@ const VEILED: Token = 2;
 const MARKED: Token = 4;
 const GOT: Token = 10; // + its place in the goal
 const TOO_LOW: Token = 20;
+const FRACTURED: Token = 1 << 10;
 
 /// Which of the wanted modifiers a token is, when it is one.
 fn got(t: Token) -> Option<usize> {
@@ -286,7 +293,7 @@ fn token(goal: &Goal, m: &ItemMod) -> Token {
     class
         | Token::from(m.crafted) << 8
         | Token::from(m.desecrated) << 9
-        | Token::from(m.fractured) << 10
+        | if m.fractured { FRACTURED } else { 0 }
 }
 
 type Key = (u8, Vec<Token>);
@@ -428,20 +435,50 @@ pub fn bench<'a>(kit: &'a Kit, pool: &Pool, goal: &Goal, session: &Session) -> B
     bench
 }
 
+/// How many threads the sums may use: half of the computer's, for the game
+/// may be running beside them.
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 8))
+}
+
 struct Planner<'a, 'b> {
     bench: &'b Bench<'a>,
     goal: &'b Goal,
-    costs: &'b Costs,
     moves: Vec<Move>,
     /// Their places, by what they use up.
     move_of: HashMap<Vec<String>, usize>,
     states: Vec<State>,
     index: HashMap<Key, usize>,
     unpriced: Vec<String>,
+}
+
+/// What follows moves from one state after another. Each thread has its own,
+/// kept from batch to batch for what it remembers. Nothing it finds hangs on
+/// which thread found it, so the same question gets the same answer.
+struct Walker<'a, 'b> {
+    bench: &'b Bench<'a>,
+    goal: &'b Goal,
+    costs: &'b Costs,
+    /// Sorts of move not tried, when there is too much to work out.
+    without: &'b [Sort],
+    seed: u64,
+    wordless: Descriptions,
     /// The odds of a reveal, by the bone and its omens, the hidden
     /// modifier's side and what else is on that side.
-    reveals: HashMap<(usize, Vec<Token>), Odds>,
+    reveals: HashMap<(Vec<String>, Vec<Token>), Odds>,
+    /// What each modifier is for the goal, by id.
+    classes: HashMap<String, Token>,
     dice: Dice,
+    unpriced: Vec<String>,
+}
+
+/// A move from a state, and where it can lead.
+struct Found {
+    what: Move,
+    /// What it uses up, which is also what tells it from other moves.
+    uses: Vec<String>,
+    cost: f64,
+    ends: Vec<(Key, Session, f64)>,
 }
 
 impl Planner<'_, '_> {
@@ -464,6 +501,114 @@ impl Planner<'_, '_> {
         at
     }
 
+    /// Follows every move from every state that can be come to. `Ok(false)`:
+    /// there are too many.
+    fn explore(
+        &mut self,
+        costs: &Costs,
+        without: &[Sort],
+        seed: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<bool, No> {
+        // The first is the Normal base, the second what is in hand.
+        let own = &self.states[self.states.len().min(2) - 1].key.1;
+        let own_stuck = own.iter().any(stuck);
+        let mut walkers: Vec<Walker> = (0..threads())
+            .map(|_| Walker {
+                bench: self.bench,
+                goal: self.goal,
+                costs,
+                without,
+                seed,
+                wordless: wordless(),
+                reveals: HashMap::new(),
+                classes: HashMap::new(),
+                dice: Dice::new(seed),
+                unpriced: Vec::new(),
+            })
+            .collect();
+        let mut from = 0;
+        while from < self.states.len() {
+            if stop() {
+                return Err(No::Stopped);
+            }
+            if self.states.len() > MOST_STATES {
+                return Ok(false);
+            }
+            // Side by side, a batch at a time; what they found is put
+            // together in the states' order.
+            let to = self.states.len().min(from + BATCH);
+            let batch = &self.states[from..to];
+            let next = AtomicUsize::new(0);
+            let mut found: Vec<(usize, Vec<Found>)> = std::thread::scope(|scope| {
+                let running: Vec<_> = walkers
+                    .iter_mut()
+                    .map(|w| {
+                        let next = &next;
+                        scope.spawn(move || {
+                            let mut out = Vec::new();
+                            while let i = next.fetch_add(1, Ordering::Relaxed)
+                                && let Some(state) = batch.get(i)
+                            {
+                                // A fractured modifier can't be taken off:
+                                // one that isn't wanted is in the way for
+                                // good, so that item is left. Not when the
+                                // player's own came with it.
+                                let spoilt = !own_stuck && state.key.1.iter().any(stuck);
+                                if !state.done && !spoilt {
+                                    out.push((from + i, w.all(state, from + i)));
+                                }
+                            }
+                            out
+                        })
+                    })
+                    .collect();
+                running
+                    .into_iter()
+                    .flat_map(|t| t.join().expect("a planner's thread"))
+                    .collect()
+            });
+            found.sort_by_key(|(at, _)| *at);
+            for (at, moves) in found {
+                for f in moves {
+                    let does = self.number(f.what, f.uses);
+                    let to = f
+                        .ends
+                        .into_iter()
+                        .map(|(_, s, p)| (self.state(s), p))
+                        .collect();
+                    self.states[at].choices.push(Choice {
+                        does,
+                        cost: f.cost,
+                        to,
+                    });
+                }
+            }
+            from = to;
+        }
+        for name in walkers.into_iter().flat_map(|w| w.unpriced) {
+            if !self.unpriced.contains(&name) {
+                self.unpriced.push(name);
+            }
+        }
+        self.unpriced.sort();
+        Ok(true)
+    }
+
+    fn number(&mut self, m: Move, uses: Vec<String>) -> usize {
+        *self.move_of.entry(uses).or_insert_with(|| {
+            self.moves.push(m);
+            self.moves.len() - 1
+        })
+    }
+}
+
+/// A fractured modifier that isn't wanted.
+fn stuck(t: &Token) -> bool {
+    t & FRACTURED != 0 && got(*t).is_none()
+}
+
+impl Walker<'_, '_> {
     /// The moves worth trying on the item.
     fn tried(&self, s: &Session) -> Vec<Move> {
         let mut out = self.bench.moves(s);
@@ -475,6 +620,7 @@ impl Planner<'_, '_> {
         {
             out.push(fracture);
         }
+        out.retain(|m| !self.without.contains(&sort(m)));
         out.retain(|m| match &m.what {
             // Only for its own modifier; as a dearer Regal it isn't.
             Use::Essence(def) => self.bench.kit.coe.essence(&def.id).is_some_and(|e| {
@@ -491,86 +637,66 @@ impl Planner<'_, '_> {
         out
     }
 
-    /// Follows every move from every state that can be come to.
-    fn explore(&mut self, stop: &dyn Fn() -> bool) -> Result<(), No> {
-        let mut at = 0;
-        while at < self.states.len() {
-            if stop() {
-                return Err(No::Stopped);
-            }
-            if self.states.len() > MOST_STATES {
-                return Err(No::Cannot(
-                    "That is too much to work out at once. Ask for fewer modifiers.".into(),
-                ));
-            }
-            if self.states[at].done {
-                at += 1;
-                continue;
-            }
-            let from = self.states[at].session.clone();
-            let have = count(&self.states[at].key);
-            let mut choices = Vec::new();
-            for m in self.tried(&from) {
-                let uses = m.uses(&self.bench.data);
-                let mut cost = 0.0;
-                let mut priced = true;
-                for u in &uses {
-                    match self.costs.get(u) {
-                        Some(c) => cost += c,
-                        None => {
-                            priced = false;
-                            if !self.unpriced.contains(u) {
-                                self.unpriced.push(u.clone());
-                            }
+    /// Every move from `state` (the `at`th), followed.
+    fn all(&mut self, state: &State, at: usize) -> Vec<Found> {
+        self.dice = Dice::new(self.seed ^ (at as u64) << 32);
+        let have = count(&state.key);
+        let mut out = Vec::new();
+        for m in self.tried(&state.session) {
+            let mut uses = m.uses(&self.bench.data);
+            let mut cost = 0.0;
+            let mut priced = true;
+            for u in &uses {
+                match self.costs.get(u) {
+                    Some(c) => cost += c,
+                    None => {
+                        priced = false;
+                        if !self.unpriced.contains(u) {
+                            self.unpriced.push(u.clone());
                         }
                     }
                 }
-                if !priced {
-                    continue;
-                }
-                let does = self.number(&m, uses);
-                let Some(ends) = self.follow(&from, does) else {
-                    continue;
-                };
-                // These are dear, and only for what they add: one that adds
-                // nothing wanted only makes more states to work through.
-                let adds = matches!(m.what, Use::Bone(..) | Use::Essence(_) | Use::Reforge(..));
-                if adds && !ends.iter().any(|(k, ..)| count(k) > have) {
-                    continue;
-                }
-                let to = ends
-                    .into_iter()
-                    .map(|(_, s, p)| (self.state(s), p))
-                    .collect();
-                choices.push(Choice { does, cost, to });
             }
-            self.states[at].choices = choices;
-            at += 1;
+            if !priced {
+                continue;
+            }
+            // The two that use nothing up are told apart by name.
+            match m.what {
+                Use::Reveal => uses.insert(0, "reveal".into()),
+                Use::Bench => uses.insert(0, "bench".into()),
+                _ => {}
+            }
+            let Some(ends) = self.follow(&state.session, &m, &uses) else {
+                continue;
+            };
+            // These are dear, and only for what they add: one that adds
+            // nothing wanted only makes more states to work through.
+            let adds = matches!(m.what, Use::Bone(..) | Use::Essence(_) | Use::Reforge(..));
+            if adds && !ends.iter().any(|(k, ..)| count(k) > have) {
+                continue;
+            }
+            out.push(Found {
+                what: m,
+                uses,
+                cost,
+                ends,
+            });
         }
-        Ok(())
-    }
-
-    fn number(&mut self, m: &Move, mut uses: Vec<String>) -> usize {
-        // The two that use nothing up are told apart by name.
-        match m.what {
-            Use::Reveal => uses.insert(0, "reveal".into()),
-            Use::Bench => uses.insert(0, "bench".into()),
-            _ => {}
-        }
-        *self.move_of.entry(uses).or_insert_with(|| {
-            self.moves.push(m.clone());
-            self.moves.len() - 1
-        })
+        out
     }
 
     /// Everything a move can do to the item, with the odds; `None` when it
     /// can't be done.
-    fn follow(&mut self, from: &Session, does: usize) -> Option<Vec<(Key, Session, f64)>> {
-        let m = self.moves[does].clone();
+    fn follow(
+        &mut self,
+        from: &Session,
+        m: &Move,
+        uses: &[String],
+    ) -> Option<Vec<(Key, Session, f64)>> {
         let mut s = from.clone();
-        self.bench.begin(&mut s, &m).ok()?;
+        self.bench.begin(&mut s, m).ok()?;
         let mut ends = Vec::new();
-        self.branch(s, 1.0, does, &mut ends)?;
+        self.branch(s, 1.0, (m, uses), &mut ends)?;
         Some(ends)
     }
 
@@ -586,19 +712,20 @@ impl Planner<'_, '_> {
         &mut self,
         s: Session,
         p: f64,
-        does: usize,
+        does: (&Move, &[String]),
         ends: &mut Vec<(Key, Session, f64)>,
     ) -> Option<()> {
         let bench = self.bench;
-        let (data, pool, d) = (&bench.data, &bench.entries[..], &wordless());
+        let (data, pool) = (&bench.data, &bench.entries[..]);
         match s.ask() {
             Ask::Orb => {
-                let hidden = matches!(self.moves[does].what, Use::Bone(..) | Use::Reveal);
+                let hidden = matches!(does.0.what, Use::Bone(..) | Use::Reveal);
                 if hidden && s.can_reveal() {
                     for (m, share) in self.revealed(&s, does)? {
                         let mut s = s.clone();
                         s.start_reveal(data, &bench.kit.coe).ok()?;
-                        s.reveal(&m, data, pool, d, &mut self.dice).ok()?;
+                        s.reveal(&m, data, pool, &self.wordless, &mut self.dice)
+                            .ok()?;
                         self.end(s, p * share, ends);
                     }
                 } else {
@@ -619,9 +746,10 @@ impl Planner<'_, '_> {
                 for (m, share) in groups {
                     let mut s = s.clone();
                     if forging {
-                        s.forge(m, data, pool, d, &mut self.dice).ok()?;
+                        s.forge(m, data, pool, &self.wordless, &mut self.dice)
+                            .ok()?;
                     } else {
-                        s.add(m, data, pool, d, &mut self.dice).ok()?;
+                        s.add(m, data, pool, &self.wordless, &mut self.dice).ok()?;
                     }
                     self.branch(s, p * share, does, ends)?;
                 }
@@ -662,13 +790,24 @@ impl Planner<'_, '_> {
         Some(())
     }
 
+    /// [`class`], kept by modifier: it is asked for the whole pool at every
+    /// step of every move.
+    fn class_of(&mut self, m: &ModDef) -> Token {
+        if let Some(&t) = self.classes.get(&m.id) {
+            return t;
+        }
+        let t = class(self.goal, Some(&m.id), m.affix, &m.families);
+        self.classes.insert(m.id.clone(), t);
+        t
+    }
+
     /// The modifiers offered, those that mean the same for the goal as one:
     /// the middle one by level stands for them all, with all their odds.
-    fn groups<'e>(&self, offers: &[Entry<'e>]) -> Vec<(&'e ModDef, f64)> {
+    fn groups<'e>(&mut self, offers: &[Entry<'e>]) -> Vec<(&'e ModDef, f64)> {
         let total = pool::total_weight(offers) as f64;
         let mut by_class: HashMap<Token, Vec<&Entry<'e>>> = HashMap::new();
         for e in offers.iter().filter(|e| e.weight > 0) {
-            let class = class(self.goal, Some(&e.m.id), e.m.affix, &e.m.families);
+            let class = self.class_of(e.m);
             by_class.entry(class).or_default().push(e);
         }
         let mut classes: Vec<_> = by_class.into_iter().collect();
@@ -693,7 +832,7 @@ impl Planner<'_, '_> {
 
     /// The odds of a reveal, the best option taken: drawn many times, since
     /// three different options drawn by weight have no short sum.
-    fn revealed(&mut self, s: &Session, does: usize) -> Option<Odds> {
+    fn revealed(&mut self, s: &Session, (m, uses): (&Move, &[String])) -> Option<Odds> {
         let at = s.item.mods.iter().position(|m| m.veil.is_some())?;
         let (hidden, side) = (&s.item.mods[at], s.item.mods[at].affix);
         let mut beside: Vec<Token> = s
@@ -704,7 +843,7 @@ impl Planner<'_, '_> {
             .map(|m| token(self.goal, m) & 0xFF)
             .collect();
         beside.sort_unstable();
-        let known = (does, beside);
+        let known = (uses.to_vec(), beside);
         if let Some(odds) = self.reveals.get(&known) {
             return Some(odds.clone());
         }
@@ -720,10 +859,14 @@ impl Planner<'_, '_> {
             .filter(|o| worth(o.m) <= 0.0)
             .max_by_key(|o| (o.weight, &o.m.id))
             .map(|o| o.m);
+        // Its own dice: whichever thread comes to it first, the same odds.
+        let mut dice = Dice::new(format!("{known:?}").bytes().fold(self.seed, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+        }));
         let mut seen: Vec<(&ModDef, usize)> = Vec::new();
         if offers.iter().any(|o| worth(o.m) > 0.0) {
             for _ in 0..REVEALS {
-                let best = super::abyss::roll_options(&offers, lich, &mut self.dice)
+                let best = super::abyss::roll_options(&offers, lich, &mut dice)
                     .into_iter()
                     .filter(|m| worth(m) > 0.0)
                     .max_by(|a, b| worth(a).total_cmp(&worth(b)));
@@ -742,7 +885,7 @@ impl Planner<'_, '_> {
         let share = |n: usize| n as f64 / REVEALS as f64;
         let mut none = 1.0 - seen.iter().map(|(_, n)| share(*n)).sum::<f64>();
         // Rolled again once when nothing wanted came up.
-        let again = if self.moves[does].omens.contains(&OmenKind::AbyssalEchoes) {
+        let again = if m.omens.contains(&OmenKind::AbyssalEchoes) {
             1.0 + none
         } else {
             1.0
@@ -919,6 +1062,45 @@ pub struct Plans {
     plans: Vec<(&'static [Sort], Plan)>,
     /// Currencies nobody had a price for: what uses them isn't tried.
     pub unpriced: Vec<String>,
+    /// Fracturing Orbs and reforging materials weren't tried: with that many
+    /// modifiers there was too much to work out.
+    pub no_fixing: bool,
+    /// Nor was desecration.
+    pub no_bones: bool,
+}
+
+/// What isn't tried when there is too much to work out: nothing at first,
+/// then what makes the most states for the least use.
+const LESS: [&[Sort]; 3] = [&[], &[Sort::Fix], &[Sort::Fix, Sort::Bone]];
+
+/// So many wanted modifiers are always too much with everything tried.
+const MANY: usize = 4;
+
+/// Does the same with each of `all`, on as many threads as may be used, and
+/// gives the answers in order.
+fn side_by_side<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let mut out: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let running: Vec<_> = (0..threads().min(all.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    while let i = next.fetch_add(1, Ordering::Relaxed)
+                        && let Some(one) = all.get(i)
+                    {
+                        out.push((i, work(one)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        running
+            .into_iter()
+            .flat_map(|t| t.join().expect("a planner's thread"))
+            .collect()
+    });
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Plans are made from some of the moves: playing them out says which is
@@ -957,29 +1139,50 @@ impl Plans {
         if let Some(why) = goal.impossible(bench.kit) {
             return Err(No::Cannot(why));
         }
-        let mut p = Planner {
-            bench,
-            goal,
-            costs,
-            moves: Vec::new(),
-            move_of: HashMap::new(),
-            states: Vec::new(),
-            index: HashMap::new(),
-            unpriced: Vec::new(),
-            reveals: HashMap::new(),
-            dice: Dice::new(seed),
-        };
-        let start = p.state(goal.fresh());
-        p.state(session.clone());
-        p.explore(stop)?;
-        let sorts: Vec<Sort> = p.moves.iter().map(sort).collect();
-        let mut plans: Vec<(&'static [Sort], Plan)> = Vec::new();
-        for without in WITHOUT {
-            if stop() {
-                return Err(No::Stopped);
+        // Everything at first; what takes the most working out is left out
+        // when that is too much. With four modifiers it always was, so that
+        // isn't tried.
+        let mut left = if goal.wanted.len() >= MANY {
+            &LESS[1..]
+        } else {
+            &LESS[..]
+        }
+        .iter();
+        let (p, start, left_out) = loop {
+            let Some(&without) = left.next() else {
+                return Err(No::Cannot(
+                    "That is too much to work out at once. Ask for fewer modifiers.".into(),
+                ));
+            };
+            let mut p = Planner {
+                bench,
+                goal,
+                moves: Vec::new(),
+                move_of: HashMap::new(),
+                states: Vec::new(),
+                index: HashMap::new(),
+                unpriced: Vec::new(),
+            };
+            let start = p.state(goal.fresh());
+            p.state(session.clone());
+            if p.explore(costs, without, seed, stop)? {
+                break (p, start, without);
             }
+        };
+        let sorts: Vec<Sort> = p.moves.iter().map(sort).collect();
+        if stop() {
+            return Err(No::Stopped);
+        }
+        let solved = side_by_side(&WITHOUT, |without| {
             let allowed = |does: usize| !without.contains(&sorts[does]);
-            if let Some(plan) = solve(&p.states, &allowed, start, base_cost)
+            solve(&p.states, &allowed, start, base_cost)
+        });
+        if stop() {
+            return Err(No::Stopped);
+        }
+        let mut plans: Vec<(&'static [Sort], Plan)> = Vec::new();
+        for (without, plan) in WITHOUT.into_iter().zip(solved) {
+            if let Some(plan) = plan
                 // Without something the cheapest plan had no use for, it is
                 // the same plan again.
                 && !plans.iter().any(|(_, o)| o.does == plan.does)
@@ -1004,6 +1207,8 @@ impl Plans {
             index: p.index,
             plans,
             unpriced: p.unpriced,
+            no_fixing: left_out.contains(&Sort::Fix),
+            no_bones: left_out.contains(&Sort::Bone),
         })
     }
 
@@ -1020,17 +1225,35 @@ impl Plans {
         bench: &Bench,
         session: &Session,
         seed: u64,
-        stop: &dyn Fn() -> bool,
+        stop: &(dyn Fn() -> bool + Sync),
     ) -> Vec<Way> {
         let Some(&here) = self.index.get(&key(&self.goal, &session.item)) else {
             return Vec::new();
         };
         let mut ways: Vec<Way> = Vec::new();
-        for (without, plan) in &self.plans {
-            let Some(played) = self.play(bench, without, plan, session, seed, stop) else {
+        let mut doubtful: Vec<Way> = Vec::new();
+        let played = side_by_side(&self.plans, |(without, plan)| {
+            self.play(bench, without, plan, session, seed, stop)
+        });
+        for ((without, plan), played) in self.plans.iter().zip(played) {
+            let Some(played) = played else {
                 return Vec::new();
             };
-            ways.push(self.way(bench, plan, played, here));
+            // The vague ones can be wrong: the plan takes the Omen of
+            // Whittling to remove what stands in the way, and on the real
+            // item it takes a wanted modifier each time. Such a plan's sums
+            // look fine and its runs never end.
+            let vague = !without.contains(&Sort::Vague);
+            let runs = played.costs.len();
+            let way = self.way(bench, plan, played, here);
+            if vague && runs < ENOUGH {
+                doubtful.push(way);
+            } else {
+                ways.push(way);
+            }
+        }
+        if ways.is_empty() {
+            ways = doubtful;
         }
         ways.sort_by(|a, b| a.average.total_cmp(&b.average));
         // One row for each different way: plans that use the same things
@@ -1063,7 +1286,7 @@ impl Plans {
         plan: &Plan,
         session: &Session,
         seed: u64,
-        stop: &dyn Fn() -> bool,
+        stop: &(dyn Fn() -> bool + Sync),
     ) -> Option<Played> {
         let mut dice = Dice::new(seed);
         let mut out = Played {
@@ -1310,6 +1533,92 @@ pub(super) mod tests {
                 }
                 Err(e) => println!("{wanted:?}: {:?} {e:?}", at.elapsed()),
             }
+        }
+    }
+
+    /// The plans for real wishes, from the app's own files (its cache's
+    /// `game/craft.json` and Craft of Exile's data), printed to be read:
+    ///
+    /// ```sh
+    /// POE2_CRAFT_TABLES=craft.json POE2_CRAFT_COE=data.json WANT="Gold Ring:80:life=6;fire resistance=5" \
+    ///   cargo test -p pricer-core --lib a_real_wish -- --ignored --nocapture
+    /// ```
+    ///
+    /// Each wish is a mod's words and which tier it should be at least.
+    /// Every currency costs the same unless `COSTS="Chaos Orb=30;..."` says.
+    #[test]
+    #[ignore = "needs the app's tables and Craft of Exile's data"]
+    fn a_real_wish() {
+        let read = |var: &str| -> serde_json::Value {
+            let path = std::env::var(var).unwrap_or_else(|_| panic!("set {var}"));
+            let mut v: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            v["data"].take()
+        };
+        let kit = Kit::new(
+            serde_json::from_value(read("POE2_CRAFT_TABLES")).unwrap(),
+            serde_json::from_value(read("POE2_CRAFT_COE")).unwrap(),
+        );
+        let want = std::env::var("WANT").expect("set WANT");
+        let mut parts = want.splitn(3, ':');
+        let name = parts.next().unwrap();
+        let item_level = parts.next().unwrap().parse().unwrap();
+        let base = kit
+            .data
+            .bases
+            .iter()
+            .find(|b| b.name == name)
+            .unwrap_or_else(|| panic!("no base {name}"))
+            .clone();
+        let pool = kit.pool(&base);
+        let all = choices(&kit, &pool, &base);
+        let mut wanted = Vec::new();
+        for w in parts.next().unwrap().split(';') {
+            let (words, tier) = w.split_once('=').unwrap();
+            let mut found: Vec<_> = all
+                .iter()
+                .filter(|m| {
+                    super::super::making_words::line(m, &kit)
+                        .to_lowercase()
+                        .contains(words)
+                })
+                .collect();
+            found.sort_by_key(|m| std::cmp::Reverse(m.level));
+            for m in &found {
+                println!(
+                    "  {} {} {}",
+                    m.id,
+                    m.level,
+                    super::super::making_words::line(m, &kit)
+                );
+            }
+            let tier: usize = tier.parse().unwrap();
+            wanted.push(Wanted::at_least(found[tier - 1], &all));
+        }
+        let g = Goal {
+            base,
+            item_level,
+            wanted,
+        };
+        let s = Session::new(blank(&g.base, item_level), g.base.clone());
+        let mut costs: Costs = currencies(&kit, &s).into_iter().map(|n| (n, 2.0)).collect();
+        for c in std::env::var("COSTS").unwrap_or_default().split(';') {
+            if let Some((n, v)) = c.split_once('=') {
+                costs.insert(n.to_owned(), v.parse().unwrap());
+            }
+        }
+        let at = std::time::Instant::now();
+        match make(&kit, &g, &s, &costs, 5.0) {
+            Ok(ways) => {
+                println!("{:?}", at.elapsed());
+                for w in &ways {
+                    println!(
+                        "{:?}\n   average {:.0} half {:.0} most {:.0} bases {:.1} {:?}",
+                        w.next, w.average, w.half, w.most, w.bases, w.uses
+                    );
+                }
+            }
+            Err(e) => println!("{:?} {e:?}", at.elapsed()),
         }
     }
 }

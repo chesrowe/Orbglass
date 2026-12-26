@@ -2346,14 +2346,25 @@ impl App {
                     // left on.
                     self.advisor.bring(item.clone());
                     self.craft.open_item(item, price);
-                    let tab = self
-                        .tabbed
-                        .iter()
-                        .find(|(w, _)| *w == menu::Entry::Crafting)
-                        .map(|(_, tabs)| tabs.last())
-                        // "Make an item" is about another item.
-                        .filter(|tab| *tab != menu::Entry::Making)
-                        .unwrap_or(menu::Entry::Advisor);
+                    let tab = if harnessed {
+                        // Its screens are in the panel, not in the window's
+                        // tabs, which so never learn which one was used. The
+                        // simulator unless the advisor is on screen: most
+                        // scripts that press Craft are about it.
+                        if self.advisor.open {
+                            menu::Entry::Advisor
+                        } else {
+                            menu::Entry::Craft
+                        }
+                    } else {
+                        self.tabbed
+                            .iter()
+                            .find(|(w, _)| *w == menu::Entry::Crafting)
+                            .map(|(_, tabs)| tabs.last())
+                            // "Make an item" is about another item.
+                            .filter(|tab| *tab != menu::Entry::Making)
+                            .unwrap_or(menu::Entry::Advisor)
+                    };
                     // A scripted run shows the window in the panel.
                     if harnessed || self.preview.is_some() {
                         let (content, shown) = match tab {

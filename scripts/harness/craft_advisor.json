@@ -26,6 +26,6 @@
     {"wait": "ready"},
     {"price": "../../fixtures/items/ee2_unique_item.txt"},
     {"wait": "ready"},
-    {"expect_state": {"path": "/panel/content/kind", "equals": "ninja"}}
+    {"expect_state": {"path": "/panel/content/kind", "equals": "trade"}}
   ]
 }

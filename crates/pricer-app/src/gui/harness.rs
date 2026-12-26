@@ -1406,8 +1406,12 @@ impl Harness {
             }
             Step::Crafting => {
                 app.open = Some(Open::new(0, None, Content::Craft, self.anchor()));
-                // Its tab from now on: Craft on a panel opens it there.
-                app.show_entry(super::menu::Entry::Craft);
+                // Its tab from now on: Craft on a panel opens it there. (Not
+                // by `App::show_entry`: the harness is out of the app while a
+                // step runs, so that would ask for a window of its own.)
+                app.craft.open = true;
+                app.advisor.open = false;
+                app.maker.open = false;
                 self.stale = AFTER_INPUT_FRAMES;
                 self.next("");
             }

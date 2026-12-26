@@ -206,7 +206,7 @@ fn left(
         ui.label(caps(ui, text, 17.0).color(colour));
     }
     ui.add_space(8.0);
-    let wide = vec2(ui.available_width().min(360.0), 34.0);
+    let wide = vec2(ui.available_width(), 34.0);
     if m.in_hand().is_some()
         && button(ui, "button", wide, "I start with a new base")
             .on_hover_text("Forgets the item you brought: the steps begin with a Normal base")
@@ -458,7 +458,7 @@ fn may(ui: &mut Ui, might: &words::Might) {
         ui.with_layout(right_side(), |ui| {
             ui.label(caps(ui, &might.then, 13.0).color(MUTED));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(&might.what).color(PRICE)).truncate())
+                ui.add(egui::Label::new(RichText::new(&might.what).color(PRICE)).wrap())
                     .on_hover_text(&might.what);
             });
         });
@@ -527,7 +527,7 @@ fn others(ui: &mut Ui, m: &Maker, answer: &Answer, icons: &mut Icons, act: &mut 
                 money(ui, icons, &m.money(w.average), WHITE, Some(15.0));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     let name = egui::Label::new(caps(ui, &w.name, 15.0).color(WHITE));
-                    ui.add(name.truncate().selectable(false));
+                    ui.add(name.wrap().selectable(false));
                 });
             });
         });
