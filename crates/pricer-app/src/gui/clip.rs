@@ -213,6 +213,30 @@ mod tests {
         );
     }
 
+    /// On GitHub's machines alone: the clipboard there is nobody's.
+    #[test]
+    fn windows_takes_a_picture_put_on_the_clipboard() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let picture = crate::share_picture::Picture {
+            width: 3,
+            height: 2,
+            rgba: [10, 20, 30, 255].repeat(6),
+        };
+        put_picture(&picture.dib(), b"a png").unwrap();
+        let back = save().expect("the clipboard opens");
+        assert!(open(SAVE_WAIT));
+        // CF_BITMAP: made by Windows itself out of what we put there, which
+        // it can only do if our header and rows are right.
+        // SAFETY: the clipboard is open, and closed after.
+        let bitmap = unsafe { GetClipboardData(2) }.is_ok();
+        let _ = unsafe { CloseClipboard() };
+        assert!(bitmap, "Windows can't read the picture");
+        let holds = |bytes: &[u8]| back.formats.iter().any(|(_, b)| b.starts_with(bytes));
+        assert!(holds(&picture.dib()) && holds(b"a png"));
+    }
+
     #[test]
     fn gdi_formats_are_not_read_as_memory() {
         for gdi in [2, 3, 9, 14, 0x80, 0x82, 0x300, 0x3FF] {
