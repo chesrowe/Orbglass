@@ -714,6 +714,16 @@ app's written on top from poe.ninja's prices. The rules are ported from
   threshold with a look of its own (1 divine and up, say).
 - **Lists:** always show (plainly, never hidden) and chance bases (normal
   ones shown, for an Orb of Chance).
+- **Looks and sounds:** every kind of drop the app's rules mark, drawn as
+  the game draws its label. Pick one to change its colours, size, beam of
+  light (always there, or only as it drops), minimap icon, sound and volume;
+  what you don't change keeps its usual look. Each of your groups has a look
+  of its own there too ("10 divines and up" with a jackpot sound). The sound
+  is one of the game's own 16, or a file of yours: put an mp3 or wav in the
+  filter's folder (**Open the folder**) and pick it. **Play** lets you hear
+  either (the game's are read from your install). If the file goes missing, the game plays the usual sound instead.
+  "Back to its usual look" undoes one, "All back to the usual looks" all.
+  Drops left to NeverSink keep his looks and sounds.
 
 Each look is shown as the game would draw that drop's label. Tick **Write
 the filter** and it is written to `Documents\My Games\Path of Exile 2\
@@ -727,8 +737,7 @@ input the app sends the game besides the price check's copy keys; switch it
 off to reload by hand (pick the filter again in the Options).
 
 Unlike MrW Overlay's, currency and unique prices come only from poe.ninja
-(the app's own answers, kept an hour), and there are no colour or sound
-pickers yet. NeverSink's file is fetched from GitHub at most every 6
+(the app's own answers, kept an hour). NeverSink's file is fetched from GitHub at most every 6
 hours (an unchanged one costs a small "not modified" answer), and kept, so
 an update still works if GitHub doesn't answer. Before the file is written,
 every item and class name in the app's rules is checked against NeverSink's

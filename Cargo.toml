@@ -14,6 +14,7 @@ pricer-core = { path = "crates/pricer-core" }
 pricer-net = { path = "crates/pricer-net" }
 pricer-bundle = { path = "crates/pricer-bundle" }
 ddsfile = "0.6.0"
+lewton = { version = "0.10.2", default-features = false }
 oozextract = { version = "0.5.7", default-features = false }
 png = "0.18.1"
 image-webp = "0.2.5"
@@ -70,7 +71,9 @@ windows = { version = "0.101.0", features = [
     "Foundation",
     "Globalization",
     "Graphics_Imaging",
+    "Media_Core",
     "Media_Ocr",
+    "Media_Playback",
     "Security_Cryptography",
     "Storage_Streams",
     "Win32_Foundation",

@@ -145,7 +145,8 @@ crates/
     history.rs                         recent checks, kept between runs
     loot_filter/                       the loot filter (ported from MrW Overlay, MIT): NeverSink's
                                        file read (neversink.rs), settings, poe.ninja prices, the
-                                       price rules (rules.rs), looks, the self-check (check.rs),
+                                       price rules (rules.rs), looks (styles.rs, and what the
+                                       player changed of them: looks.rs), the self-check (check.rs),
                                        exceptional bases' prices (exceptional.rs: MrW's published
                                        scan read, our own scan's search and sums), the in-game
                                        reload's timing (reload.rs)
@@ -257,6 +258,7 @@ crates/
     dds.rs, locate.rs                  DDS -> RGBA -> PNG; finding the install
     client_log.rs                      finding and tailing logs/Client.txt
     examples/ui_art/                   takes many of the game's pictures out at once, to choose from
+    sounds.rs                          the loot filter's 16 alert sounds, out of FMOD's bank
     dat.rs, tables.rs                  .datc64 tables; the layouts read, checked on known rows
     craft_tables.rs                    the simulator's tables (mods, bases, orbs' levels,
                                        omens and essences, stat descriptions)
@@ -424,7 +426,8 @@ crates/
                                        note after a death, maps.rs: Maps, and boss_timer.rs: Boss times,
                                        with the hourglass over the game); campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
-                                       filter, a tab of the Settings; look.rs:
+                                       filter, a tab of the Settings (loot_looks.rs: its Looks and
+                                       sounds; drop_sound.rs plays a sound); look.rs:
                                        the game's look (game_look): `paint_piece`,
                                        `art_icon`, `art_button` draw the list's; clip.rs:
                                        the clipboard, every format, kept
@@ -434,6 +437,7 @@ crates/
                                        Windows asks for; the tray and windows
                                        load it from the exe (icon-32.png if not)
 data/en/          EE2's stats.ndjson and items.ndjson (MIT; see data/SOURCE.md)
+data/vorbis/      the Vorbis setup the game's alert sounds leave out (made with libvorbis)
 data/licenses/    licence texts of what the program has inside it and no crate brings
 data/pob/         augment_limits.json: socketables' "Limited to" (from PoB's ModRunes.lua,
                   MIT; scripts/augment_limits.py)
