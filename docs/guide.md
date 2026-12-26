@@ -1202,6 +1202,21 @@ cache's `build-history` folder, about 10 KB an entry. For scripts,
 out, `--compare FROM TO` compares two entries, `--add build.xml` puts an
 older build in).
 
+**After a patch (what it did to your character):** when the app's build
+calculations are updated, a small note in town asks whether to compare your
+character before and after. Nothing is worked out until you press Compare;
+then it takes a few minutes in the background, and you can play on. A second
+note says what came of it: your damage and toughness before and after, and
+the gem or passive the change came from. "See what changed" opens the whole
+report at the top of My character's History tab: each skill rotation, the
+supports and passives behind the change with their words before and after,
+the other things you use whose words changed, and every stat that moved.
+"Everything else" is what no one support or passive explains: the skill's
+own numbers, or something counted more exactly than before. "Not now" leaves
+the question in the History tab, "Skip this one" there ends it. Reports are
+kept, and the older ones are in the report's drop-down. For scripts,
+`poe2-pricer patch-report` prints one as JSON.
+
 **Calcs (PoB's Calcs tab):** My character's Calcs tab opens Path of Building's Calcs tab for the character you're
 playing: every box PoB shows for your skill (Skill Hit Damage, attack
 rate, crits, accuracy, ailments, attributes, life, mana, spirit, energy

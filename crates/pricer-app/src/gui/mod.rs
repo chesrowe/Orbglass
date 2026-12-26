@@ -46,6 +46,7 @@ mod no_build;
 mod optimizer;
 mod pack_grid;
 mod panel;
+mod patch_report;
 mod phone;
 mod picture;
 mod placed;
@@ -1507,6 +1508,7 @@ impl App {
             ToUi::OmenPrice(price) => self.road.priced(price),
             ToUi::PobCopy { note, first } => {
                 self.pob_copy_first |= first;
+                self.build_win.history.patch.look();
                 if let Some(settings) = &mut self.settings {
                     settings.update_note = Some((note, None));
                     settings.pob_copy = settings::pob_copy_line(&self.paths.cache_dir);
@@ -1562,6 +1564,9 @@ impl App {
         !self.deaths.noting()
             && !self.upgrades.has_note()
             && !self.market.flips.has_note()
+            // A report under way would start over.
+            && !self.build_win.history.patch.has_note()
+            && !self.build_win.history.patch.busy()
             && restart_waits_for(
                 &self.menu_rows(),
                 self.open.is_some(),
@@ -2196,6 +2201,13 @@ impl App {
                             look::set_dress(ui.ctx(), None);
                             let press = upgrade_watch::note(ui, &mut self.upgrades);
                             self.upgrades.pressed(press);
+                            return None;
+                        }
+                        if matches!(open.content, Content::PatchNote) {
+                            look::set_dress(ui.ctx(), None);
+                            let patch = &mut self.build_win.history.patch;
+                            let press = patch_report::note(ui, patch);
+                            patch.pressed(press);
                             return None;
                         }
                         if matches!(open.content, Content::FlipNote) {
@@ -3067,7 +3079,7 @@ impl eframe::App for App {
                         self.road.settled() && self.deaths.settled() && self.maps.settled()
                     }
                     Content::DeathNote => self.deaths.settled(),
-                    Content::UpgradeNote | Content::FlipNote => true,
+                    Content::UpgradeNote | Content::FlipNote | Content::PatchNote => true,
                     Content::LootFilter => self.loot_filter.settled(),
                     Content::Trader => self.trader.settled(),
                     Content::Menu => true,
@@ -3115,6 +3127,7 @@ impl eframe::App for App {
         self.show_trader(&ctx);
         self.show_upgrades(&ctx);
         self.show_flips(&ctx);
+        self.show_patch_day(&ctx);
         self.ask_for_charts();
         self.show_ask(&ctx);
         self.show_checkup(&ctx);
@@ -3438,10 +3451,14 @@ impl App {
             ),
             menu::Entry::Ask => (self.ask.open, true, 0),
             menu::Entry::Settings => (self.settings.is_some(), true, 0),
-            menu::Entry::Maps
-            | menu::Entry::Deaths
-            | menu::Entry::BossTimes
-            | menu::Entry::History => (self.on_screen(entry), true, 0),
+            menu::Entry::Maps | menu::Entry::Deaths | menu::Entry::BossTimes => {
+                (self.on_screen(entry), true, 0)
+            }
+            menu::Entry::History => (
+                self.on_screen(entry),
+                true,
+                self.build_win.history.patch.count(),
+            ),
             menu::Entry::Progress => {
                 let log = [
                     menu::Entry::Maps,
@@ -3457,7 +3474,11 @@ impl App {
             // would lose them.
             menu::Entry::Setup => (self.settings.is_some() || self.loot_filter.open, true, 0),
             // Its tabs' together, as below.
-            menu::Entry::Character => (self.character_open(), true, 0),
+            menu::Entry::Character => (
+                self.character_open(),
+                true,
+                self.build_win.history.patch.count(),
+            ),
             // Its tabs' together, those lifted out of it too: an update
             // waits for them all.
             menu::Entry::Upgrades => (
@@ -3624,7 +3645,8 @@ impl App {
         let config = self.config();
         let shown = config.menu_button && self.shared.game_in_front.load(Ordering::Relaxed);
         let at = (config.menu_x, config.menu_y);
-        let news = self.market_news() + self.upgrades.unseen();
+        let news =
+            self.market_news() + self.upgrades.unseen() + self.build_win.history.patch.count();
         let lit = self.menu_open;
         let used = self
             .menu_button
@@ -3923,6 +3945,7 @@ impl App {
                 settings.pob_copy = settings::pob_copy_line(&self.paths.cache_dir);
                 settings.update_note = Some((note, None));
                 self.settings = Some(settings);
+                self.build_win.history.patch.look();
             }
             settings::Outcome::CheckForUpdates => {
                 settings.update_offer = None;

@@ -237,6 +237,7 @@ impl App {
             && self.open.is_none()
             && !self.deaths.noting()
             && !self.market.flips.has_note()
+            && !self.build_win.history.patch.has_note()
             && !self.trader.open
             && self.road.resting() != Some(false);
         let noting = self.upgrades.noting(free);
@@ -306,6 +307,64 @@ impl App {
         self.show_flip_note(ctx, &config, scripted);
     }
 
+    /// The patch day report: started when it is asked for, its answer taken,
+    /// and its note over the game ([`patch_report`]). The report itself is
+    /// in My character's History tab.
+    pub(super) fn show_patch_day(&mut self, ctx: &egui::Context) {
+        let config = self.config();
+        let scripted = self.preview.is_some() || self.harness.is_some();
+        self.pob.current(&crate::pob::place());
+        let build = self.pob.path().map(std::path::Path::to_owned);
+        let cache_dir = &self.paths.cache_dir;
+        let patch = &mut self.build_win.history.patch;
+        patch.poll();
+        patch.start_wanted(ctx, |versions| {
+            Some(crate::patch_report::Ask {
+                cache_dir: cache_dir.clone(),
+                build: build.clone()?,
+                skill: config.pob_skill.clone(),
+                damage_of: Some(config.build_history_damage.clone()).filter(|d| !d.is_empty()),
+                versions,
+            })
+        });
+        let mut press = patch.take_press();
+        let in_front = scripted || self.shared.game_in_front.load(Ordering::Relaxed);
+        let free = in_front
+            && self.open.is_none()
+            && !self.deaths.noting()
+            && !self.upgrades.has_note()
+            && !self.market.flips.has_note()
+            && !self.on_screen(menu::Entry::History)
+            && self.road.resting() != Some(false);
+        let patch = &mut self.build_win.history.patch;
+        let noting = patch.noting(free, build.is_some());
+        let in_panel = matches!(&self.open, Some(o) if matches!(o.content, Content::PatchNote));
+        if !noting {
+            if in_panel {
+                self.open = None;
+            }
+            return;
+        }
+        if scripted {
+            if self.open.is_none() {
+                let anchor = Anchor {
+                    area: win::work_area_at(0, 0),
+                };
+                self.open = Some(Open::new(0, None, Content::PatchNote, anchor));
+            }
+        } else if in_front {
+            press = patch_report::note_window(ctx, patch, &config.window_title).or(press);
+        }
+        let Some(press) = press else { return };
+        if patch.act(press) {
+            // As from the menu: a harness run shows the window in the
+            // panel the note was in, which so mustn't close first.
+            self.show_entry(menu::Entry::History);
+        } else if in_panel {
+            self.open = None;
+        }
+    }
+
     /// The Price charts tab's item, asked for while the tab is on screen.
     pub(super) fn ask_for_charts(&mut self) {
         if self.market.shows_charts()
@@ -324,6 +383,7 @@ impl App {
             && self.open.is_none()
             && !self.deaths.noting()
             && !self.upgrades.has_note()
+            && !self.build_win.history.patch.has_note()
             && !self.market.shows_flips()
             && self.road.resting() != Some(false);
         let noting = self.market.flips.noting(free);
@@ -1090,6 +1150,7 @@ impl App {
             self.build_win.history.follow(
                 ctx,
                 whose,
+                self.pob.path(),
                 &config.pob_skill,
                 &config.build_history_damage,
             );

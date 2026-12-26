@@ -256,7 +256,7 @@ pub const MAIN_SKILL: &str = "main skill";
 /// before any other, and the one picked in the Skill rotation window before
 /// the rest. Ches judges damage by bosses (2026-12-24: packs die in a second
 /// as it is), and a mapping rotation's number says little of a build.
-fn choose(rotations: &[Rotation]) -> Option<&Rotation> {
+pub fn choose(rotations: &[Rotation]) -> Option<&Rotation> {
     rotations
         .iter()
         .find(|r| matches!(r.enemy, Some(Enemy::Boss | Enemy::Pinnacle)))
@@ -448,7 +448,7 @@ fn compare_stats(calc: &mut Calc, ask: &Ask, now: &Now, c: &mut Compared) -> Res
 
 /// The memory (MB) that must be left for another Path of Building: it takes
 /// about 1 GB beside the game (as the rankings' helper wants).
-const NEEDS_MB: u64 = 2560;
+pub const NEEDS_MB: u64 = 2560;
 
 /// How long PoB is kept with nothing to do: starting it takes seconds, and
 /// it holds its 1 GB.

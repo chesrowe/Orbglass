@@ -346,13 +346,78 @@ fn fetch_copy(
     Ok(dir)
 }
 
-/// Removes copies other than the one in use and the one before it (and
-/// unfinished ones). One a helper still has open is left for next time.
-fn prune(cache_dir: &Path, state: &State) {
-    let keep: Vec<&str> = [state.in_use.as_deref(), state.previous.as_deref()]
+/// Names a PoB to take as the one before the patch, beside
+/// [`POB_DIR_VAR`](crate::pob_calc::POB_DIR_VAR)'s as the one after: for the
+/// harness and tests, which have no copies of the app's own.
+pub const POB_BEFORE_VAR: &str = "POE2_PRICER_POB_BEFORE_DIR";
+
+/// Two versions of PoB, for the patch day report: version and folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Versions {
+    pub from: (String, PathBuf),
+    pub to: (String, PathBuf),
+}
+
+/// The versions there is still a patch day report to make of.
+pub fn to_compare(cache_dir: &Path) -> Option<Versions> {
+    let named = |var| std::env::var_os(var).filter(|d| !d.is_empty());
+    if let Some(after) = named(crate::pob_calc::POB_DIR_VAR) {
+        // A trial run: reported or not is only kept in the app's memory.
+        return Some(Versions {
+            from: named_copy(Path::new(&named(POB_BEFORE_VAR)?)).ok()?,
+            to: named_copy(Path::new(&after)).ok()?,
+        });
+    }
+    kept_to_compare(cache_dir)
+}
+
+/// [`to_compare`] of the app's own copies.
+fn kept_to_compare(cache_dir: &Path) -> Option<Versions> {
+    let from = load_state(cache_dir).compare_from?;
+    let dir = copy_of(cache_dir, &from)?;
+    Some(Versions {
+        from: (from, dir),
+        to: in_use(cache_dir)?,
+    })
+}
+
+/// The PoB at `dir` (a copy, or a clone of its source) and its version, by
+/// the manifest beside it; one without goes by its folder's name, which is
+/// the version for the app's own copies.
+pub fn named_copy(dir: &Path) -> Result<(String, PathBuf)> {
+    let found = crate::pob_calc::find(dir)?;
+    let manifest = [Some(found.as_path()), found.parent()]
         .into_iter()
         .flatten()
-        .collect();
+        .find_map(|d| std::fs::read_to_string(d.join("manifest.xml")).ok())
+        .and_then(|xml| pob_copy::parse(&xml).ok());
+    let version = manifest.map_or_else(
+        || {
+            let name = found.file_name().unwrap_or_default();
+            name.to_string_lossy().into_owned()
+        },
+        |m| m.version,
+    );
+    Ok((version, found))
+}
+
+/// The player has the report of the patch, or wants none: the next is made
+/// from `version`, the one it was made to (another may be in use by now).
+pub fn compared(cache_dir: &Path, version: &str) -> Result<()> {
+    let mut state = load_state(cache_dir);
+    if state.compare_from.is_none() {
+        return Ok(());
+    }
+    state.compare_from =
+        Some(version.to_owned()).filter(|v| state.in_use.as_deref() != Some(v.as_str()));
+    save_state(cache_dir, &state)
+}
+
+/// Removes copies other than the one in use, the one before it and the one
+/// a patch day report is still to be made from (and unfinished ones). One a
+/// helper still has open is left for next time.
+fn prune(cache_dir: &Path, state: &State) {
+    let keep = state.kept();
     let Ok(entries) = std::fs::read_dir(copies_dir(cache_dir)) else {
         return;
     };
@@ -927,6 +992,40 @@ mod tests {
             .map(|d| d.flatten().collect())
             .unwrap_or_default();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Three updates with no answer in between: the copy of before the first
+    /// is still there to compare from, the one skipped over isn't kept, and
+    /// the player's answer is the end of it.
+    #[test]
+    fn the_copy_of_before_a_patch_stays_until_the_player_answers() {
+        let cache = tempfile::tempdir().unwrap();
+        let c = cache.path();
+        let mut state = State::default();
+        for v in ["1.0", "1.1", "1.2", "1.3"] {
+            let dir = copies_dir(c).join(v);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("Launch.lua"), "").unwrap();
+            std::fs::write(dir.join(DONE), "").unwrap();
+            state.switch_to(v);
+            save_state(c, &state).unwrap();
+            prune(c, &state);
+        }
+        let there = |v: &str| copy_of(c, v).is_some();
+        assert_eq!(
+            ["1.0", "1.1", "1.2", "1.3"].map(there),
+            [true, false, true, true]
+        );
+        let v = kept_to_compare(c).unwrap();
+        assert_eq!((v.from.0.as_str(), v.to.0.as_str()), ("1.0", "1.3"));
+        // The report was made to 1.2, and 1.3 came meanwhile: its turn.
+        compared(c, "1.2").unwrap();
+        let v = kept_to_compare(c).unwrap();
+        assert_eq!((v.from.0.as_str(), v.to.0.as_str()), ("1.2", "1.3"));
+        compared(c, "1.3").unwrap();
+        assert_eq!(kept_to_compare(c), None);
+        prune(c, &load_state(c));
+        assert!(!there("1.0"));
     }
 
     /// PoB's real latest release from GitHub, fetched and checked by

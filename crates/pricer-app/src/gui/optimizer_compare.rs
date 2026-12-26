@@ -351,6 +351,15 @@ pub fn sides_table(ui: &mut Ui, id: &str, [before, after]: [&str; 2], rows: &[Ro
     });
 }
 
+/// Rotations on two sides, named: two versions of the build calculations.
+pub fn rotation_rows(ui: &mut Ui, id: &str, [before, after]: [&str; 2], rows: &[RotationRow]) {
+    table(ui, id, ["Rotation (DPS)", before, after], |ui| {
+        for r in rows {
+            rotation_row(ui, r);
+        }
+    });
+}
+
 fn rotation_row(ui: &mut Ui, r: &RotationRow) {
     ui.label(&r.name);
     for side in [&r.before, &r.after] {

@@ -84,6 +84,53 @@ def seed_history(script: Path, out: Path, base_cmd, env):
     return build
 
 
+def pob_before(script: Path, out: Path, pob_dir):
+    """A script's `"pob_before"`: the PoB of before a patch, for the patch day
+    report (`POE2_PRICER_POB_BEFORE_DIR`). It is the PoB the run is on, named
+    another `"version"`, with some of its data as the patch found it:
+    `"change": [["Data/x.lua", "after this", "now", "was"], ...]` puts `was`
+    in place of the first `now` after a text of that file. Made here rather
+    than a real older version, so that what the report must say stays the
+    same whichever PoB the suite runs on. Its folder, or None without one."""
+    data = json.loads(script.read_text(encoding="utf-8"))
+    ask = data.get("pob_before") if isinstance(data, dict) else None
+    if not ask or pob_dir is None:
+        return None
+    pob = Path(pob_dir).resolve()
+    # A clone of PoB's source, or a copy of the app's own.
+    src = pob / "src" if (pob / "src" / "Launch.lua").is_file() else pob
+    old = out / "pob-before"
+    shutil.rmtree(old, ignore_errors=True)
+    parts = [(src, old / "src"), (pob / "runtime" / "lua", old / "runtime" / "lua")]
+    for part, to in parts:
+        if part.is_dir():
+            # Only the data is read, never written: linked where it can be,
+            # as a copy is 90 MB and more. A changed file is a new one.
+            shutil.copytree(part, to, copy_function=link_or_copy)
+    if (src / "lua").is_dir():
+        shutil.copytree(src / "lua", old / "runtime" / "lua", copy_function=link_or_copy,
+                        dirs_exist_ok=True)
+    for name, after, now, was in ask["change"]:
+        file = old / "src" / name
+        text = file.read_text(encoding="utf-8")
+        at = text.find(now, text.find(after)) if after in text else -1
+        if at < 0:
+            sys.exit(f"{script.name}: PoB's {name} has no {now!r} after {after!r}")
+        file.unlink()
+        file.write_text(text[:at] + was + text[at + len(now):], encoding="utf-8", newline="")
+    (old / "manifest.xml").write_text(
+        f'<PoBVersion><Version number="{ask["version"]}"/>'
+        '<File name="Launch.lua" part="program" sha1="0"/></PoBVersion>', encoding="utf-8")
+    return old
+
+
+def link_or_copy(src, dst):
+    try:
+        os.link(src, dst)
+    except OSError:  # another disk
+        shutil.copy2(src, dst)
+
+
 DEFAULT_EXE = REPO / "target" / "release" / "poe2-pricer.exe"
 
 
@@ -130,6 +177,8 @@ def run(script: Path, out: Path, *, scenario="varied", results=20, at=(200, 150)
     (cache / "pob-calc" / "rotations.json").unlink(missing_ok=True)
     # And the build history.
     shutil.rmtree(cache / "build-history", ignore_errors=True)
+    # And the patch day reports.
+    (cache / "patch-reports.json").unlink(missing_ok=True)
     # The login window's browser profile sits beside the cache: a login kept
     # from the last run would skip the login page.
     shutil.rmtree(out / "browser", ignore_errors=True)
@@ -166,6 +215,8 @@ def run(script: Path, out: Path, *, scenario="varied", results=20, at=(200, 150)
     base_cmd = [str(exe), "--config", str(config_file), "--cache-dir", str(cache)]
     if build := seed_history(script, out, base_cmd, env):
         env["POE2_PRICER_POB_BUILD"] = build.as_posix()
+    if before := pob_before(script, out, pob_dir or app_pob()):
+        env["POE2_PRICER_POB_BEFORE_DIR"] = str(before)
     cmd = [*base_cmd, "harness",
            "--script", str(script.resolve()), "--out-dir", str(out), "--at", *map(str, at),
            "--screen", screen]
