@@ -1356,10 +1356,11 @@ impl App {
     /// first time.
     pub(super) fn show_craft(&mut self, ctx: &egui::Context) {
         self.follow_craft(ctx);
-        if self.craft.wants_data(self.advisor.open) {
+        let beside = self.advisor.open || self.maker.open;
+        if self.craft.wants_data(beside) {
             self.worker.craft_data(&self.config());
         }
-        if let Some(arts) = self.craft.wants_art(self.advisor.open) {
+        if let Some(arts) = self.craft.wants_art(beside) {
             self.worker.pictures(arts);
         }
         if let Some((n, item)) = self.craft.wants_price() {
@@ -1398,7 +1399,11 @@ impl App {
             }
             return;
         }
-        for entry in [menu::Entry::Advisor, menu::Entry::Craft] {
+        for entry in [
+            menu::Entry::Advisor,
+            menu::Entry::Making,
+            menu::Entry::Craft,
+        ] {
             if !self.on_screen(entry) {
                 continue;
             }
@@ -1412,6 +1417,14 @@ impl App {
                         f32::INFINITY,
                     );
                     app.advisor_press = press.or(app.advisor_press.take());
+                } else if entry == menu::Entry::Making {
+                    maker::contents(
+                        ui,
+                        &mut app.maker,
+                        &mut app.craft,
+                        &mut app.icons,
+                        f32::INFINITY,
+                    );
                 } else {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
@@ -1426,19 +1439,40 @@ impl App {
         }
     }
 
-    /// The crafting advisor's asks and answers, while its tab is on screen.
+    /// The crafting advisor's asks and answers, and those of "Make an item",
+    /// while their tabs are on screen.
     fn follow_craft(&mut self, ctx: &egui::Context) {
-        self.worker.follow(self.advisor.follow());
+        let follow = [
+            (menu::Entry::Advisor, self.advisor.follow()),
+            (menu::Entry::Making, self.maker.follow()),
+        ];
+        self.worker.follow(
+            follow
+                .into_iter()
+                .filter_map(|(tab, f)| Some((tab, f?)))
+                .collect(),
+        );
+        let Some(kit) = self.craft.kit() else { return };
+        if self.maker.open {
+            let waker = ctx.clone();
+            let key = self.config().hotkey;
+            self.maker.tick(&kit, &key, move || waker.request_repaint());
+            if let Some(ask) = self.maker.ask(&kit) {
+                self.worker.craft_ask(menu::Entry::Making, ask);
+            }
+            if let Some(wake) = self.maker.wake() {
+                ctx.request_repaint_after(wake);
+            }
+        }
         if !self.advisor.open {
             return;
         }
-        let Some(kit) = self.craft.kit() else { return };
         let waker = ctx.clone();
         let key = self.config().hotkey;
         self.advisor
             .tick(&kit, &key, move || waker.request_repaint());
         if let Some(ask) = self.advisor.ask(&kit) {
-            self.worker.craft_ask(ask);
+            self.worker.craft_ask(menu::Entry::Advisor, ask);
         }
         if let Some(wake) = self.advisor.wake().filter(|_| self.advisor.pricing()) {
             ctx.request_repaint_after(wake);

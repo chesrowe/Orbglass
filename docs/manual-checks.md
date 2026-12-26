@@ -935,6 +935,13 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       next steps are for the ring as it is now. A key press on any other
       item opens its price panel. Not automated: needs a person crafting.
 - [ ] In the game: the omens and orbs it names do what the steps say.
+- [ ] (Harness, `craft_making`, needs the game's files) "Make an item": an
+      item price checked with the tab on screen is the one to make; the
+      cheapest way shows as steps beside what buying one costs; copied again
+      with everything on it, it is done.
+- [ ] In the game: make something cheap with it (a ring with one resistance):
+      after each step the price check key shows the next one, no price panel
+      opens. Not automated: needs a person crafting.
 - [ ] In the overlay: Craft on a price panel opens the Crafting window
       (on the taskbar with the app's icon), always on top, on the tab it was
       left on; it

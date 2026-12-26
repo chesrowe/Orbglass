@@ -1,0 +1,550 @@
+//! "Make an item": the Crafting window's tab that goes from the item wanted
+//! to the steps. On the left what it should have and what one costs to buy;
+//! on the right the cheapest way to make it, drawn as the advisor's steps
+//! are (`advisor.rs`), since the player follows both the same way.
+//!
+//! What it shows is worked out in `craft_maker.rs`.
+
+use eframe::egui::{self, Color32, RichText, Ui, vec2};
+use pricer_core::craft::advisor_words::{Picture, in_ten};
+use pricer_core::craft::kit::Kit;
+use pricer_core::craft::making_words as words;
+use pricer_core::craft::{Affix, ModDef, pool};
+
+use super::advisor::{
+    GOOD, HEADING, LEFT, SIDE_BY_SIDE, WHITE, boxed, button, caps, picture, right_side, row, step,
+};
+use super::craft::{self, Craft, item_art};
+use super::panel::{BAD, MUTED, PRICE, money};
+use super::textures::Icons;
+use super::{dropdown, look};
+use crate::craft_maker::{Answer, Buy, Maker, Row};
+
+/// A new modifier is asked for at this tier or better: good enough to want,
+/// without the price of the very best.
+const USUAL_TIER: usize = 3;
+
+pub fn contents(ui: &mut Ui, m: &mut Maker, c: &mut Craft, icons: &mut Icons, height: f32) {
+    if !craft::loaded_or_says(ui, c) {
+        return;
+    }
+    let Some(kit) = c.kit() else { return };
+    // The base's picture, once for each base.
+    let base = m.base.as_ref().map(|b| b.name.clone());
+    if base != m.pictured {
+        c.more_art.extend(base.as_deref().and_then(item_art));
+        m.pictured = base;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt("maker")
+        .max_height(height)
+        .auto_shrink([false, height.is_finite()])
+        .show(ui, |ui| {
+            if m.base.is_none() {
+                no_base(ui, m, &kit);
+                return;
+            }
+            // Taken out while it is drawn: what is pressed changes `m`.
+            let answer = m.answer.take();
+            let mut act = Act::default();
+            if ui.available_width() >= SIDE_BY_SIDE {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(LEFT);
+                        left(ui, m, &kit, answer.as_ref(), icons, &mut act);
+                    });
+                    ui.add_space(12.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width());
+                        right(ui, m, answer.as_ref(), icons, &mut act);
+                    });
+                });
+            } else {
+                left(ui, m, &kit, answer.as_ref(), icons, &mut act);
+                ui.add_space(10.0);
+                right(ui, m, answer.as_ref(), icons, &mut act);
+            }
+            m.answer = answer;
+            done(m, act);
+        });
+}
+
+/// What was clicked in one frame.
+#[derive(Default)]
+struct Act {
+    /// The modifiers wanted, changed.
+    picks: Option<Vec<String>>,
+    level: Option<u32>,
+    show: Option<usize>,
+    another: bool,
+    new_base: bool,
+}
+
+fn done(m: &mut Maker, act: Act) {
+    if let Some(i) = act.show {
+        m.shown = i;
+    }
+    if act.new_base {
+        m.no_hand();
+    }
+    if act.picks.is_some() || act.level.is_some() {
+        if let Some(picks) = act.picks {
+            m.picks = picks;
+        }
+        m.item_level = act.level.unwrap_or(m.item_level);
+        m.goal_changed();
+    }
+    if act.another {
+        m.start_over();
+    }
+}
+
+fn no_base(ui: &mut Ui, m: &mut Maker, kit: &Kit) {
+    if let Some(why) = &m.problem {
+        ui.colored_label(BAD, why);
+        ui.add_space(6.0);
+    }
+    ui.add_space(16.0);
+    ui.vertical_centered(|ui| {
+        look::art_icon(ui, "icon-search", 48.0);
+        ui.add_space(8.0);
+        ui.label(caps(ui, "What do you want to make?", 22.0).color(HEADING));
+        ui.label(
+            RichText::new(
+                "See an item you'd like? Hover it, on sale or in your stash, and press your price check key.",
+            )
+            .size(15.0)
+            .color(WHITE),
+        );
+        ui.label(RichText::new("Or pick its base here, and then what it should have.").color(MUTED));
+    });
+    ui.add_space(12.0);
+    let mut level = m.item_level;
+    let picked = craft::base_list(ui, &mut m.find, &mut level, kit);
+    m.item_level = level;
+    if let Some(base) = picked {
+        m.set_base(base);
+    }
+    ui.add_space(16.0);
+}
+
+/// What it should have, and what one costs to buy.
+fn left(
+    ui: &mut Ui,
+    m: &Maker,
+    kit: &Kit,
+    answer: Option<&Answer>,
+    icons: &mut Icons,
+    act: &mut Act,
+) {
+    let Some(base) = &m.base else { return };
+    if let Some(why) = &m.problem {
+        ui.colored_label(BAD, why);
+    }
+    ui.horizontal(|ui| {
+        let (at, _) = ui.allocate_exact_size(vec2(48.0, 48.0), egui::Sense::hover());
+        look::paint_slot(ui, at);
+        picture(ui, &Picture::Item(base.name.clone()), at.shrink(4.0), icons);
+        ui.vertical(|ui| {
+            ui.label(caps(ui, &base.name, 19.0).color(HEADING));
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("item level").color(MUTED));
+                let mut level = m.item_level;
+                let level_box = ui
+                    .add(egui::DragValue::new(&mut level).range(1..=100))
+                    .on_hover_text("The best tiers need a high item level: most of them 75 to 82");
+                // Not at each step of a drag: every change starts the sums
+                // over.
+                let settled = !level_box.dragged() && !level_box.has_focus();
+                let id = egui::Id::unique("making level");
+                if level != m.item_level {
+                    ui.data_mut(|d| d.insert_temp(id, level));
+                }
+                if settled
+                    && let Some(new) = ui.data_mut(|d| d.remove_temp::<u32>(id))
+                    && new != m.item_level
+                {
+                    act.level = Some(new);
+                }
+            });
+        });
+    });
+    look::separator(ui);
+    wanted(ui, m, kit, act);
+    look::separator(ui);
+    row(ui, |ui| {
+        ui.label(caps(ui, "Buying one", 15.0).color(PRICE));
+        ui.with_layout(right_side(), |ui| match &m.buy {
+            Buy::Found(Some(price)) => {
+                money(ui, icons, &m.money(*price), WHITE, Some(17.0));
+                ui.label(RichText::new("about").color(MUTED));
+            }
+            Buy::Found(None) => {
+                ui.label(RichText::new("nobody sells one").color(MUTED))
+                    .on_hover_text("No instant buyout on the trade site has all of these");
+            }
+            Buy::NotAsked if m.picks.is_empty() => {}
+            _ => {
+                ui.spinner();
+            }
+        });
+    });
+    let best = answer.and_then(|a| a.ways.first());
+    row(ui, |ui| {
+        ui.label(caps(ui, "Making one", 15.0).color(PRICE));
+        ui.with_layout(right_side(), |ui| {
+            if let Some(w) = best {
+                money(ui, icons, &m.money(w.average), WHITE, Some(17.0));
+                ui.label(RichText::new("on average").color(MUTED));
+            } else if m.working() {
+                ui.spinner();
+            }
+        });
+    });
+    if let (Buy::Found(price), Some(w)) = (&m.buy, best) {
+        let (text, colour) = verdict(*price, w.average, m.in_hand().is_some());
+        ui.label(caps(ui, text, 17.0).color(colour));
+    }
+    ui.add_space(8.0);
+    let wide = vec2(ui.available_width().min(360.0), 34.0);
+    if m.in_hand().is_some()
+        && button(ui, "button", wide, "I start with a new base")
+            .on_hover_text("Forgets the item you brought: the steps begin with a Normal base")
+            .clicked()
+    {
+        act.new_base = true;
+    }
+    if button(ui, "button", wide, "Make something else").clicked() {
+        act.another = true;
+    }
+    if let Some(note) = &m.note {
+        ui.label(RichText::new(note).small().color(BAD));
+    }
+    if let Some(a) = answer.filter(|a| !a.unpriced.is_empty()) {
+        ui.label(
+            RichText::new(format!(
+                "{} currencies have no price on poe.ninja, so they aren't suggested.",
+                a.unpriced.len()
+            ))
+            .small()
+            .color(MUTED),
+        )
+        .on_hover_text(a.unpriced.join("\n"));
+    }
+}
+
+/// Buy or make, in a line. Close calls go to buying: making one can take
+/// many times its average.
+fn verdict(buy: Option<f64>, make: f64, in_hand: bool) -> (&'static str, Color32) {
+    match buy {
+        None => ("Making it is the only way now", GOOD),
+        Some(buy) if make < buy * 0.8 => ("Making it is cheaper", GOOD),
+        Some(_) if in_hand => ("From here, buying one is cheaper", BAD),
+        Some(_) => ("Buying it is cheaper", BAD),
+    }
+}
+
+/// The modifiers wanted, each with its least tier, and one more to add.
+fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
+    let choices = m.choices(kit);
+    let base_pool = m.base.as_ref().map(|b| kit.pool(b));
+    let entries = base_pool.map(|p| kit.entries(&p)).unwrap_or_default();
+    // A modifier's tiers, the best first.
+    let tiers = |of: &ModDef| -> Vec<&ModDef> {
+        choices
+            .iter()
+            .copied()
+            .filter(|c| pool::kind(c) == pool::kind(of))
+            .collect()
+    };
+    for side in [Affix::Prefix, Affix::Suffix] {
+        let here: Vec<&ModDef> = m
+            .picks
+            .iter()
+            .filter_map(|id| kit.find(id))
+            .filter(|d| d.affix == side)
+            .collect();
+        ui.label(caps(ui, words::heading(side), 14.0).color(MUTED));
+        for d in &here {
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button("x")
+                    .on_hover_text("Not wanted after all")
+                    .clicked()
+                {
+                    act.picks = Some(m.picks.iter().filter(|p| **p != d.id).cloned().collect());
+                }
+                ui.add(
+                    egui::Label::new(RichText::new(words::line(d, kit)).color(craft::MAGIC)).wrap(),
+                );
+            });
+            let all = tiers(d);
+            let label = |t: &ModDef| format!("{} or better", words::origin(t, &entries, kit));
+            if all.len() < 2 {
+                ui.label(
+                    RichText::new(words::origin(d, &entries, kit))
+                        .small()
+                        .color(MUTED),
+                );
+                continue;
+            }
+            dropdown::combo(
+                ui,
+                ("making tier", &d.id),
+                all.len(),
+                |b| b.selected_text(label(d)).width(150.0),
+                |ui, search| {
+                    for t in &all {
+                        let text = format!(
+                            "{}: {} (level {})",
+                            words::origin(t, &entries, kit),
+                            words::line(t, kit),
+                            t.level
+                        );
+                        if search.row(ui, t.id == d.id, text).is_some_and(|r| r.picked) {
+                            act.picks = Some(
+                                m.picks
+                                    .iter()
+                                    .map(|p| if *p == d.id { &t.id } else { p }.clone())
+                                    .collect(),
+                            );
+                        }
+                    }
+                },
+            );
+        }
+        if here.len() >= pool::slots(true) {
+            continue;
+        }
+        // One row for each kind: its tier is picked afterwards.
+        let mut kinds: Vec<&ModDef> = Vec::new();
+        for c in choices.iter().filter(|c| c.affix == side) {
+            let taken = m
+                .picks
+                .iter()
+                .filter_map(|id| kit.find(id))
+                .chain(
+                    kinds
+                        .iter()
+                        .copied()
+                        .filter(|k| pool::kind(k) == pool::kind(c)),
+                )
+                .any(|p| p.families.iter().any(|f| c.families.contains(f)));
+            if !taken {
+                kinds.push(c);
+            }
+        }
+        let add = match side {
+            Affix::Prefix => "Add a prefix",
+            Affix::Suffix => "Add a suffix",
+        };
+        dropdown::combo(
+            ui,
+            ("making add", add),
+            kinds.len(),
+            |b| b.selected_text(add).width(LEFT - 30.0),
+            |ui, search| {
+                for k in &kinds {
+                    if search
+                        .row(ui, false, words::line(k, kit))
+                        .is_some_and(|r| r.picked)
+                    {
+                        let mut picks = m.picks.clone();
+                        picks.push(usual(&tiers(k), m.item_level).id.clone());
+                        act.picks = Some(picks);
+                    }
+                }
+            },
+        );
+    }
+}
+
+/// The tier a new modifier starts at, of its `tiers` (the best first).
+fn usual<'a>(tiers: &[&'a ModDef], item_level: u32) -> &'a ModDef {
+    let can: Vec<&&ModDef> = tiers.iter().filter(|t| t.level <= item_level).collect();
+    can.get(USUAL_TIER - 1)
+        .or(can.last())
+        .copied()
+        .unwrap_or(&tiers[0])
+}
+
+/// The cheapest way as steps, what they may give, what it takes, and the
+/// other ways.
+fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act: &mut Act) {
+    if m.picks.is_empty() {
+        boxed(ui, |ui| {
+            ui.label(caps(ui, "Pick what it should have", 20.0).color(HEADING));
+            ui.label(
+                RichText::new(
+                    "Add prefixes and suffixes on the left: the cheapest way shows here.",
+                )
+                .color(PRICE),
+            );
+        });
+        return;
+    }
+    let Some(answer) = answer else {
+        boxed(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(if m.has_costs() {
+                    "Trying every way to make it. With many modifiers this can take half a minute..."
+                } else {
+                    "Reading what the currencies cost..."
+                });
+            });
+        });
+        return;
+    };
+    let Some(way) = answer.ways.get(m.shown).or(answer.ways.first()) else {
+        boxed(ui, |ui| {
+            ui.label(caps(ui, "This can't be made", 20.0).color(HEADING));
+            ui.label(
+                answer
+                    .cannot
+                    .as_deref()
+                    .unwrap_or("No way to make it is known."),
+            );
+        });
+        return;
+    };
+    boxed(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(caps(ui, "Do this", 22.0).color(HEADING));
+            if m.working() {
+                ui.spinner();
+            }
+        });
+        look::separator(ui);
+        for (i, s) in way.steps.iter().enumerate() {
+            step(ui, i + 1, s, s.cost.map(|c| m.money(c)), icons);
+        }
+        if !way.mights.is_empty() {
+            look::separator(ui);
+            ui.label(caps(ui, "What may come up", 15.0).color(MUTED));
+            for might in &way.mights {
+                may(ui, might);
+            }
+        }
+    });
+    if !way.uses.is_empty() {
+        shopping(ui, m, way, icons);
+    }
+    others(ui, m, answer, icons, act);
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        look::art_icon(ui, "info", 20.0);
+        ui.label(
+            RichText::new(
+                "The chances are players' estimates (Craft of Exile): the game keeps the real ones secret.",
+            )
+            .small()
+            .color(MUTED),
+        );
+    });
+}
+
+fn may(ui: &mut Ui, might: &words::Might) {
+    ui.horizontal(|ui| {
+        let sign = if might.good { "tick" } else { "cross" };
+        if look::art_icon(ui, sign, 18.0).is_none() {
+            let (mark, colour) = if might.good { ("+", GOOD) } else { ("-", BAD) };
+            ui.colored_label(colour, mark);
+        }
+        ui.add_sized(
+            vec2(70.0, 20.0),
+            egui::Label::new(caps(ui, &in_ten(might.share), 14.0).color(WHITE)),
+        );
+        ui.with_layout(right_side(), |ui| {
+            ui.label(caps(ui, &might.then, 13.0).color(MUTED));
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(&might.what).color(PRICE)).truncate())
+                    .on_hover_text(&might.what);
+            });
+        });
+    });
+}
+
+/// What to have ready, and what it comes to.
+fn shopping(ui: &mut Ui, m: &Maker, way: &Row, icons: &mut Icons) {
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(caps(ui, "What it takes", 17.0).color(HEADING));
+        ui.with_layout(right_side(), |ui| {
+            ui.label(RichText::new("on average").color(MUTED));
+            money(ui, icons, &m.money(way.average), WHITE, Some(15.0));
+        });
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (name, times, each) in &way.uses {
+            ui.horizontal(|ui| {
+                let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
+                look::paint_slot(ui, at);
+                picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
+                ui.label(RichText::new(format!("{} {name}", words::how_many(*times))).color(PRICE));
+            })
+            .response
+            .on_hover_text(format!(
+                "{} {} each",
+                m.money(*each).amount,
+                m.money(*each).currency
+            ));
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Half of all tries cost less than").color(MUTED));
+        money(ui, icons, &m.money(way.half), WHITE, None);
+        ui.label(RichText::new("and 1 in 10 more than").color(MUTED));
+        money(ui, icons, &m.money(way.most), WHITE, None);
+    });
+}
+
+fn others(ui: &mut Ui, m: &Maker, answer: &Answer, icons: &mut Icons, act: &mut Act) {
+    if answer.ways.len() < 2 {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(caps(ui, "Other ways", 17.0).color(HEADING));
+        ui.with_layout(right_side(), |ui| {
+            ui.label(RichText::new("click one to see its steps").color(MUTED));
+        });
+    });
+    for (i, w) in answer
+        .ways
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != m.shown)
+    {
+        let response = super::advisor::way_row(ui, &w.name, |ui| {
+            for (name, ..) in w.uses.iter().take(5) {
+                let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
+                look::paint_slot(ui, at);
+                picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
+            }
+            ui.with_layout(right_side(), |ui| {
+                ui.label(caps(ui, "on average", 13.0).color(MUTED));
+                money(ui, icons, &m.money(w.average), WHITE, Some(15.0));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let name = egui::Label::new(caps(ui, &w.name, 15.0).color(WHITE));
+                    ui.add(name.truncate().selectable(false));
+                });
+            });
+        });
+        if response.clicked() {
+            act.show = Some(i);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn making_is_advised_only_when_clearly_cheaper() {
+        assert_eq!(verdict(Some(100.0), 70.0, false).0, "Making it is cheaper");
+        assert_eq!(verdict(Some(100.0), 95.0, false).0, "Buying it is cheaper");
+        assert_eq!(verdict(None, 95.0, true).0, "Making it is the only way now");
+    }
+}

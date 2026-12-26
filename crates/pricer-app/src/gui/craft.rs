@@ -179,6 +179,8 @@ pub struct Craft {
     art_asked: bool,
     /// The omens' pictures were (their names come with the data).
     omen_art_asked: bool,
+    /// Pictures the other tabs want (the base of "Make an item").
+    pub more_art: Vec<String>,
     /// The base whose uniques' pictures were asked for (an Orb of Chance's
     /// list shows them).
     unique_art_base: Option<String>,
@@ -280,6 +282,7 @@ impl Craft {
             tiers: HashMap::new(),
             art_asked: false,
             omen_art_asked: false,
+            more_art: Vec::new(),
             unique_art_base: None,
             prices: HashMap::new(),
             changed_at: Instant::now(),
@@ -319,17 +322,12 @@ impl Craft {
     /// Opens a Normal item of `base` (by name), of item level `level`,
     /// as a price check of one would.
     fn open_base(&mut self, base: &pricer_core::craft::BaseDef, level: u32) {
-        let text = format!(
-            "Item Class: {}\nRarity: Normal\n{}\n--------\nItem Level: {level}\n",
-            base.class, base.name
-        );
-        match pricer_core::parse::parse(&text) {
-            Ok(mut item) => {
-                item.copied = text;
+        match pricer_core::craft::making::checked(base, level) {
+            Ok(item) => {
                 self.base_picker = false;
                 self.open_item(item, None);
             }
-            Err(e) => self.problem = Some(format!("{} couldn't be made: {e}", base.name)),
+            Err(e) => self.problem = Some(e),
         }
     }
 
@@ -460,7 +458,7 @@ impl Craft {
         if !self.open && !beside {
             return None;
         }
-        let mut arts = Vec::new();
+        let mut arts = std::mem::take(&mut self.more_art);
         if !self.art_asked {
             self.art_asked = true;
             arts.extend(session::orbs().into_iter().filter_map(orb_art));
@@ -1258,21 +1256,35 @@ fn item_box(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) -> 
 /// The base picker: the game's bases found by name (or class), and the
 /// item level the new item gets; a click opens a Normal item of it.
 fn base_picker(ui: &mut Ui, c: &mut Craft, loaded: &Loaded) {
+    let picked = base_list(ui, &mut c.base_find, &mut c.base_level, &loaded.kit);
+    if let Some(base) = picked {
+        let level = c.base_level;
+        c.open_base(&base, level);
+    }
+}
+
+/// A search box for a base and its item level, and the bases found.
+/// Returns the one picked.
+pub(super) fn base_list(
+    ui: &mut Ui,
+    find: &mut String,
+    level: &mut u32,
+    kit: &Kit,
+) -> Option<pricer_core::craft::BaseDef> {
     ui.horizontal_wrapped(|ui| {
         ui.add(
-            egui::TextEdit::singleline(&mut c.base_find)
+            egui::TextEdit::singleline(find)
                 .hint_text("Find a base: name or class")
                 .desired_width(200.0),
         );
         ui.label("Item level");
-        ui.add(egui::DragValue::new(&mut c.base_level).range(1..=100));
+        ui.add(egui::DragValue::new(level).range(1..=100));
     });
-    let find = c.base_find.trim().to_lowercase();
+    let find = find.trim().to_lowercase();
     if find.is_empty() {
-        return;
+        return None;
     }
-    let mut found: Vec<&pricer_core::craft::BaseDef> = loaded
-        .kit
+    let mut found: Vec<&pricer_core::craft::BaseDef> = kit
         .data
         .bases
         .iter()
@@ -1307,10 +1319,7 @@ fn base_picker(ui: &mut Ui, c: &mut Craft, loaded: &Loaded) {
     } else if count == 0 {
         ui.label(RichText::new("No base found").small().color(MUTED));
     }
-    if let Some(base) = picked {
-        let level = c.base_level;
-        c.open_base(&base, level);
-    }
+    picked
 }
 
 /// The crafted item as the game would copy it.

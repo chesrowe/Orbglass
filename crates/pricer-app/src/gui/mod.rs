@@ -33,6 +33,7 @@ mod items;
 pub mod login;
 mod look;
 mod loot_filter;
+mod maker;
 mod maps;
 mod market;
 mod menu;
@@ -80,6 +81,7 @@ use tray_icon::{TrayIcon, TrayIconBuilder};
 
 use crate::clip_watch::ClipWatch;
 use crate::craft_advisor::Advisor;
+use crate::craft_maker::Maker;
 use crate::paths::Paths;
 pub use harness::Harness;
 use panel::{Action, Bulk, Content, Failure};
@@ -347,6 +349,8 @@ struct App {
     craft: craft::Craft,
     /// The crafting advisor, the tab beside it.
     advisor: Advisor,
+    /// "Make an item", the other one.
+    maker: Maker,
     /// What was pressed in it, done after the frame.
     advisor_press: Option<advisor::Press>,
     /// The campaign tracker: its window's state, and the log followed.
@@ -668,6 +672,7 @@ impl App {
             craft: craft::Craft::new(),
             advisor: Advisor::new(&config.craft_budget, crate::shop::pause()),
             advisor_press: None,
+            maker: Maker::new(crate::shop::pause()),
             campaign: campaign::Campaign::new(config.campaign_hide_done),
             road: road::RoadWindow::new(config.omen_reminders),
             deaths: deaths::DeathJournal::new(&ctx, &cache_dir, !read_only, config.death_pictures),
@@ -1325,15 +1330,31 @@ impl App {
                 ));
             }
             ToUi::CraftData(result) => self.craft.loaded(result),
-            ToUi::Crafting(item) => {
-                self.advisor.bring(*item);
+            ToUi::Crafting { tab, item } => {
+                if tab == menu::Entry::Making {
+                    self.maker.bring(*item);
+                } else {
+                    self.advisor.bring(*item);
+                }
                 // Folded away meanwhile, say: the next step is to be seen.
-                self.show_entry(menu::Entry::Advisor);
+                self.show_entry(tab);
             }
-            ToUi::CraftCosts(result) => self
-                .advisor
-                .costs_answered(result.map_err(|e| advisor::refused(&e))),
-            ToUi::CraftWorth { n, result } => self.advisor.price_answered(
+            ToUi::CraftCosts { tab, result } => {
+                let result = result.map_err(|e| advisor::refused(&e));
+                if tab == menu::Entry::Making {
+                    self.maker.costs_answered(result);
+                } else {
+                    self.advisor.costs_answered(result);
+                }
+            }
+            ToUi::CraftWorth {
+                tab: menu::Entry::Making,
+                n,
+                result,
+            } => self
+                .maker
+                .price_answered(n, result.map_err(|e| advisor::refused(&e))),
+            ToUi::CraftWorth { n, result, .. } => self.advisor.price_answered(
                 n,
                 result
                     .map(|w| w.map(|w| advisor::worth(&w)))
@@ -1843,6 +1864,7 @@ impl App {
             Content::LootFilter => Some(menu::Entry::LootFilter),
             Content::Craft => Some(menu::Entry::Craft),
             Content::Advisor => Some(menu::Entry::Advisor),
+            Content::Making => Some(menu::Entry::Making),
             _ => None,
         });
         let tab_row = tab_row.map(|entry| (entry, self.tabs_of(entry)));
@@ -2091,6 +2113,13 @@ impl App {
                                     );
                                     self.advisor_press = press.or(self.advisor_press.take());
                                 }
+                                menu::Entry::Making => maker::contents(
+                                    ui,
+                                    &mut self.maker,
+                                    &mut self.craft,
+                                    &mut self.icons,
+                                    HEIGHT,
+                                ),
                                 menu::Entry::LootFilter => {
                                     loot_filter::contents(ui, &mut self.loot_filter, HEIGHT);
                                 }
@@ -2321,13 +2350,15 @@ impl App {
                         .tabbed
                         .iter()
                         .find(|(w, _)| *w == menu::Entry::Crafting)
-                        .map_or(menu::Entry::Advisor, |(_, tabs)| tabs.last());
+                        .map(|(_, tabs)| tabs.last())
+                        // "Make an item" is about another item.
+                        .filter(|tab| *tab != menu::Entry::Making)
+                        .unwrap_or(menu::Entry::Advisor);
                     // A scripted run shows the window in the panel.
                     if harnessed || self.preview.is_some() {
-                        let (content, shown) = if tab == menu::Entry::Craft {
-                            (Content::Craft, &mut self.craft.open)
-                        } else {
-                            (Content::Advisor, &mut self.advisor.open)
+                        let (content, shown) = match tab {
+                            menu::Entry::Craft => (Content::Craft, &mut self.craft.open),
+                            _ => (Content::Advisor, &mut self.advisor.open),
                         };
                         *shown = true;
                         open.content = content;
@@ -2994,6 +3025,7 @@ impl eframe::App for App {
                     Content::Market => self.market.settled(),
                     Content::Craft => self.craft.settled(),
                     Content::Advisor => self.craft.data_settled() && self.advisor.settled(),
+                    Content::Making => self.craft.data_settled() && self.maker.settled(),
                     Content::Campaign => self.campaign.settled(),
                     Content::Road => {
                         self.road.settled() && self.deaths.settled() && self.maps.settled()
@@ -3356,7 +3388,12 @@ impl App {
             menu::Entry::Trader => (self.trader.open, true, self.upgrades.unseen()),
             menu::Entry::Craft => (self.craft.open, true, 0),
             menu::Entry::Advisor => (self.advisor.open, true, 0),
-            menu::Entry::Crafting => (self.craft.open || self.advisor.open, true, 0),
+            menu::Entry::Making => (self.maker.open, true, 0),
+            menu::Entry::Crafting => (
+                self.craft.open || self.advisor.open || self.maker.open,
+                true,
+                0,
+            ),
             menu::Entry::Ask => (self.ask.open, true, 0),
             menu::Entry::Settings => (self.settings.is_some(), true, 0),
             menu::Entry::Maps
@@ -3441,6 +3478,7 @@ impl App {
                 menu::Entry::Craft => {
                     self.craft.open = true;
                     self.advisor.open = false;
+                    self.maker.open = false;
                     Content::Craft
                 }
                 menu::Entry::Ask => {
@@ -3450,7 +3488,14 @@ impl App {
                 menu::Entry::Advisor => {
                     self.advisor.open = true;
                     self.craft.open = false;
+                    self.maker.open = false;
                     Content::Advisor
+                }
+                menu::Entry::Making => {
+                    self.maker.open = true;
+                    self.craft.open = false;
+                    self.advisor.open = false;
+                    Content::Making
                 }
                 menu::Entry::Checkup => {
                     self.checkup.open = true;

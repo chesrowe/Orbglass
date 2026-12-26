@@ -1,0 +1,1315 @@
+//! "Make an item": from the modifiers wanted on a base, the cheapest way to
+//! get them, and what it takes on average. The advisor (`advisor.rs`) goes
+//! the other way, from an item to the most money.
+//!
+//! How the way is found. An item on its way there is boiled down to what
+//! matters for the goal ([`Token`]): which of the wanted modifiers it has,
+//! which it has at too low a tier (they stand in the way), and how many
+//! others fill its prefixes and suffixes. That leaves some hundreds of
+//! different states instead of billions of items. For each one, every orb,
+//! omen, essence, bone and mark the simulator knows is followed to
+//! everything it can do, with its odds; the rules are
+//! [`Session`]'s, so there is one set of them in the app. Then the cheapest thing to do in each state is worked out exactly, given that the
+//! item can always be thrown away and another base bought (policy
+//! iteration, a standard method for "what to do next" under chance).
+//!
+//! What a state leaves out can matter: which junk modifier it is decides
+//! what an Omen of Whittling removes, say. So the plan is then played out
+//! many times with the real, whole items, and the numbers shown are from
+//! those runs. Several plans are made, with and without what the states are
+//! vaguest about, and the runs say which is best.
+//!
+//! What it can't know: the game's real odds (Craft of Exile's estimates, as
+//! everywhere in the simulator). Left out, and said so in the window: Vaal
+//! Orbs, Orbs of Chance, Divine Orbs (the rolls within a tier are taken as
+//! they come) and Upgrading Forgemarks.
+
+use std::collections::HashMap;
+
+use super::advisor::{Bench, Costs, Move, Use, wordless};
+use super::coe::CoeData;
+use super::forge::{Mark, Material};
+use super::kit::{Kit, Pool};
+use super::omens::OmenKind;
+use super::orbs::{self, CraftItem, OrbKind, Rarity, Tier};
+use super::pool::{self, Entry, ItemMod};
+use super::session::{Ask, Dice, Session};
+use super::{Affix, BaseDef, ModDef};
+use crate::item::ParsedItem;
+
+/// How many different states are followed at most: past this the goal has
+/// too many modifiers to work out in a few seconds.
+const MOST_STATES: usize = 12_000;
+/// How many times a reveal's options are drawn to learn its odds.
+const REVEALS: usize = 1500;
+/// How many times a plan is played out, and the steps all runs of one plan
+/// may take together: an item 1 in 5,000 bases makes would take minutes.
+const RUNS: usize = 400;
+const STEPS: usize = 250_000;
+/// Fewer finished runs than this say too little: the plan's own sums are
+/// used instead.
+const ENOUGH: usize = 40;
+/// More than anything costs, for "no way there is known yet".
+const FORTUNE: f64 = 1e9;
+
+/// A modifier that is wanted, at a tier or better.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    /// The least one that will do (the game's id).
+    pub least: String,
+    /// Every one that will do.
+    pub mods: Vec<String>,
+    pub affix: Affix,
+    families: Vec<String>,
+}
+
+/// What is to be made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Goal {
+    pub base: BaseDef,
+    pub item_level: u32,
+    pub wanted: Vec<Wanted>,
+}
+
+/// Every modifier that can come up on `base` one way or another, but for
+/// corruption: orbs', essences', desecrated and Bloodforged ones.
+pub fn choices<'a>(kit: &'a Kit, pool: &Pool, base: &BaseDef) -> Vec<&'a ModDef> {
+    let mut out: Vec<&ModDef> = kit.entries(pool).iter().map(|e| e.m).collect();
+    let other = kit
+        .coe
+        .mods_of(&base.id)
+        .iter()
+        .filter(|(id, _)| desecrated(&kit.coe, id))
+        .map(|(id, _)| id.as_str())
+        .chain(
+            kit.coe
+                .essences
+                .iter()
+                .flat_map(|e| kit.coe.essence_mods(e, &base.id))
+                .map(String::as_str),
+        )
+        .chain(kit.data.blood.pool(&base.id, None));
+    for id in other {
+        if let Some(m) = kit.find(id)
+            && !m.enchant
+            // The Mark of the Abyss is a step on the way, nothing to want.
+            && !super::abyss::ABYSS_MARKS.contains(&id)
+            && !out.iter().any(|o| o.id == m.id)
+        {
+            out.push(m);
+        }
+    }
+    out
+}
+
+fn desecrated(coe: &CoeData, id: &str) -> bool {
+    matches!(
+        coe.kind_of(id),
+        super::coe::ModKind::Desecrated { .. } | super::coe::ModKind::Otherworldly
+    )
+}
+
+impl Wanted {
+    /// `least` or better, of `choices`.
+    pub fn at_least(least: &ModDef, choices: &[&ModDef]) -> Wanted {
+        // Tiers of one type, whatever adds them: an essence's life counts
+        // as life. Better is a higher least roll of every stat.
+        let better = |m: &ModDef| {
+            pool::kind(m) == pool::kind(least)
+                && m.stats.iter().zip(&least.stats).all(|(a, b)| {
+                    // A penalty (−10%) is better nearer to 0, as numbers go.
+                    a.min.min(a.max) >= b.min.min(b.max)
+                })
+        };
+        Wanted {
+            least: least.id.clone(),
+            mods: choices
+                .iter()
+                .filter(|m| better(m))
+                .map(|m| m.id.clone())
+                .collect(),
+            affix: least.affix,
+            families: least.families.clone(),
+        }
+    }
+}
+
+impl Goal {
+    /// Why no crafting makes it, in words for the player; `None` when some
+    /// might.
+    pub fn impossible(&self, kit: &Kit) -> Option<String> {
+        if self.wanted.is_empty() {
+            return Some("Pick at least one modifier".into());
+        }
+        for side in [Affix::Prefix, Affix::Suffix] {
+            let here: Vec<&Wanted> = self.wanted.iter().filter(|w| w.affix == side).collect();
+            if here.len() > pool::slots(true) {
+                let word = side.label().to_lowercase();
+                return Some(format!("An item has three {word} modifiers at most"));
+            }
+        }
+        for (i, w) in self.wanted.iter().enumerate() {
+            let same = |o: &Wanted| o.families.iter().any(|f| w.families.contains(f));
+            if self.wanted[..i].iter().any(same) {
+                return Some("Two of these modifiers never come on one item".into());
+            }
+            let level = w
+                .mods
+                .iter()
+                .filter_map(|id| kit.find(id))
+                .map(|m| m.level)
+                .min();
+            match level {
+                Some(level) if level > self.item_level => {
+                    return Some(format!(
+                        "One of these modifiers needs item level {level} or more"
+                    ));
+                }
+                None => return Some("One of these modifiers can't be crafted".into()),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Whether `item` has everything wanted.
+    pub fn met(&self, item: &CraftItem) -> bool {
+        self.wanted.iter().all(|w| {
+            item.mods
+                .iter()
+                .any(|m| m.id.as_ref().is_some_and(|id| w.mods.contains(id)))
+        })
+    }
+
+    /// A Normal base to start from.
+    pub fn fresh(&self) -> Session {
+        Session::new(blank(&self.base, self.item_level), self.base.clone())
+    }
+
+    /// The item to compare prices with: the wanted modifiers at the least
+    /// that will do, and nothing else.
+    pub fn least(&self, kit: &Kit) -> CraftItem {
+        let mut item = blank(&self.base, self.item_level);
+        item.rarity = Rarity::Rare;
+        for m in self.wanted.iter().filter_map(|w| kit.find(&w.least)) {
+            let values: Vec<i64> = m.stats.iter().map(|s| s.min).collect();
+            item.add(m, &values, &kit.descriptions);
+            // The trade site keeps these apart from what orbs add.
+            if let Some(added) = item
+                .mods
+                .iter_mut()
+                .find(|x| x.id.as_deref() == Some(&m.id))
+            {
+                added.desecrated = desecrated(&kit.coe, &m.id);
+            }
+        }
+        item
+    }
+}
+
+/// A Normal item of the base as a price check has it.
+pub fn checked(base: &BaseDef, item_level: u32) -> Result<ParsedItem, String> {
+    let text = format!(
+        "Item Class: {}\nRarity: Normal\n{}\n--------\nItem Level: {item_level}\n",
+        base.class, base.name
+    );
+    let mut item =
+        crate::parse::parse(&text).map_err(|e| format!("{} couldn't be made: {e}", base.name))?;
+    item.copied = text;
+    Ok(item)
+}
+
+/// A Normal item of the base.
+pub fn blank(base: &BaseDef, item_level: u32) -> CraftItem {
+    CraftItem {
+        base: base.name.clone(),
+        item_level,
+        rarity: Rarity::Normal,
+        mods: Vec::new(),
+        corrupted: false,
+        unique: None,
+        destroyed: false,
+        enchants: Vec::new(),
+        added_sockets: 0,
+        sockets: orbs::Sockets::default(),
+        unique_lines: Vec::new(),
+    }
+}
+
+/// What a modifier is for the goal: which it is (below), and in the high
+/// byte whether it is crafted, desecrated, fractured (an item holds one of
+/// each at most, and the last can't be removed).
+type Token = u16;
+
+const JUNK: Token = 0; // + 1 for a suffix, as for the next two
+const VEILED: Token = 2;
+const MARKED: Token = 4;
+const GOT: Token = 10; // + its place in the goal
+const TOO_LOW: Token = 20;
+
+/// Which of the wanted modifiers a token is, when it is one.
+fn got(t: Token) -> Option<usize> {
+    let class = t & 0xFF;
+    (GOT..TOO_LOW)
+        .contains(&class)
+        .then(|| usize::from(class - GOT))
+}
+
+fn class(goal: &Goal, id: Option<&str>, affix: Affix, families: &[String]) -> Token {
+    let side = Token::from(affix == Affix::Suffix);
+    if let Some(id) = id {
+        for (i, w) in goal.wanted.iter().enumerate() {
+            if w.mods.iter().any(|m| m == id) {
+                return GOT + i as Token;
+            }
+        }
+    }
+    let blocks = goal
+        .wanted
+        .iter()
+        .position(|w| w.affix == affix && w.families.iter().any(|f| families.contains(f)));
+    match blocks {
+        Some(i) => TOO_LOW + i as Token,
+        None => JUNK + side,
+    }
+}
+
+fn token(goal: &Goal, m: &ItemMod) -> Token {
+    let side = Token::from(m.affix == Affix::Suffix);
+    let class = if m.veil.is_some() {
+        VEILED + side
+    } else if m.forge.is_some() && m.id.is_none() {
+        MARKED + side
+    } else {
+        class(goal, m.id.as_deref(), m.affix, &m.families)
+    };
+    class
+        | Token::from(m.crafted) << 8
+        | Token::from(m.desecrated) << 9
+        | Token::from(m.fractured) << 10
+}
+
+type Key = (u8, Vec<Token>);
+
+/// Modifiers, and how likely each is.
+type Odds = Vec<(ModDef, f64)>;
+
+fn key(goal: &Goal, item: &CraftItem) -> Key {
+    let mut tokens: Vec<Token> = item.mods.iter().map(|m| token(goal, m)).collect();
+    tokens.sort_unstable();
+    (item.rarity as u8, tokens)
+}
+
+/// How many of the wanted modifiers are there.
+fn count(key: &Key) -> usize {
+    key.1.iter().filter(|t| got(**t).is_some()).count()
+}
+
+/// One thing to do in a state: which move, what it costs, and where it
+/// leads with what odds.
+struct Choice {
+    does: usize,
+    cost: f64,
+    to: Vec<(usize, f64)>,
+}
+
+struct State {
+    key: Key,
+    /// An item in this state: what is tried in it is tried on this one.
+    session: Session,
+    done: bool,
+    choices: Vec<Choice>,
+}
+
+/// What a move belongs to: plans are made with and without some.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Plain,
+    Omen,
+    Essence,
+    Bone,
+    /// Fracturing Orbs and reforging materials.
+    Fix,
+    /// Omens whose effect hangs on what a state leaves out.
+    Vague,
+}
+
+fn sort(m: &Move) -> Sort {
+    match &m.what {
+        Use::Essence(_) => Sort::Essence,
+        Use::Bone(..) => Sort::Bone,
+        Use::Reforge(..) => Sort::Fix,
+        Use::Orb(o) if o.kind == OrbKind::Fracturing => Sort::Fix,
+        // Finishing what was begun: always there.
+        Use::Reveal | Use::Bench => Sort::Plain,
+        Use::Orb(_) => match m.omens.first() {
+            None => Sort::Plain,
+            Some(
+                OmenKind::Whittling
+                | OmenKind::HomogenisingCoronation
+                | OmenKind::HomogenisingExaltation,
+            ) => Sort::Vague,
+            Some(_) => Sort::Omen,
+        },
+    }
+}
+
+/// What to do next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    /// The item has everything wanted.
+    Done,
+    /// Use this on it.
+    Do(Move),
+    /// Not worth going on with: start over with another Normal base.
+    Restart,
+}
+
+/// What the next step can lead to: everything that has the same meaning for
+/// the player.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Branch {
+    /// The wanted modifiers it adds, by place in the goal.
+    pub gains: Vec<usize>,
+    /// Those it takes away.
+    pub loses: Vec<usize>,
+    pub share: f64,
+    pub then: Next,
+}
+
+/// One way to make the item.
+#[derive(Debug, Clone)]
+pub struct Way {
+    pub next: Next,
+    /// What the next step can lead to, the likeliest first.
+    pub branches: Vec<Branch>,
+    /// What it takes from here on, in Exalted Orbs: on average, what half of
+    /// all tries stay under, and what 9 in 10 do.
+    pub average: f64,
+    pub half: f64,
+    pub most: f64,
+    /// What is used up on average, by the game's names, the dearest
+    /// altogether first; and how many Normal bases.
+    pub uses: Vec<(String, f64)>,
+    pub bases: f64,
+}
+
+/// Why there is no plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum No {
+    /// Asked to stop.
+    Stopped,
+    /// In words for the player.
+    Cannot(String),
+}
+
+/// The bench for a goal: a wanted modifier is worth something and all else
+/// nothing, so a reveal picks a wanted one and a mark goes on junk.
+pub fn bench<'a>(kit: &'a Kit, pool: &Pool, goal: &Goal, session: &Session) -> Bench<'a> {
+    let mut bench = Bench::new(kit, session, pool);
+    let weights: HashMap<&str, u32> = kit
+        .coe
+        .mods_of(&goal.base.id)
+        .iter()
+        .map(|(id, w)| (id.as_str(), *w))
+        .collect();
+    for (id, worth) in &mut bench.worth {
+        let wanted = goal.wanted.iter().any(|w| w.mods.contains(id));
+        *worth = if wanted {
+            // The rarer first, when a reveal offers two: the other is easier
+            // to get another way. Over `advisor::GOOD`, so an Omen of
+            // Abyssal Echoes keeps it.
+            let weight = weights.get(id.as_str()).copied().unwrap_or(0);
+            10.0 + 1.0 / f64::from(weight + 1)
+        } else {
+            0.0
+        };
+    }
+    bench
+}
+
+struct Planner<'a, 'b> {
+    bench: &'b Bench<'a>,
+    goal: &'b Goal,
+    costs: &'b Costs,
+    moves: Vec<Move>,
+    /// Their places, by what they use up.
+    move_of: HashMap<Vec<String>, usize>,
+    states: Vec<State>,
+    index: HashMap<Key, usize>,
+    unpriced: Vec<String>,
+    /// The odds of a reveal, by the bone and its omens, the hidden
+    /// modifier's side and what else is on that side.
+    reveals: HashMap<(usize, Vec<Token>), Odds>,
+    dice: Dice,
+}
+
+impl Planner<'_, '_> {
+    fn state(&mut self, session: Session) -> usize {
+        let key = key(self.goal, &session.item);
+        if let Some(&at) = self.index.get(&key) {
+            return at;
+        }
+        // Fresh, without the history a session keeps for undoing.
+        let mut fresh = Session::new(session.item, session.base);
+        fresh.item.enchants.clear();
+        let at = self.states.len();
+        self.states.push(State {
+            done: self.goal.met(&fresh.item),
+            key: key.clone(),
+            session: fresh,
+            choices: Vec::new(),
+        });
+        self.index.insert(key, at);
+        at
+    }
+
+    /// The moves worth trying on the item.
+    fn tried(&self, s: &Session) -> Vec<Move> {
+        let mut out = self.bench.moves(s);
+        // Not the advisor's: it can't put a price on a fractured modifier.
+        // Here it is how one is kept while the rest is rolled again.
+        let fracture = Move::orb(OrbKind::Fracturing, Tier::Normal, &[]);
+        if let Use::Orb(orb) = &fracture.what
+            && s.item.refuses(*orb, &self.bench.data).is_none()
+        {
+            out.push(fracture);
+        }
+        out.retain(|m| match &m.what {
+            // Only for its own modifier; as a dearer Regal it isn't.
+            Use::Essence(def) => self.bench.kit.coe.essence(&def.id).is_some_and(|e| {
+                self.bench
+                    .kit
+                    .coe
+                    .essence_mods(e, &self.goal.base.id)
+                    .iter()
+                    .any(|id| self.goal.wanted.iter().any(|w| w.mods.contains(id)))
+            }),
+            Use::Reforge(_, Material { mark, .. }) => *mark != Mark::Upgrade,
+            _ => true,
+        });
+        out
+    }
+
+    /// Follows every move from every state that can be come to.
+    fn explore(&mut self, stop: &dyn Fn() -> bool) -> Result<(), No> {
+        let mut at = 0;
+        while at < self.states.len() {
+            if stop() {
+                return Err(No::Stopped);
+            }
+            if self.states.len() > MOST_STATES {
+                return Err(No::Cannot(
+                    "That is too much to work out at once. Ask for fewer modifiers.".into(),
+                ));
+            }
+            if self.states[at].done {
+                at += 1;
+                continue;
+            }
+            let from = self.states[at].session.clone();
+            let have = count(&self.states[at].key);
+            let mut choices = Vec::new();
+            for m in self.tried(&from) {
+                let uses = m.uses(&self.bench.data);
+                let mut cost = 0.0;
+                let mut priced = true;
+                for u in &uses {
+                    match self.costs.get(u) {
+                        Some(c) => cost += c,
+                        None => {
+                            priced = false;
+                            if !self.unpriced.contains(u) {
+                                self.unpriced.push(u.clone());
+                            }
+                        }
+                    }
+                }
+                if !priced {
+                    continue;
+                }
+                let does = self.number(&m, uses);
+                let Some(ends) = self.follow(&from, does) else {
+                    continue;
+                };
+                // These are dear, and only for what they add: one that adds
+                // nothing wanted only makes more states to work through.
+                let adds = matches!(m.what, Use::Bone(..) | Use::Essence(_) | Use::Reforge(..));
+                if adds && !ends.iter().any(|(k, ..)| count(k) > have) {
+                    continue;
+                }
+                let to = ends
+                    .into_iter()
+                    .map(|(_, s, p)| (self.state(s), p))
+                    .collect();
+                choices.push(Choice { does, cost, to });
+            }
+            self.states[at].choices = choices;
+            at += 1;
+        }
+        Ok(())
+    }
+
+    fn number(&mut self, m: &Move, mut uses: Vec<String>) -> usize {
+        // The two that use nothing up are told apart by name.
+        match m.what {
+            Use::Reveal => uses.insert(0, "reveal".into()),
+            Use::Bench => uses.insert(0, "bench".into()),
+            _ => {}
+        }
+        *self.move_of.entry(uses).or_insert_with(|| {
+            self.moves.push(m.clone());
+            self.moves.len() - 1
+        })
+    }
+
+    /// Everything a move can do to the item, with the odds; `None` when it
+    /// can't be done.
+    fn follow(&mut self, from: &Session, does: usize) -> Option<Vec<(Key, Session, f64)>> {
+        let m = self.moves[does].clone();
+        let mut s = from.clone();
+        self.bench.begin(&mut s, &m).ok()?;
+        let mut ends = Vec::new();
+        self.branch(s, 1.0, does, &mut ends)?;
+        Some(ends)
+    }
+
+    fn end(&self, s: Session, p: f64, ends: &mut Vec<(Key, Session, f64)>) {
+        let key = key(self.goal, &s.item);
+        match ends.iter_mut().find(|(k, ..)| *k == key) {
+            Some((.., share)) => *share += p,
+            None => ends.push((key, s, p)),
+        }
+    }
+
+    fn branch(
+        &mut self,
+        s: Session,
+        p: f64,
+        does: usize,
+        ends: &mut Vec<(Key, Session, f64)>,
+    ) -> Option<()> {
+        let bench = self.bench;
+        let (data, pool, d) = (&bench.data, &bench.entries[..], &wordless());
+        match s.ask() {
+            Ask::Orb => {
+                let hidden = matches!(self.moves[does].what, Use::Bone(..) | Use::Reveal);
+                if hidden && s.can_reveal() {
+                    for (m, share) in self.revealed(&s, does)? {
+                        let mut s = s.clone();
+                        s.start_reveal(data, &bench.kit.coe).ok()?;
+                        s.reveal(&m, data, pool, d, &mut self.dice).ok()?;
+                        self.end(s, p * share, ends);
+                    }
+                } else {
+                    self.end(s, p, ends);
+                }
+            }
+            Ask::Add | Ask::Choose | Ask::Forge => {
+                let forging = s.ask() == Ask::Forge;
+                let offers = if forging {
+                    s.forge_offers(data, pool)
+                } else {
+                    s.addable(data, pool)
+                };
+                let groups = self.groups(&offers);
+                if groups.is_empty() {
+                    return None;
+                }
+                for (m, share) in groups {
+                    let mut s = s.clone();
+                    if forging {
+                        s.forge(m, data, pool, d, &mut self.dice).ok()?;
+                    } else {
+                        s.add(m, data, pool, d, &mut self.dice).ok()?;
+                    }
+                    self.branch(s, p * share, does, ends)?;
+                }
+            }
+            Ask::Remove | Ask::Fracture => {
+                let picks = s.pick_candidates(data);
+                let each = p / picks.len() as f64;
+                // Two of a kind lead to the same state: followed once.
+                let mut kinds: Vec<(Token, usize, usize)> = Vec::new();
+                for i in picks {
+                    let t = token(self.goal, &s.item.mods[i]);
+                    match kinds.iter_mut().find(|(k, ..)| *k == t) {
+                        Some((.., n)) => *n += 1,
+                        None => kinds.push((t, i, 1)),
+                    }
+                }
+                if kinds.is_empty() {
+                    return None;
+                }
+                for (_, i, n) in kinds {
+                    let mut s = s.clone();
+                    s.pick_mod(i, data, pool).ok()?;
+                    self.branch(s, each * n as f64, does, ends)?;
+                }
+            }
+            Ask::Side => {
+                for side in [Affix::Prefix, Affix::Suffix] {
+                    let mut s = s.clone();
+                    s.pick_side(side, data, pool).ok()?;
+                    self.branch(s, p / 2.0, does, ends)?;
+                }
+            }
+            // Nothing tried here asks for these.
+            Ask::Reroll | Ask::Chance | Ask::Outcome | Ask::Enchant | Ask::Reveal | Ask::Mark => {
+                return None;
+            }
+        }
+        Some(())
+    }
+
+    /// The modifiers offered, those that mean the same for the goal as one:
+    /// the middle one by level stands for them all, with all their odds.
+    fn groups<'e>(&self, offers: &[Entry<'e>]) -> Vec<(&'e ModDef, f64)> {
+        let total = pool::total_weight(offers) as f64;
+        let mut by_class: HashMap<Token, Vec<&Entry<'e>>> = HashMap::new();
+        for e in offers.iter().filter(|e| e.weight > 0) {
+            let class = class(self.goal, Some(&e.m.id), e.m.affix, &e.m.families);
+            by_class.entry(class).or_default().push(e);
+        }
+        let mut classes: Vec<_> = by_class.into_iter().collect();
+        classes.sort_by_key(|(c, _)| *c);
+        classes
+            .into_iter()
+            .map(|(_, mut of)| {
+                of.sort_by(|a, b| (a.m.level, &a.m.id).cmp(&(b.m.level, &b.m.id)));
+                let all: u64 = of.iter().map(|e| u64::from(e.weight)).sum();
+                let mut sum = 0;
+                let middle = of
+                    .iter()
+                    .find(|e| {
+                        sum += u64::from(e.weight);
+                        sum * 2 >= all
+                    })
+                    .unwrap_or(&of[0]);
+                (middle.m, all as f64 / total)
+            })
+            .collect()
+    }
+
+    /// The odds of a reveal, the best option taken: drawn many times, since
+    /// three different options drawn by weight have no short sum.
+    fn revealed(&mut self, s: &Session, does: usize) -> Option<Odds> {
+        let at = s.item.mods.iter().position(|m| m.veil.is_some())?;
+        let (hidden, side) = (&s.item.mods[at], s.item.mods[at].affix);
+        let mut beside: Vec<Token> = s
+            .item
+            .mods
+            .iter()
+            .filter(|m| m.affix == side)
+            .map(|m| token(self.goal, m) & 0xFF)
+            .collect();
+        beside.sort_unstable();
+        let known = (does, beside);
+        if let Some(odds) = self.reveals.get(&known) {
+            return Some(odds.clone());
+        }
+        let data = &self.bench.data;
+        let lich = hidden.veil.and_then(|v| v.lich);
+        let mut open = s.clone();
+        open.start_reveal(data, &self.bench.kit.coe).ok()?;
+        let offers = open.reveal_offers(data);
+        let worth = |m: &ModDef| self.bench.worth[&m.id];
+        // What is taken when nothing wanted comes up: the likeliest one.
+        let dull = offers
+            .iter()
+            .filter(|o| worth(o.m) <= 0.0)
+            .max_by_key(|o| (o.weight, &o.m.id))
+            .map(|o| o.m);
+        let mut seen: Vec<(&ModDef, usize)> = Vec::new();
+        if offers.iter().any(|o| worth(o.m) > 0.0) {
+            for _ in 0..REVEALS {
+                let best = super::abyss::roll_options(&offers, lich, &mut self.dice)
+                    .into_iter()
+                    .filter(|m| worth(m) > 0.0)
+                    .max_by(|a, b| worth(a).total_cmp(&worth(b)));
+                if let Some(m) = best {
+                    // Tiers of one wanted modifier are the same thing.
+                    let c = class(self.goal, Some(&m.id), m.affix, &m.families);
+                    let same =
+                        |o: &ModDef| class(self.goal, Some(&o.id), o.affix, &o.families) == c;
+                    match seen.iter_mut().find(|(o, _)| same(o)) {
+                        Some((_, n)) => *n += 1,
+                        None => seen.push((m, 1)),
+                    }
+                }
+            }
+        }
+        let share = |n: usize| n as f64 / REVEALS as f64;
+        let mut none = 1.0 - seen.iter().map(|(_, n)| share(*n)).sum::<f64>();
+        // Rolled again once when nothing wanted came up.
+        let again = if self.moves[does].omens.contains(&OmenKind::AbyssalEchoes) {
+            1.0 + none
+        } else {
+            1.0
+        };
+        let mut odds: Vec<(ModDef, f64)> = seen
+            .into_iter()
+            .map(|(m, n)| (m.clone(), share(n) * again))
+            .collect();
+        if again > 1.0 {
+            none *= none;
+        }
+        if let Some(m) = dull.filter(|_| none > 1e-9) {
+            odds.push((m.clone(), none));
+        }
+        self.reveals.insert(known, odds.clone());
+        Some(odds)
+    }
+}
+
+/// The cheapest thing to do in each state.
+struct Plan {
+    /// By state: the place in its choices; `None` starts over.
+    does: Vec<Option<usize>>,
+    /// What it takes from each state on average.
+    value: Vec<f64>,
+    /// What starting over costs: another base and all that follows.
+    restart: f64,
+}
+
+impl Choice {
+    /// Its average cost from state `at`, given what the states cost. Coming
+    /// back to the same state means doing the same again, so that is summed
+    /// at once: 1 in 4 to get away is four tries.
+    fn value(&self, at: usize, value: &[f64]) -> f64 {
+        let (mut sum, mut stay) = (self.cost, 0.0);
+        for &(to, p) in &self.to {
+            if to == at {
+                stay += p;
+            } else {
+                sum += p * value[to];
+            }
+        }
+        if stay > 1.0 - 1e-9 {
+            return f64::INFINITY;
+        }
+        sum / (1.0 - stay)
+    }
+}
+
+/// The cheapest plan using only the moves `allowed`, starting over at state
+/// `start` for `base_cost`. `None`: nothing gets there.
+fn solve(
+    states: &[State],
+    allowed: &dyn Fn(usize) -> bool,
+    start: usize,
+    base_cost: f64,
+) -> Option<Plan> {
+    let n = states.len();
+    let best = |at: usize, value: &[f64], restart: f64| {
+        states[at]
+            .choices
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| allowed(c.does))
+            .map(|(i, c)| (Some(i), c.value(at, value)))
+            .chain([(None, restart)])
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("starting over is always there")
+    };
+    // First any plan that gets there at all: with starting over at a
+    // fortune, the way there is looked for whatever it costs.
+    let mut value: Vec<f64> = states
+        .iter()
+        .map(|s| if s.done { 0.0 } else { FORTUNE })
+        .collect();
+    let mut does: Vec<Option<usize>> = vec![None; n];
+    for _ in 0..300 {
+        let mut moved = false;
+        // From the far end: what is found late is nearer the goal.
+        for at in (0..n).rev().filter(|&at| !states[at].done) {
+            let (pick, v) = best(at, &value, FORTUNE);
+            if v < value[at] * 0.999 {
+                (does[at], value[at]) = (pick, v);
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    let mut restart = FORTUNE;
+    // Then made better until nothing is: each round works out what the plan
+    // really costs, and takes the cheapest choice of every state by that.
+    for _ in 0..60 {
+        // Cost and odds of starting over, until either end.
+        let (mut cost, mut over) = (vec![0.0; n], vec![0.0; n]);
+        for at in 0..n {
+            if !states[at].done && does[at].is_none() {
+                over[at] = 1.0;
+            }
+        }
+        for _ in 0..4000 {
+            let mut change = 0.0f64;
+            for at in (0..n).rev() {
+                let Some(c) = does[at].map(|i| &states[at].choices[i]) else {
+                    continue;
+                };
+                let v = c.value(at, &cost);
+                let (mut back, mut stay) = (0.0, 0.0);
+                for &(to, p) in &c.to {
+                    if to == at {
+                        stay += p;
+                    } else {
+                        back += p * over[to];
+                    }
+                }
+                let o = back / (1.0 - stay);
+                change = change
+                    .max((v - cost[at]).abs() / v.max(1.0))
+                    .max((o - over[at]).abs());
+                (cost[at], over[at]) = (v, o);
+            }
+            if change < 1e-7 {
+                break;
+            }
+        }
+        if over[start] > 1.0 - 1e-6 {
+            return None;
+        }
+        restart = (base_cost + cost[start]) / (1.0 - over[start]);
+        for at in 0..n {
+            value[at] = cost[at] + over[at] * restart;
+        }
+        let mut better = false;
+        for at in (0..n).filter(|&at| !states[at].done) {
+            let (pick, v) = best(at, &value, restart);
+            if v < value[at] * (1.0 - 1e-5) - 1e-9 && pick != does[at] {
+                does[at] = pick;
+                better = true;
+            }
+        }
+        if !better {
+            break;
+        }
+    }
+    Some(Plan {
+        does,
+        value,
+        restart,
+    })
+}
+
+/// What playing a plan out many times took.
+struct Played {
+    costs: Vec<f64>,
+    /// How often each move was used, altogether, and how many bases.
+    used: Vec<usize>,
+    bases: usize,
+}
+
+/// The plans for a goal, worked out for every state an item on its way
+/// there can be in. Working them out takes some seconds; what to do with the
+/// item after a roll is then read off them ([`Plans::ways`]), so the player
+/// isn't kept waiting between two orbs.
+pub struct Plans {
+    goal: Goal,
+    base_cost: f64,
+    moves: Vec<Move>,
+    /// What each move costs, by its place.
+    costs: Costs,
+    states: Vec<State>,
+    index: HashMap<Key, usize>,
+    /// Each plan, and the sorts of move it does without.
+    plans: Vec<(&'static [Sort], Plan)>,
+    /// Currencies nobody had a price for: what uses them isn't tried.
+    pub unpriced: Vec<String>,
+}
+
+/// Plans are made from some of the moves: playing them out says which is
+/// best, and the player may not have, or trust, everything the cheapest one
+/// needs.
+const WITHOUT: [&[Sort]; 7] = [
+    &[],
+    &[Sort::Vague],
+    &[Sort::Vague, Sort::Bone],
+    &[Sort::Vague, Sort::Essence],
+    &[Sort::Vague, Sort::Fix],
+    &[Sort::Vague, Sort::Omen],
+    &[
+        Sort::Vague,
+        Sort::Omen,
+        Sort::Bone,
+        Sort::Fix,
+        Sort::Essence,
+    ],
+];
+
+impl Plans {
+    /// Works out the plans for `goal`, from a Normal base and from
+    /// `session`'s item (what is in hand). `base_cost`: what another Normal
+    /// base costs. `seed`: the same one gives the same answer. `stop` is
+    /// asked now and then: `true` gives up.
+    pub fn new(
+        bench: &Bench,
+        goal: &Goal,
+        session: &Session,
+        costs: &Costs,
+        base_cost: f64,
+        seed: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Plans, No> {
+        if let Some(why) = goal.impossible(bench.kit) {
+            return Err(No::Cannot(why));
+        }
+        let mut p = Planner {
+            bench,
+            goal,
+            costs,
+            moves: Vec::new(),
+            move_of: HashMap::new(),
+            states: Vec::new(),
+            index: HashMap::new(),
+            unpriced: Vec::new(),
+            reveals: HashMap::new(),
+            dice: Dice::new(seed),
+        };
+        let start = p.state(goal.fresh());
+        p.state(session.clone());
+        p.explore(stop)?;
+        let sorts: Vec<Sort> = p.moves.iter().map(sort).collect();
+        let mut plans: Vec<(&'static [Sort], Plan)> = Vec::new();
+        for without in WITHOUT {
+            if stop() {
+                return Err(No::Stopped);
+            }
+            let allowed = |does: usize| !without.contains(&sorts[does]);
+            if let Some(plan) = solve(&p.states, &allowed, start, base_cost)
+                // Without something the cheapest plan had no use for, it is
+                // the same plan again.
+                && !plans.iter().any(|(_, o)| o.does == plan.does)
+            {
+                plans.push((without, plan));
+            }
+        }
+        if plans.is_empty() {
+            let with = if p.unpriced.is_empty() {
+                ""
+            } else {
+                " with the currencies that have a price"
+            };
+            return Err(No::Cannot(format!("No way to make this is known{with}.")));
+        }
+        Ok(Plans {
+            goal: goal.clone(),
+            base_cost,
+            moves: p.moves,
+            costs: costs.clone(),
+            states: p.states,
+            index: p.index,
+            plans,
+            unpriced: p.unpriced,
+        })
+    }
+
+    /// Whether the plans say what to do with this item: one of the base that
+    /// came about another way may be in a state they never come to.
+    pub fn know(&self, item: &CraftItem) -> bool {
+        self.index.contains_key(&key(&self.goal, item))
+    }
+
+    /// The ways on from `session`'s item, the cheapest first; none when the
+    /// plans don't know it, or `stop` said so.
+    pub fn ways(
+        &self,
+        bench: &Bench,
+        session: &Session,
+        seed: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> Vec<Way> {
+        let Some(&here) = self.index.get(&key(&self.goal, &session.item)) else {
+            return Vec::new();
+        };
+        let mut ways: Vec<Way> = Vec::new();
+        for (without, plan) in &self.plans {
+            let Some(played) = self.play(bench, without, plan, session, seed, stop) else {
+                return Vec::new();
+            };
+            ways.push(self.way(bench, plan, played, here));
+        }
+        ways.sort_by(|a, b| a.average.total_cmp(&b.average));
+        // One row for each different way: plans that use the same things
+        // are one.
+        let mut seen: Vec<Vec<String>> = Vec::new();
+        ways.retain(|w| {
+            let mut names: Vec<String> = w
+                .uses
+                .iter()
+                // What comes up once in twenty tries doesn't make it
+                // another way.
+                .filter(|(_, n)| *n >= 0.05)
+                .map(|(name, _)| name.clone())
+                .collect();
+            names.sort();
+            let new = !seen.contains(&names);
+            if new {
+                seen.push(names);
+            }
+            new
+        });
+        ways
+    }
+
+    /// `None`: asked to stop.
+    fn play(
+        &self,
+        bench: &Bench,
+        without: &[Sort],
+        plan: &Plan,
+        session: &Session,
+        seed: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Played> {
+        let mut dice = Dice::new(seed);
+        let mut out = Played {
+            costs: Vec::new(),
+            used: vec![0; self.moves.len()],
+            bases: 0,
+        };
+        let fresh = self.goal.fresh();
+        let own = Session::new(session.item.clone(), session.base.clone());
+        // The choices of a state from the best on, worked out when first met:
+        // a real item may refuse what the state's own one took.
+        let mut orders: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut steps = 0;
+        'runs: while out.costs.len() < RUNS {
+            if stop() {
+                return None;
+            }
+            let mut s = own.clone();
+            let mut spent = 0.0;
+            // Counted apart: a run cut short isn't one.
+            let mut used: Vec<usize> = Vec::new();
+            let mut bases = 0;
+            while !self.goal.met(&s.item) {
+                steps += 1;
+                if steps > STEPS {
+                    break 'runs;
+                }
+                let at = self.index.get(&key(&self.goal, &s.item)).copied();
+                let next = at.filter(|&at| plan.does[at].is_some()).and_then(|at| {
+                    let state = &self.states[at];
+                    let order = orders.entry(at).or_insert_with(|| {
+                        let mut all: Vec<(f64, usize)> = state
+                            .choices
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, c)| !without.contains(&sort(&self.moves[c.does])))
+                            .map(|(i, c)| (c.value(at, &plan.value), i))
+                            .filter(|(v, _)| *v < plan.restart)
+                            .collect();
+                        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        all.into_iter().map(|(_, i)| i).collect()
+                    });
+                    order.iter().find_map(|&i| {
+                        let c = &state.choices[i];
+                        let mut t = Session::new(s.item.clone(), s.base.clone());
+                        bench.play(&mut t, &self.moves[c.does], &mut dice).ok()?;
+                        Some((t, c))
+                    })
+                });
+                match next {
+                    Some((t, c)) => {
+                        s = t;
+                        spent += c.cost;
+                        used.push(c.does);
+                    }
+                    None => {
+                        s = fresh.clone();
+                        spent += self.base_cost;
+                        bases += 1;
+                    }
+                }
+            }
+            out.costs.push(spent);
+            out.bases += bases;
+            for u in used {
+                out.used[u] += 1;
+            }
+        }
+        Some(out)
+    }
+
+    fn way(&self, bench: &Bench, plan: &Plan, mut played: Played, here: usize) -> Way {
+        let n = played.costs.len();
+        played.costs.sort_by(f64::total_cmp);
+        let (average, half, most) = if n >= ENOUGH {
+            let at = |share: f64| played.costs[((n - 1) as f64 * share).round() as usize];
+            (
+                played.costs.iter().sum::<f64>() / n as f64,
+                at(0.5),
+                at(0.9),
+            )
+        } else {
+            // So rare that few runs got there: by the plan's own sums. Waiting
+            // for something rare is spread the same whatever it is: half the
+            // tries take 0.69 of the average, 9 in 10 up to 2.3 times it.
+            let v = plan.value[here];
+            (v, v * std::f64::consts::LN_2, v * std::f64::consts::LN_10)
+        };
+        let mut uses: Vec<(String, f64)> = Vec::new();
+        for (m, times) in self.moves.iter().zip(&played.used).filter(|(_, t)| **t > 0) {
+            for name in m.uses(&bench.data) {
+                let each = *times as f64 / n.max(1) as f64;
+                match uses.iter_mut().find(|(n, _)| *n == name) {
+                    Some((_, t)) => *t += each,
+                    None => uses.push((name, each)),
+                }
+            }
+        }
+        let total =
+            |(name, times): &(String, f64)| self.costs.get(name).copied().unwrap_or(0.0) * times;
+        uses.sort_by(|a, b| total(b).total_cmp(&total(a)).then(a.0.cmp(&b.0)));
+        let next = |at: usize| {
+            if self.states[at].done {
+                return Next::Done;
+            }
+            match plan.does[at] {
+                Some(i) => Next::Do(self.moves[self.states[at].choices[i].does].clone()),
+                None => Next::Restart,
+            }
+        };
+        let own = |key: &Key| -> Vec<usize> { key.1.iter().filter_map(|t| got(*t)).collect() };
+        let have = own(&self.states[here].key);
+        let mut branches: Vec<Branch> = Vec::new();
+        if let Some(i) = plan.does[here] {
+            for &(to, share) in &self.states[here].choices[i].to {
+                let after = own(&self.states[to].key);
+                let gone = |a: &[usize], b: &[usize]| -> Vec<usize> {
+                    a.iter().filter(|i| !b.contains(i)).copied().collect()
+                };
+                let b = Branch {
+                    gains: gone(&after, &have),
+                    loses: gone(&have, &after),
+                    share,
+                    then: next(to),
+                };
+                let same =
+                    |o: &Branch| (&o.gains, &o.loses, &o.then) == (&b.gains, &b.loses, &b.then);
+                match branches.iter_mut().find(|o| same(o)) {
+                    Some(o) => o.share += share,
+                    None => branches.push(b),
+                }
+            }
+        }
+        branches.sort_by(|a, b| b.share.total_cmp(&a.share));
+        Way {
+            next: next(here),
+            branches,
+            average,
+            half,
+            most,
+            uses,
+            bases: played.bases as f64 / n.max(1) as f64,
+        }
+    }
+}
+
+/// Every currency the planner could use on the base: the advisor's, and the
+/// Fracturing Orb.
+pub fn currencies(kit: &Kit, session: &Session) -> Vec<String> {
+    let mut out = super::advisor::currencies(kit, session);
+    out.push("Fracturing Orb".into());
+    out
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::craft::advisor::tests::{costs, full, kit, session};
+
+    pub fn goal(kit: &Kit, wanted: &[&str]) -> Goal {
+        let base = kit.data.bases[0].clone();
+        let pool = kit.pool(&base);
+        let all = choices(kit, &pool, &base);
+        Goal {
+            wanted: wanted
+                .iter()
+                .map(|id| Wanted::at_least(kit.find(id).unwrap(), &all))
+                .collect(),
+            base,
+            item_level: 80,
+        }
+    }
+
+    pub fn make(
+        kit: &Kit,
+        g: &Goal,
+        s: &Session,
+        costs: &Costs,
+        base: f64,
+    ) -> Result<Vec<Way>, No> {
+        let pool = kit.pool(&g.base);
+        let bench = bench(kit, &pool, g, s);
+        let plans = Plans::new(&bench, g, s, costs, base, 3, &|| false)?;
+        let at = std::time::Instant::now();
+        let ways = plans.ways(&bench, s, 3, &|| false);
+        println!(
+            "{} states, played in {:?}",
+            plans.states.len(),
+            at.elapsed()
+        );
+        Ok(ways)
+    }
+
+    /// One orb in four gives the modifier, and only another base another
+    /// try: (1 + 2) x 4, less the base that is there.
+    #[test]
+    fn one_try_in_four_costs_four_tries() {
+        let kit = kit(&[("Chaos1", 100), ("Kill1", 300)]);
+        let g = goal(&kit, &["Chaos1"]);
+        let s = session(&kit, Rarity::Normal, &[]);
+        let costs = costs(&[("Orb of Transmutation", 1.0)]);
+        let ways = make(&kit, &g, &s, &costs, 2.0).unwrap();
+        assert_eq!(ways.len(), 1);
+        let w = &ways[0];
+        assert!((w.average - 10.0).abs() < 1.5, "{}", w.average);
+        assert!((w.bases - 3.0).abs() < 0.5, "{}", w.bases);
+        let shares: Vec<_> = w
+            .branches
+            .iter()
+            .map(|b| (b.share, b.then.clone()))
+            .collect();
+        assert_eq!(shares, [(0.75, Next::Restart), (0.25, Next::Done)]);
+    }
+
+    #[test]
+    #[ignore = "a measurement: how long a plan takes on a full pool"]
+    fn how_long_a_plan_takes() {
+        let kit = full();
+        let s = session(&kit, Rarity::Normal, &[]);
+        let costs: Costs = currencies(&kit, &s).into_iter().map(|n| (n, 2.0)).collect();
+        // How many of the goals, the smallest first: `PLANS=3`.
+        let goals = std::env::var("PLANS").ok().and_then(|n| n.parse().ok());
+        for wanted in [
+            &["F1T7"][..],
+            &["F1T7", "F13T6"],
+            &["F1T6", "F13T6", "F14T5"],
+            &["F1T5", "F2T5", "F13T6", "F14T5"],
+            &["F1T5", "F2T5", "F3T5", "F13T5", "F14T5"],
+        ]
+        .into_iter()
+        .take(goals.unwrap_or(2))
+        {
+            let g = goal(&kit, wanted);
+            let at = std::time::Instant::now();
+            match make(&kit, &g, &s, &costs, 5.0) {
+                Ok(ways) => {
+                    println!("{wanted:?}: {:?}", at.elapsed());
+                    for w in &ways {
+                        println!(
+                            "   {:.0} {:.0} {:.0} {:?}",
+                            w.average, w.half, w.most, w.uses
+                        );
+                    }
+                }
+                Err(e) => println!("{wanted:?}: {:?} {e:?}", at.elapsed()),
+            }
+        }
+    }
+}

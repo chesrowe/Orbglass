@@ -1083,6 +1083,27 @@ impl Pricer {
         })
     }
 
+    /// What an item with every modifier of `item` costs to buy, for "Make an
+    /// item" to set beside making it. Its own search, not the hotkey's: that
+    /// one leaves out all but the mods a price hangs on, and here each was
+    /// asked for by the player. `None`: nobody sells one. Only into room the
+    /// limits have to spare, as [`Self::craft_worth`].
+    pub async fn buy_worth(&self, item: &ParsedItem) -> Result<Option<shop::Worth>, NetError> {
+        self.watch_room()?;
+        let rates = self
+            .current_rates()
+            .await
+            .ok_or_else(|| NetError::NotReady("no currency rates from poe.ninja yet".into()))?;
+        let mut plan = self.plan(item).await;
+        plan.select(pricer_core::quick::Selection::All);
+        let quote = self.search(plan).await?;
+        // Found only by leaving a modifier out: not the item asked for.
+        if !quote.dropped.is_empty() {
+            return Ok(None);
+        }
+        Ok(shop::Worth::from_summary(&quote.summary, &rates))
+    }
+
     /// What each of these currencies costs in Exalted Orbs, those that
     /// poe.ninja prices (its overviews, each kept an hour), and the rates.
     /// An error when nothing could be priced at all.

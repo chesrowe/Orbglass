@@ -39,7 +39,7 @@ use super::omens::{OmenKind, Target};
 use super::orbs::{self, CraftItem, Orb, OrbKind, Rarity, Tier};
 use super::pool::{self, Entry, ItemMod};
 use super::session::{Ask, Dice, Session, omen_name};
-use super::{Affix, CraftData, CurrencyDef};
+use super::{CraftData, CurrencyDef};
 use crate::quick;
 
 /// How many times each craft is played at first, to find the promising ones.
@@ -79,7 +79,7 @@ pub struct Move {
 }
 
 impl Move {
-    fn orb(kind: OrbKind, tier: Tier, omens: &[OmenKind]) -> Move {
+    pub(super) fn orb(kind: OrbKind, tier: Tier, omens: &[OmenKind]) -> Move {
         Move {
             what: Use::Orb(Orb::new(kind, tier)),
             omens: omens.to_vec(),
@@ -235,18 +235,19 @@ impl Market {
 /// game's thousands of mods would be searched at every roll), and each mod's
 /// rating.
 pub struct Bench<'a> {
-    kit: &'a Kit,
+    pub(super) kit: &'a Kit,
     /// The mods that can come up on this base only.
-    data: CraftData,
-    entries: Vec<Entry<'a>>,
-    /// Each mod's worth at its tier on this base, by the game's id.
-    worth: HashMap<String, f64>,
+    pub(super) data: CraftData,
+    pub(super) entries: Vec<Entry<'a>>,
+    /// Each mod's worth at its tier on this base, by the game's id. The
+    /// planner (`making.rs`) puts its own here: what is wanted, or not.
+    pub(super) worth: HashMap<String, f64>,
     category: String,
 }
 
 /// Mods are written out only for the items shown and priced: worked out for
 /// every roll, their words would take most of the time.
-fn wordless() -> Descriptions {
+pub(super) fn wordless() -> Descriptions {
     Descriptions::new(Vec::new())
 }
 
@@ -510,8 +511,10 @@ impl<'a> Bench<'a> {
             .max_by(|&a, &b| gain(a).total_cmp(&gain(b)))
     }
 
-    /// Does `m`, the game's rolls rolled. `Err`: it can't be done.
-    fn play(&self, s: &mut Session, m: &Move, dice: &mut Dice) -> Result<(), String> {
+    /// Starts `m`, as far as nothing is left to chance: what the session
+    /// asks next is for the caller to roll, or to follow every way. `Err`:
+    /// it can't be done.
+    pub(super) fn begin(&self, s: &mut Session, m: &Move) -> Result<(), String> {
         let (data, coe, pool) = (&self.data, &self.kit.coe, &self.entries[..]);
         s.omens.clone_from(&m.omens);
         match &m.what {
@@ -533,6 +536,12 @@ impl<'a> Bench<'a> {
         // An omen that didn't apply would stay for the next orb: nobody
         // would have it active.
         s.omens.clear();
+        Ok(())
+    }
+
+    /// Does `m`, the game's rolls rolled. `Err`: it can't be done.
+    pub(super) fn play(&self, s: &mut Session, m: &Move, dice: &mut Dice) -> Result<(), String> {
+        self.begin(s, m)?;
         self.roll(s, dice)?;
         if matches!(m.what, Use::Bone(..) | Use::Reveal) && s.can_reveal() {
             self.reveal(s, m.omens.contains(&OmenKind::AbyssalEchoes), dice)?;
@@ -983,16 +992,11 @@ fn advice(
     })
 }
 
-/// A side's name, for a step that keeps to one.
-pub fn side_of(m: &Move) -> Option<Affix> {
-    m.omens.iter().find_map(|o| o.side())
-}
-
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
     use crate::craft::coe::CoeData;
-    use crate::craft::{BaseDef, ModDef, StatRange, desc};
+    use crate::craft::{Affix, BaseDef, ModDef, StatRange, desc};
 
     /// A mod of a ring: its family names its stat, and its line.
     fn m(id: &str, affix: Affix, level: u32, family: &str) -> ModDef {
@@ -1207,9 +1211,9 @@ pub(super) mod tests {
         assert!(got.is_none());
     }
 
-    #[test]
-    #[ignore = "a measurement: how long an answer takes on a full pool"]
-    fn how_long_an_answer_takes() {
+    /// A ring's pool as full as the game's: 26 modifiers of 8 tiers, every
+    /// orb tier and omen.
+    pub fn full() -> Kit {
         let mut kit = kit(&[]);
         let mut list = Vec::new();
         for f in 0..26 {
@@ -1240,7 +1244,13 @@ pub(super) mod tests {
             });
         }
         kit.coe.class_mods.insert(1, list);
-        let kit = Kit::new(kit.data, kit.coe);
+        Kit::new(kit.data, kit.coe)
+    }
+
+    #[test]
+    #[ignore = "a measurement: how long an answer takes on a full pool"]
+    fn how_long_an_answer_takes() {
+        let kit = full();
         for (rarity, mods) in [
             (Rarity::Normal, &[][..]),
             (Rarity::Magic, &["F1T7"]),

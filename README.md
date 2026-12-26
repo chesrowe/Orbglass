@@ -40,6 +40,9 @@ hand is in [`docs/manual-checks.md`](docs/manual-checks.md).
   an item to the Crafting window and it tells you, one numbered step at a
   time, what to use on it to make the most money within what you want to
   spend, and reads each roll from your price check key.
+- **[Make an item](#crafting-make-an-item).** Pick what an item should have,
+  or press the price check key on one you'd like: the cheapest way to make
+  it, step by step, beside what one costs to buy.
 - **[Crafting simulator](#crafting-simulator).** Open any normal, magic or
   rare item from its price check, or start from any base, and craft on it: orbs of every tier,
   omens, essences, corruption, sockets and desecration, with the game's own
@@ -851,6 +854,36 @@ What items sell for is estimated: up to six real trade searches, one each
 half minute, for the results that matter the most, and a curve between
 them. The steps show at once and may change as those come in. The chances
 are Craft of Exile's estimates: the game keeps the real ones secret.
+
+### Crafting: make an item
+
+The "Make an item" tab goes the other way: from the item you want to the
+cheapest way to make it. With it on screen, press the price check key on an
+item you'd like one of (on sale, or a friend's), or pick a base from the
+list. Then set what it should have: take modifiers out, add others, and pick
+the tier each should be "or better". Besides what orbs roll, that can be an
+essence's, a desecrated or a Bloodforged modifier. It shows
+
+- what buying one costs (one trade search for all of them together) beside
+  what making one costs on average, and which is cheaper;
+- the cheapest way as numbered steps, starting with the Normal base to get;
+- "What may come up": how often, and what to do then;
+- "What it takes": how many of each orb and base on average, and what half of
+  all tries, and 9 in 10, stay under;
+- "Other ways": the cheapest without desecration, essences, omens or
+  fracturing, where that differs.
+
+Do the steps, then press the price check key on the item: the app reads what
+came up and shows the next step, or tells you to start over with a new base
+when that is cheaper. Any item of the same base comes here while the tab is
+on screen; other items are price checked as usual.
+
+It works every way out from every state the item can be in, then plays the
+plans thousands of times; with five or six modifiers that can take half a
+minute. The chances are Craft of Exile's estimates. Not tried: Vaal and
+Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens the
+simulator doesn't have (listed above). A tier is what is aimed for, not the
+roll within it.
 
 ### Crafting simulator
 

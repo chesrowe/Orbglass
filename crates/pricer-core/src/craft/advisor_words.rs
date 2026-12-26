@@ -38,6 +38,8 @@ pub enum Picture {
     Bench,
     /// Selling it.
     Sell,
+    /// The same again.
+    Again,
 }
 
 /// One numbered step.
@@ -138,7 +140,11 @@ fn orb_does(kind: OrbKind, omens: &[OmenKind]) -> String {
         }
         OrbKind::Chaos => format!("It replaces one {one} at random with a new one."),
         OrbKind::Annulment => format!("It removes one {one} at random."),
-        // Not tried by the advisor.
+        // The planner's (`making.rs`).
+        OrbKind::Fracturing => {
+            "It locks one modifier at random: nothing can remove it any more.".into()
+        }
+        // Not tried by either.
         _ => String::new(),
     }
 }
@@ -153,6 +159,27 @@ pub fn steps(
     costs: &Costs,
     results: &[Outcome],
     key: &str,
+) -> Vec<Step> {
+    let mut out = craft_steps(first, session, bench, kit, costs, wanted(results));
+    let item = noun(&session.base.class);
+    out.push(Step {
+        picture: Picture::Look,
+        title: format!("Hover the {item} and press your price check key ({key})"),
+        note: "The app reads what you rolled and shows the next step here.".into(),
+        cost: None,
+    });
+    out
+}
+
+/// The craft itself: the omens to activate, what to use, where to take it.
+/// `pick`: what to choose at the Well of Souls, the best first.
+pub fn craft_steps(
+    first: &Move,
+    session: &Session,
+    bench: &Bench,
+    kit: &Kit,
+    costs: &Costs,
+    pick: Option<String>,
 ) -> Vec<Step> {
     let data = &kit.data;
     let item = noun(&session.base.class);
@@ -173,7 +200,7 @@ pub fn steps(
     let at_the_well = || Step {
         picture: Picture::Well,
         title: format!("Take the {item} to the Well of Souls"),
-        note: match wanted(results) {
+        note: match &pick {
             Some(best) => format!("Reveal it, and pick the first of these you see: {best}."),
             None => "Reveal it, and pick the choice you like best.".into(),
         },
@@ -226,12 +253,6 @@ pub fn steps(
         Use::Reveal => out.push(at_the_well()),
         Use::Bench => out.push(at_the_bench()),
     }
-    out.push(Step {
-        picture: Picture::Look,
-        title: format!("Hover the {item} and press your price check key ({key})"),
-        note: "The app reads what you rolled and shows the next step here.".into(),
-        cost: None,
-    });
     out
 }
 

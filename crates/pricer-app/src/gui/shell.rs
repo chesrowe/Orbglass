@@ -128,6 +128,12 @@ fn frame(entry: menu::Entry) -> Frame {
             min: [420.0, 360.0],
             place: Place::Run([660, 120]),
         },
+        menu::Entry::Making => Frame {
+            title: menu::Entry::Making.label(),
+            size: [1000.0, 700.0],
+            min: [420.0, 360.0],
+            place: Place::Run([670, 130]),
+        },
         menu::Entry::Craft => Frame {
             title: craft::WINDOW_TITLE,
             size: [560.0, 760.0],
@@ -397,6 +403,7 @@ impl App {
             menu::Entry::LootFilter => Some(&mut self.loot_filter.open),
             menu::Entry::Craft => Some(&mut self.craft.open),
             menu::Entry::Advisor => Some(&mut self.advisor.open),
+            menu::Entry::Making => Some(&mut self.maker.open),
             _ => None,
         }
     }

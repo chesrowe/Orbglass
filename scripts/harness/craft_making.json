@@ -1,0 +1,32 @@
+{
+  "about": "Make an item, the Crafting window's tab from the item wanted to the steps: an item price checked while it is on screen is the one to make another of; its modifiers can be taken out and their tiers changed; the cheapest way shows as steps beside what buying one costs; the base copied again is the item on its way; an item of another base is price checked as ever.",
+  "needs": ["game"],
+  "steps": [
+    "menu",
+    {"wait": "ready"},
+    {"click": {"label": "Crafting", "role": "Button"}},
+    {"wait": "ready"},
+    {"click": {"label": "Make an item", "role": "Tab"}},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/panel/content/kind", "equals": "making"}},
+    {"expect_text": "What do you want to make?"},
+    {"shot": "making-empty.png"},
+    {"price": "../../fixtures/items/craft_magic_iron_ring.txt"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/panel/content/kind", "equals": "making"}},
+    {"expect_state": {"path": "/making/base", "equals": "Iron Ring"}},
+    {"expect_state": {"path": "/making/picks/0", "exists": true}},
+    {"expect_state": {"path": "/making/answer/ways/0/steps/0/title", "equals": "Get a Normal Iron Ring"}},
+    {"expect_requests": {"method": "POST", "path": "/search", "min": 1}},
+    {"tree": "making.txt"},
+    {"shot": "making.png"},
+    {"expect_text": "What may come up"},
+    {"price": "../../fixtures/items/craft_magic_iron_ring.txt"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/making/answer/ways/0/steps/0/title", "equals": "The ring is done"}},
+    {"click": "Make something else"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/making/base", "equals": null}},
+    {"expect_text": "What do you want to make?"}
+  ]
+}

@@ -67,6 +67,8 @@ pub enum Content {
     Craft,
     /// The crafting advisor in the panel (the same).
     Advisor,
+    /// "Make an item", beside it.
+    Making,
     /// The campaign tracker in the panel (only the harness does this).
     Campaign,
     /// The Loot filter window in the panel (only the harness does this).
@@ -485,6 +487,7 @@ pub fn draw(
         | Content::Campaign
         | Content::LootFilter
         | Content::Advisor
+        | Content::Making
         | Content::Trader
         | Content::Menu
         | Content::Ask

@@ -40,7 +40,7 @@ const CHECKS: usize = 6;
 /// How long prices are believed, the currencies' and the items'.
 const FRESH: Duration = Duration::from_secs(3600);
 /// After a failure that names no wait of its own.
-const DOWN_WAIT: Duration = Duration::from_secs(60);
+pub(crate) const DOWN_WAIT: Duration = Duration::from_secs(60);
 
 /// Which items copied in the game go to the advisor, not to a price check.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub enum Follow {
     /// copy has nothing that names one item for sure, so it is known by
     /// what no currency changes: its base and item level.
     Only { base: String, item_level: u32 },
+    /// Something is being made ("Make an item"): any item of its base.
+    Base(String),
 }
 
 impl Follow {
@@ -67,6 +69,7 @@ impl Follow {
                 item.base_type.as_deref() == Some(base.as_str())
                     && item.item_level == Some(*item_level)
             }
+            Follow::Base(base) => item.base_type.as_deref() == Some(base.as_str()),
         }
     }
 }
@@ -189,6 +192,8 @@ pub enum Ask {
     Costs(Vec<String>),
     /// What this item sells for.
     Price(u64, Box<ParsedItem>),
+    /// What one with everything this item has would cost to buy.
+    Buy(u64, Box<ParsedItem>),
 }
 
 /// Why a question has no answer, and when to ask again (the wait the server
@@ -201,12 +206,41 @@ pub struct Refused {
     pub this_item: bool,
 }
 
-struct Priced {
-    costs: Arc<Costs>,
-    rates: Rates,
+/// What the currencies cost.
+pub(crate) struct Priced {
+    pub costs: Arc<Costs>,
+    pub rates: Rates,
     /// For which base (each uses its own essences and bones), and when.
-    base: String,
-    at: Instant,
+    pub base: String,
+    pub at: Instant,
+}
+
+impl Priced {
+    /// Whether it still holds for `base`.
+    pub fn holds(&self, base: &str) -> bool {
+        self.base == base && self.at.elapsed() < FRESH
+    }
+}
+
+/// An amount of Exalted Orbs as prices are shown: in divines once it is
+/// worth one. Its sign goes with it.
+pub(crate) fn shown(exalted: f64, rates: Option<&Rates>) -> Money {
+    let shown = rates.and_then(|r| {
+        let value = r.to_primary(exalted.abs(), "exalted")?;
+        r.show(value, "exalted")
+    });
+    let mut money = shown.unwrap_or(Money {
+        amount: exalted.abs(),
+        currency: "exalted".into(),
+    });
+    // Whole orbs: these are averages, and a decimal would claim more.
+    if money.currency == "exalted" && money.amount >= 10.0 {
+        money.amount = money.amount.round();
+    } else {
+        money.amount = (money.amount * 10.0).round() / 10.0;
+    }
+    money.amount *= exalted.signum();
+    money
 }
 
 pub struct Advisor {
@@ -503,10 +537,7 @@ impl Advisor {
         }
         let b = self.item.as_ref()?;
         let base = &b.session.base.name;
-        let costs = self
-            .priced
-            .as_ref()
-            .is_some_and(|p| p.base == *base && p.at.elapsed() < FRESH);
+        let costs = self.priced.as_ref().is_some_and(|p| p.holds(base));
         if !costs {
             if self.costs_asked {
                 return None;
@@ -601,25 +632,9 @@ impl Advisor {
         self.note = Some(e.why);
     }
 
-    /// An amount of Exalted Orbs as prices are shown: in divines once it is
-    /// worth one. Its sign goes with it.
+    /// An amount of Exalted Orbs as prices are shown.
     pub fn money(&self, exalted: f64) -> Money {
-        let shown = self.priced.as_ref().and_then(|p| {
-            let value = p.rates.to_primary(exalted.abs(), "exalted")?;
-            p.rates.show(value, "exalted")
-        });
-        let mut money = shown.unwrap_or(Money {
-            amount: exalted.abs(),
-            currency: "exalted".into(),
-        });
-        // Whole orbs: these are averages, and a decimal would claim more.
-        if money.currency == "exalted" && money.amount >= 10.0 {
-            money.amount = money.amount.round();
-        } else {
-            money.amount = (money.amount * 10.0).round() / 10.0;
-        }
-        money.amount *= exalted.signum();
-        money
+        shown(exalted, self.priced.as_ref().map(|p| &p.rates))
     }
 
     /// Nothing is out or due: what is on screen stays as it is.
@@ -677,13 +692,13 @@ impl Advisor {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use pricer_core::craft::coe::CoeData;
     use pricer_core::craft::{Affix, BaseDef, CraftData, ModDef, StatRange, desc};
 
     /// An Iron Ring that rolls life, and one good suffix 1 time in 4.
-    fn kit() -> Arc<Kit> {
+    pub fn kit() -> Arc<Kit> {
         let def = |id: &str, affix, family: &str| ModDef {
             id: id.into(),
             name: id.into(),
@@ -732,7 +747,7 @@ mod tests {
         Arc::new(Kit::new(data, coe))
     }
 
-    fn ring(level: u32, mods: &str) -> ParsedItem {
+    pub fn ring(level: u32, mods: &str) -> ParsedItem {
         pricer_core::parse(&format!(
             "Item Class: Rings\nRarity: Rare\nDusk Loop\nIron Ring\n--------\n\
              Item Level: {level}\n--------\n\
@@ -741,9 +756,9 @@ mod tests {
         .unwrap()
     }
 
-    const CHAOS: &str = "{ Suffix Modifier \"Chaos1\" (Tier: 1) }\n+12 to Chaos Resistance\n";
+    pub const CHAOS: &str = "{ Suffix Modifier \"Chaos1\" (Tier: 1) }\n+12 to Chaos Resistance\n";
 
-    fn rates() -> Rates {
+    pub fn rates() -> Rates {
         Rates::from_overview(
             &serde_json::from_str(include_str!(
                 "../../../fixtures/http/ninja/exchange_currency.json"

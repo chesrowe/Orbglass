@@ -228,7 +228,10 @@ crates/
                                        craft played out many times, best average profit first,
                                        prices from a curve through a few real ones;
                                        advisor_words.rs: a craft as numbered steps, what it
-                                       might give
+                                       might give; making.rs: "Make an item": the cheapest way
+                                       to wanted modifiers (states, every move's odds by the
+                                       Session's own rules, policy iteration, then played out);
+                                       making_words.rs: its steps
   pricer-net/    the network
     rate_limit.rs                      header-driven Limiter (tokio time)
     trade.rs, ninja.rs                 HttpTradeClient, NinjaClient
@@ -287,6 +290,8 @@ crates/
     craft_advisor.rs                   the crafting advisor between its sums and its screen: the item
                                        being crafted (known when copied again: Follow), what is
                                        asked of the trade site and when
+    craft_maker.rs                     "Make an item" between its sums and its screen: what is wanted,
+                                       what is in hand, the plans kept, its prices
     craft_data.rs                      the simulator's tables -> cache game/craft.json
     campaign.rs                        the campaign tracker: tables -> cache game/campaign.json,
                                        the log followed into cache campaign.json; `campaign`
@@ -402,7 +407,8 @@ crates/
                                        login window (its own process, `login-window`) that
                                        renews the POESESSID; craft.rs:
                                        the crafting simulator (a tab of the Crafting window);
-                                       advisor.rs: its "What should I do?" tab; the Progress
+                                       advisor.rs: its "What should I do?" tab; maker.rs: its
+                                       "Make an item" tab; the Progress
                                        window's tabs: road.rs: the Road to 100, with the omen's
                                        reminders, deaths.rs: the Death journal, with the
                                        note after a death, maps.rs: Maps, and boss_timer.rs: Boss times,

@@ -109,6 +109,8 @@ pub enum Entry {
     Crafting,
     /// Its first tab: the crafting advisor.
     Advisor,
+    /// Its second: from the item wanted, the cheapest way to make it.
+    Making,
 }
 
 impl Entry {
@@ -167,7 +169,10 @@ impl Entry {
             ],
         ),
         (Entry::Upgrades, &[Entry::Optimizer, Entry::Trader]),
-        (Entry::Crafting, &[Entry::Advisor, Entry::Craft]),
+        (
+            Entry::Crafting,
+            &[Entry::Advisor, Entry::Making, Entry::Craft],
+        ),
         (
             Entry::Progress,
             &[
@@ -229,6 +234,7 @@ impl Entry {
             Entry::Craft => "Crafting simulator",
             Entry::Crafting => "Crafting",
             Entry::Advisor => "What should I do?",
+            Entry::Making => "Make an item",
             Entry::Settings => "Settings",
             Entry::Character => "My character",
             Entry::Upgrades => "Upgrades",
@@ -298,7 +304,12 @@ impl Entry {
                 "The crafting simulator: use any orb, essence or omen on the item and see what comes"
             }
             Entry::Crafting => {
-                "What to do with an item to make money, step by step, and a crafting simulator"
+                "What to do with an item to make money, how to make the one you want, and a \
+                 crafting simulator"
+            }
+            Entry::Making => {
+                "Pick what an item should have, and see the cheapest way to make it, step by \
+                 step, beside what one costs to buy"
             }
             Entry::Advisor => {
                 "Brings an item, and tells you what to use on it next to make the most money"

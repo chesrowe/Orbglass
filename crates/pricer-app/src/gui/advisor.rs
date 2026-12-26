@@ -12,6 +12,7 @@ use pricer_core::craft::advisor_words::{self as words, Outcome, Picture, Step};
 use pricer_core::craft::kit::Kit;
 use pricer_core::craft::orbs::{self, CraftItem};
 use pricer_core::item::Rarity;
+use pricer_core::price::Money;
 use pricer_core::shop::Worth;
 use pricer_net::NetError;
 
@@ -30,13 +31,13 @@ pub enum Press {
     Simulate,
 }
 
-const GOOD: Color32 = Color32::from_rgb(128, 208, 96);
-const HEADING: Color32 = Color32::from_rgb(231, 180, 120);
-const WHITE: Color32 = Color32::from_rgb(226, 220, 206);
+pub(super) const GOOD: Color32 = Color32::from_rgb(128, 208, 96);
+pub(super) const HEADING: Color32 = Color32::from_rgb(231, 180, 120);
+pub(super) const WHITE: Color32 = Color32::from_rgb(226, 220, 206);
 /// The item's column, and the least width that leaves the steps room beside
 /// it; narrower, they go under it.
-const LEFT: f32 = 300.0;
-const SIDE_BY_SIDE: f32 = 740.0;
+pub(super) const LEFT: f32 = 300.0;
+pub(super) const SIDE_BY_SIDE: f32 = 740.0;
 /// How many other ways are listed.
 const OTHERS: usize = 5;
 
@@ -60,7 +61,7 @@ pub fn worth(w: &Worth) -> f64 {
 }
 
 /// Small capitals, as the game writes titles; plain without its fonts.
-fn caps(ui: &Ui, text: &str, size: f32) -> RichText {
+pub(super) fn caps(ui: &Ui, text: &str, size: f32) -> RichText {
     let text = RichText::new(text).size(size);
     if look::current(ui.ctx()).is_some() {
         text.family(look::small_caps())
@@ -401,7 +402,7 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
         });
         look::separator(ui);
         if let Some(sell) = selling {
-            step(ui, 1, sell, a, icons);
+            step(ui, 1, sell, None, icons);
             return;
         }
         let Some(c) = craft else {
@@ -409,7 +410,7 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
             return;
         };
         for (i, s) in c.steps.iter().enumerate() {
-            step(ui, i + 1, s, a, icons);
+            step(ui, i + 1, s, s.cost.map(|c| a.money(c)), icons);
         }
         look::separator(ui);
         ui.horizontal(|ui| {
@@ -437,7 +438,7 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
 }
 
 /// One numbered step: its number, its picture, what to do, what it costs.
-fn step(ui: &mut Ui, n: usize, s: &Step, a: &Advisor, icons: &mut Icons) {
+pub(super) fn step(ui: &mut Ui, n: usize, s: &Step, cost: Option<Money>, icons: &mut Icons) {
     const PICTURE: f32 = 44.0;
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(28.0, PICTURE), egui::Sense::hover());
@@ -462,16 +463,16 @@ fn step(ui: &mut Ui, n: usize, s: &Step, a: &Advisor, icons: &mut Icons) {
             ui.label(caps(ui, &s.title, 17.0).color(WHITE));
             ui.label(RichText::new(&s.note).color(PRICE));
         });
-        if let Some(cost) = s.cost {
+        if let Some(cost) = cost {
             ui.with_layout(right_side(), |ui| {
-                money(ui, icons, &a.money(cost), WHITE, Some(15.0));
+                money(ui, icons, &cost, WHITE, Some(15.0));
             });
         }
     });
     ui.add_space(4.0);
 }
 
-fn picture(ui: &mut Ui, of: &Picture, rect: egui::Rect, icons: &mut Icons) {
+pub(super) fn picture(ui: &mut Ui, of: &Picture, rect: egui::Rect, icons: &mut Icons) {
     let piece = match of {
         Picture::Item(name) => {
             if let Some(t) = item_art(name).and_then(|art| icons.item(ui.ctx(), &art)) {
@@ -485,6 +486,7 @@ fn picture(ui: &mut Ui, of: &Picture, rect: egui::Rect, icons: &mut Icons) {
         Picture::Well => "icon-lore",
         Picture::Bench => "icon-settings",
         Picture::Sell => "gold",
+        Picture::Again => "icon-reroll",
     };
     look::paint_piece(ui, piece, "normal", rect.shrink(4.0), Color32::WHITE);
 }
@@ -571,56 +573,62 @@ fn others(
     });
     for i in rest {
         let c = &answer.crafts[i];
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::click());
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &c.name));
-        let v = ui.visuals();
-        let fill = if response.hovered() {
-            v.widgets.hovered.bg_fill
-        } else {
-            v.extreme_bg_color
-        };
-        ui.painter().rect(
-            rect,
-            2.0,
-            fill,
-            v.widgets.noninteractive.bg_stroke,
-            egui::StrokeKind::Inside,
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(rect.shrink2(vec2(8.0, 4.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            |ui| {
-                for name in &c.uses {
-                    let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
-                    look::paint_slot(ui, at);
-                    picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
-                }
-                ui.with_layout(right_side(), |ui| {
-                    ui.add_sized(
-                        vec2(92.0, 20.0),
-                        egui::Label::new(
-                            caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0)
-                                .color(MUTED),
-                        )
-                        .selectable(false),
-                    );
-                    signed(ui, icons, a, c.profit, 15.0);
-                    ui.add_space(10.0);
-                    money(ui, icons, &a.money(c.cost), WHITE, Some(14.0));
-                    ui.label(caps(ui, "costs", 13.0).color(MUTED));
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let name = egui::Label::new(caps(ui, &c.name, 15.0).color(WHITE));
-                        ui.add(name.truncate().selectable(false));
-                    });
+        let response = way_row(ui, &c.name, |ui| {
+            for name in &c.uses {
+                let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
+                look::paint_slot(ui, at);
+                picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
+            }
+            ui.with_layout(right_side(), |ui| {
+                ui.add_sized(
+                    vec2(92.0, 20.0),
+                    egui::Label::new(
+                        caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0).color(MUTED),
+                    )
+                    .selectable(false),
+                );
+                signed(ui, icons, a, c.profit, 15.0);
+                ui.add_space(10.0);
+                money(ui, icons, &a.money(c.cost), WHITE, Some(14.0));
+                ui.label(caps(ui, "costs", 13.0).color(MUTED));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let name = egui::Label::new(caps(ui, &c.name, 15.0).color(WHITE));
+                    ui.add(name.truncate().selectable(false));
                 });
-            },
-        );
+            });
+        });
         if response.on_hover_text(c.uses.join("\n")).clicked() {
             act.show = Some(i);
         }
     }
+}
+
+/// A row of "Other ways", all of it a button: drawn by `add`, read out as
+/// `name`.
+pub(super) fn way_row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let v = ui.visuals();
+    let fill = if response.hovered() {
+        v.widgets.hovered.bg_fill
+    } else {
+        v.extreme_bg_color
+    };
+    ui.painter().rect(
+        rect,
+        2.0,
+        fill,
+        v.widgets.noninteractive.bg_stroke,
+        egui::StrokeKind::Inside,
+    );
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 4.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        add,
+    );
+    response
 }
 
 /// "loses money 4 times in 10".
@@ -647,18 +655,18 @@ fn signed(ui: &mut Ui, icons: &mut Icons, a: &Advisor, exalted: f64, size: f32) 
     });
 }
 
-fn right_side() -> egui::Layout {
+pub(super) fn right_side() -> egui::Layout {
     egui::Layout::right_to_left(egui::Align::Center)
 }
 
-fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub(super) fn row(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.set_min_height(28.0);
         add(ui);
     });
 }
 
-fn boxed(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub(super) fn boxed(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
         .fill(ui.visuals().extreme_bg_color)
         .stroke(egui::Stroke::new(1.0, Color32::from_rgb(74, 60, 40)))
@@ -670,7 +678,7 @@ fn boxed(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 /// The game's button, or egui's without its art.
-fn button(ui: &mut Ui, plate: &str, size: egui::Vec2, label: &str) -> egui::Response {
+pub(super) fn button(ui: &mut Ui, plate: &str, size: egui::Vec2, label: &str) -> egui::Response {
     look::art_button(ui, plate, None, size, label)
         .unwrap_or_else(|| ui.add_sized(size, egui::Button::new(label)))
 }
