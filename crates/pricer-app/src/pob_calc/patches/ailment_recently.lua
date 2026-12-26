@@ -23,7 +23,7 @@ return {
 	config = {
 		{ after = "conditionEnemyPoisoned", var = "conditionInflictedDamagingAilmentPast8Sec", type = "check",
 			label = "Inflicted a Damaging Ailment in the past 8 seconds?", ifCond = "InflictedDamagingAilmentPast8Sec",
-			tooltip = "Poison, Bleeding or Ignite landed on an enemy in the last 8 seconds.\n(Added by poe2-pricer: Path of Building doesn't read this condition yet.)",
+			tooltip = "Poison, Bleeding or Ignite landed on an enemy in the last 8 seconds.\n(Added by Orbglass: Path of Building doesn't read this condition yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Condition:InflictedDamagingAilmentPast8Sec", "FLAG", true, "Config")
 			end },

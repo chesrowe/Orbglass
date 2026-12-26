@@ -70,7 +70,7 @@ async fn an_answer_is_kept_for_an_hour_across_runs() {
         .and(query_param("type", "Currency"))
         .and(header(
             "user-agent",
-            format!("poe2-pricer/{VERSION} (contact: {CONTACT})").as_str(),
+            format!("Orbglass/{VERSION} (contact: {CONTACT})").as_str(),
         ))
         .respond_with(json("exchange_currency.json").insert_header("ETag", "W/\"abc\""))
         .expect(1)

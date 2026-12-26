@@ -178,7 +178,7 @@ fn launch(
 ) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("poe2-pricer")
+            .with_title("Orbglass")
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()
@@ -196,7 +196,7 @@ fn launch(
         ..Default::default()
     };
     eframe::run_native(
-        "poe2-pricer",
+        "Orbglass",
         options,
         Box::new(move |cc| {
             App::new(cc, config, paths, job, harness)
@@ -857,7 +857,7 @@ impl App {
         if config.contact().is_none() {
             app.open_settings();
         }
-        tracing::info!(hotkey = %config.hotkey, "poe2-pricer is running; the tray icon has its menu");
+        tracing::info!(hotkey = %config.hotkey, "Orbglass is running; the tray icon has its menu");
         Ok(app)
     }
 
@@ -4140,7 +4140,7 @@ fn tray(ctx: &egui::Context) -> (MenuIds, Option<TrayIcon>, Receiver<MenuEvent>)
         .ok();
     let mut builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip(format!("poe2-pricer {}", pricer_net::VERSION));
+        .with_tooltip(format!("Orbglass {}", pricer_net::VERSION));
     if let Some(icon) = icon {
         builder = builder.with_icon(icon);
     }
@@ -4241,7 +4241,7 @@ fn start_long_search(
         .stderr(log)
         .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | BELOW_NORMAL_PRIORITY_CLASS)
         .spawn()
-        .context("starting poe2-pricer optimize --long")?;
+        .context("starting Orbglass's optimize --long")?;
     LONG_STARTED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -4261,7 +4261,7 @@ fn start_long_search(
 /// (Windows refuses to delete a running program, which keeps those).
 fn long_search_exe(cache_dir: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
     use anyhow::Context;
-    let ours = std::env::current_exe().context("finding poe2-pricer")?;
+    let ours = std::env::current_exe().context("finding Orbglass")?;
     let bin = crate::long_search::dir(cache_dir).join("bin");
     std::fs::create_dir_all(&bin).with_context(|| format!("creating {}", bin.display()))?;
     let name = format!("poe2-pricer-{}.exe", env!("CARGO_PKG_VERSION"));
@@ -4281,7 +4281,7 @@ fn long_search_exe(cache_dir: &std::path::Path) -> anyhow::Result<std::path::Pat
         // under the name a search starts.
         let part = bin.join(format!("{name}.part"));
         std::fs::copy(&ours, &part)
-            .with_context(|| format!("copying poe2-pricer to {}", part.display()))?;
+            .with_context(|| format!("copying Orbglass to {}", part.display()))?;
         if let Err(e) = std::fs::rename(&part, &copy) {
             // A copy of this version running already (same name, can't be
             // replaced): it's the same program, use it.

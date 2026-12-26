@@ -68,7 +68,7 @@ return {
 	config = {
 		{ after = "multiplierPoisonOnEnemy", var = "necroticFromVipersBite", type = "check",
 			label = "Are your Poisons Necrotic (Viper's Bite)?", ifSkill = "Viper's Bite",
-			tooltip = "Viper's Bite transforms all regular Poison on a Poisoned target into Necrotic Poison and refreshes its duration.\nNecrotic Poison doesn't count towards the maximum number of Poisons: tick this when you keep turning your poisons Necrotic, and every skill's poisons count without a stack limit.\n(Added by poe2-pricer: Path of Building doesn't model Necrotic Poison yet.)",
+			tooltip = "Viper's Bite transforms all regular Poison on a Poisoned target into Necrotic Poison and refreshes its duration.\nNecrotic Poison doesn't count towards the maximum number of Poisons: tick this when you keep turning your poisons Necrotic, and every skill's poisons count without a stack limit.\n(Added by Orbglass: Path of Building doesn't model Necrotic Poison yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Condition:NecroticPoison", "FLAG", true, "Config")
 			end },

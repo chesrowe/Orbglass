@@ -31,14 +31,14 @@ use pricer_core::config::is_valid_contact;
 /// The app's version, sent in the User-Agent.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The User-Agent every request sends: `poe2-pricer/<version> (contact: <email>)`.
+/// The User-Agent every request sends: `Orbglass/<version> (contact: <email>)`.
 /// Refused without a usable contact email, so no request goes out unidentified.
 pub fn user_agent(contact_email: &str) -> Result<String, NetError> {
     let email = contact_email.trim();
     if !is_valid_contact(email) {
         return Err(NetError::NoContact);
     }
-    Ok(format!("poe2-pricer/{VERSION} (contact: {email})"))
+    Ok(format!("Orbglass/{VERSION} (contact: {email})"))
 }
 
 #[cfg(test)]
@@ -49,7 +49,7 @@ mod tests {
     fn the_user_agent_names_the_app_its_version_and_contact() {
         assert_eq!(
             user_agent(" me@example.com").unwrap(),
-            format!("poe2-pricer/{VERSION} (contact: me@example.com)")
+            format!("Orbglass/{VERSION} (contact: me@example.com)")
         );
     }
 

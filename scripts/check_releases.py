@@ -2,7 +2,7 @@
 (the `gh` CLI, signed in, or anonymous `curl`-free access through `gh api`):
 
 - every "Version x.y.z" commit the workflow made has release vx.y.z, with
-  poe2-pricer-x.y.z-windows-x64.zip;
+  Orbglass-x.y.z-windows-x64.zip;
 - every push to main that changed more than docs is followed by such a
   commit before the next push, or is released as it is (a version with no
   tag yet);
@@ -65,10 +65,10 @@ def main():
         version = VERSION.match(title)
         if version:
             tag = f"v{version.group(1)}"
-            zip_name = f"poe2-pricer-{version.group(1)}-windows-x64.zip"
+            zip_name = f"-{version.group(1)}-windows-x64.zip"  # poe2-pricer before the rename, Orbglass since
             r = releases.get(tag)
             assets = [x["name"] for x in r["assets"]] if r else []
-            ok = r is not None and zip_name in assets
+            ok = r is not None and any(a.endswith(zip_name) for a in assets)
             print(f"{'ok ' if ok else 'BAD'} {sha} {title}: release {tag} {'with' if ok else 'without'} {zip_name}")
             if not ok:
                 bad.append(sha)

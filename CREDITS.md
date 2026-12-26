@@ -1,6 +1,6 @@
 # Credits
 
-What this app takes from other projects, and on what terms. The full licence
+What Orbglass takes from other projects, and on what terms. The full licence
 texts, with those of every library inside the program, are in
 [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). The program carries both
 files inside it: Settings, "Credits and licences".

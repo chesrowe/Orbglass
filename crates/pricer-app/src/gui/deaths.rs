@@ -28,7 +28,7 @@ use crate::recap::{Picture, Problem};
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
-pub const NOTE_TITLE: &str = "poe2-pricer: you died";
+pub const NOTE_TITLE: &str = "Orbglass: you died";
 
 /// How wide the note is, in points. Its height is what its words take.
 const NOTE_WIDTH: f32 = 400.0;

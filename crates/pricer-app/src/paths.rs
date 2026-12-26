@@ -8,6 +8,13 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
+/// The app's first name, kept for its folders when it became Orbglass
+/// (2026-12-26). Everything a player has is in them: settings, sign-ins,
+/// builds, histories, long searches that run for days (from their own copy of
+/// the program, which knows only this path), and plans kept under a hash of
+/// their build's whole path. Moving them could only lose something, to change
+/// a name hardly anyone sees. The program's own name in Cargo stays too; only
+/// the download is called Orbglass (`scripts/package.ps1`).
 const APP: &str = "poe2-pricer";
 
 #[derive(Debug, Clone)]

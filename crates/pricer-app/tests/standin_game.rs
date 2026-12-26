@@ -545,7 +545,7 @@ fn the_overlay_against_a_stand_in_game() {
     let app = overlay(d, &url);
     let pid = app.0.id();
     assert!(
-        wait_log(d, "poe2-pricer is running", 1, Duration::from_secs(30)),
+        wait_log(d, "Orbglass is running", 1, Duration::from_secs(30)),
         "the overlay didn't start: {}",
         log(d)
     );
@@ -603,7 +603,7 @@ fn the_overlay_against_a_stand_in_game() {
     let panel = wait_for(Duration::from_secs(10), || {
         windows_of(pid)
             .iter()
-            .any(|(_, t, v)| t == "poe2-pricer" && *v)
+            .any(|(_, t, v)| t == "Orbglass" && *v)
     });
     check(panel, format!("the panel shows: {:?}", windows_of(pid)));
     // SAFETY: a plain query.
@@ -614,14 +614,14 @@ fn the_overlay_against_a_stand_in_game() {
     std::thread::sleep(Duration::from_secs(2));
     if let Some((h, ..)) = windows_of(pid)
         .into_iter()
-        .find(|(_, t, v)| t == "poe2-pricer" && *v)
+        .find(|(_, t, v)| t == "Orbglass" && *v)
     {
         let n = colours(h);
         check(n > 20, format!("the panel draws ({n} colours)"));
     }
     let panels_before: Vec<isize> = windows_of(pid)
         .iter()
-        .filter(|(_, t, v)| t == "poe2-pricer" && *v)
+        .filter(|(_, t, v)| t == "Orbglass" && *v)
         .map(|(h, ..)| h.0 as isize)
         .collect();
 
@@ -636,7 +636,7 @@ fn the_overlay_against_a_stand_in_game() {
     std::thread::sleep(Duration::from_millis(500));
     let panels_after: Vec<isize> = windows_of(pid)
         .iter()
-        .filter(|(_, t, v)| t == "poe2-pricer" && *v)
+        .filter(|(_, t, v)| t == "Orbglass" && *v)
         .map(|(h, ..)| h.0 as isize)
         .collect();
     check(
@@ -835,7 +835,7 @@ fn the_overlay_against_a_stand_in_game() {
     let button = |visible: bool| {
         windows_of(pid)
             .iter()
-            .any(|(_, t, v)| t == "poe2-pricer menu button" && *v)
+            .any(|(_, t, v)| t == "Orbglass menu button" && *v)
             == visible
     };
     check(bring(game), "the game in front again".into());
