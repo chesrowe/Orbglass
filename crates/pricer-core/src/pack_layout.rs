@@ -74,7 +74,7 @@ pub enum Preset {
     /// pack" for every area skill), kept so that a rotation saved before
     /// it loads with the same numbers until a layout is picked.
     Stacked { count: u32 },
-    /// Six enemies within 0.8 m of each other: a pulled-together clump,
+    /// Six enemies within 1.5 m of each other: a pulled-together clump,
     /// where even a small area reaches all of them.
     TightClump,
     /// Eight enemies spread over a circle of 3 m radius, about 2 m apart:
@@ -121,12 +121,15 @@ impl Preset {
             Preset::Stacked { count } => {
                 vec![Point::new(0.0, 0.0); (count as usize).clamp(1, ENEMIES_MAX)]
             }
-            // The centre and five round it at 0.8 m: every one is within
-            // 1.6 m of every other, inside even Virulent Burst's 1.5 m
-            // from the centre one.
+            // The centre and five round it at 0.78 m: every one is within
+            // 1.5 m of every other (the furthest two 1.484 m), so even
+            // Virulent Burst's 1.5 m reaches them all from whichever is
+            // struck. At 0.8 m, as it was, two on the ring stand 1.52 m
+            // apart, and a burst on the nearest (the one struck first)
+            // missed two of the clump.
             Preset::TightClump => {
                 let mut v = vec![Point::new(0.0, 0.0)];
-                v.extend(ring(5, 0.8, 0.0));
+                v.extend(ring(5, 0.78, 0.0));
                 v
             }
             // A sunflower spiral (each dot a golden angle round from the
@@ -359,6 +362,15 @@ mod tests {
         let e = Layout::of(Preset::TightClump).enemies();
         // Virulent Burst: active_skill_base_area_of_effect_radius 15.
         assert_eq!(within(&e, e[0], 1.5).len(), 6);
+    }
+
+    #[test]
+    fn a_tight_clump_is_reached_whole_from_any_of_its_enemies() {
+        // The one struck first is on its edge, not its centre.
+        let e = Layout::of(Preset::TightClump).enemies();
+        for p in &e {
+            assert_eq!(within(&e, *p, 1.5).len(), 6);
+        }
     }
 
     #[test]

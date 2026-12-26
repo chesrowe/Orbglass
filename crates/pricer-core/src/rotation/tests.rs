@@ -2936,6 +2936,15 @@ fn more_area_reaches_more_of_a_loose_pack() {
 }
 
 #[test]
+fn a_fresh_loose_pack_is_begun_on_its_nearest_enemy() {
+    // The one the picture rings and the guide names. The layout lists the
+    // enemy in the middle first, and that one was struck: 1.7 m round it
+    // reaches a neighbour, round the nearest nobody else (1.79 m off).
+    let r = on(Layout::of(Preset::LoosePack), &area_step(Some(1.7)));
+    assert!(close(r.pack_dps, 200.0), "{}", r.pack_dps);
+}
+
+#[test]
 fn on_a_layout_a_step_without_an_area_hits_only_its_target() {
     let r = on(Layout::of(Preset::LoosePack), &area_step(None));
     assert!(close(r.pack_dps, 200.0), "{}", r.pack_dps);
