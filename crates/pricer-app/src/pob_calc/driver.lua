@@ -3722,6 +3722,82 @@ function ops.stat_values(req)
 	return { ok = true, stats = kept }
 end
 
+-- What the build is made of, each piece with its text as this PoB has it: the
+-- gems switched on, the passives allocated and the items worn. The patch day
+-- report (pricer_core::patch_report) asks two PoB versions for it and puts
+-- the answers side by side: the build is the same in both, so a line that
+-- differs is one the patch changed.
+--
+-- An item brings its mods with it in the build (GGG gives them with the
+-- import), so only the numbers PoB works out from its own base types can
+-- differ: those are its lines. An item whose base this PoB doesn't know is
+-- left out, which is how the report sees that a side was missing one.
+function ops.pieces(req)
+	local b = build()
+	pick_main(b, main_asked(req))
+	local pieces = setmetatable({}, { __jsontype = "array" })
+	local function add(kind, piece, lines)
+		piece.kind = kind
+		piece.lines = setmetatable({}, { __jsontype = "array" })
+		for _, line in ipairs(lines or {}) do
+			-- One stat can be several lines of a passive's text.
+			for part in StripEscapes(tostring(line)):gmatch("[^\n]+") do
+				part = part:match("^%s*(.-)%s*$")
+				if part ~= "" then piece.lines[#piece.lines + 1] = part end
+			end
+		end
+		pieces[#pieces + 1] = piece
+	end
+	for g, group in ipairs(b.skillsTab.socketGroupList or {}) do
+		if group.enabled ~= false then
+			-- The skill the group's supports are for, by its first gem that
+			-- isn't one.
+			local of
+			for _, gem in ipairs(group.gemList or {}) do
+				local ge = gem.gemData and gem.gemData.grantedEffect
+				if ge and not ge.support and not of then of = gem.gemData.name end
+			end
+			for i, gem in ipairs(group.gemList or {}) do
+				local ge = gem.gemData and gem.gemData.grantedEffect
+				if ge and gem.enabled ~= false then
+					add(ge.support and "support" or "skill", {
+						name = gem.gemData.name,
+						of = ge.support and of or nil,
+						group = g,
+						place = i,
+					}, gem_tip_lines(b, gem))
+				end
+			end
+		end
+	end
+	for id, node in pairs(b.spec.allocNodes or {}) do
+		-- An attribute passive says what was picked for it, a jewel socket
+		-- and a class start nothing.
+		if (node.type == "Normal" or node.type == "Notable" or node.type == "Keystone") and type(id) == "number" and not node.isAttribute then
+			add("passive", { name = tostring(node.dn or node.name or id), id = id }, node.sd)
+		end
+	end
+	for _, slot in ipairs(b.itemsTab.orderedSlots or {}) do
+		local item = b.itemsTab.items[slot.selItemId]
+		if item and item.base then
+			local lines = {}
+			local armour, weapon = item.armourData or {}, item.weaponData and item.weaponData[1] or {}
+			for _, stat in ipairs({ "Armour", "Evasion", "EnergyShield", "Ward", "BlockChance" }) do
+				local v = tonumber(armour[stat])
+				if v and v > 0 then lines[#lines + 1] = ("%s: %g"):format((stat:gsub("(%l)(%u)", "%1 %2")), math.floor(v * 100 + 0.5) / 100) end
+			end
+			if tonumber(weapon.PhysicalMin) and tonumber(weapon.PhysicalMax) then
+				lines[#lines + 1] = ("Physical Damage: %d-%d"):format(weapon.PhysicalMin, weapon.PhysicalMax)
+			end
+			for stat, label in pairs({ CritChance = "Critical Hit Chance", AttackRate = "Attacks per Second" }) do
+				if tonumber(weapon[stat]) then lines[#lines + 1] = ("%s: %.2f"):format(label, weapon[stat]) end
+			end
+			add("item", { name = StripEscapes(tostring(item.name or "?")), of = slot.slotName }, lines)
+		end
+	end
+	return { ok = true, pieces = pieces }
+end
+
 -- A number JSON can carry: PoB's output holds math.huge now and then (an
 -- EHP nothing can get through) and NaN after a 0/0, and neither is JSON.
 local function json_number(v)

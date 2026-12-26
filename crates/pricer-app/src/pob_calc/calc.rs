@@ -86,9 +86,10 @@ pub struct Calc {
 /// The helper's asks that leave the build as it was, after which a settled
 /// rotation still holds. Named rather than the ones that change it: an op
 /// forgotten here costs a second, one forgotten there gives wrong numbers.
-const KEEPS_SETTLED: [&str; 5] = [
+const KEEPS_SETTLED: [&str; 6] = [
     "node_rotation",
     "node_tooltip",
+    "pieces",
     "rotation",
     "tree",
     "tree_alloc",
@@ -805,6 +806,31 @@ impl Calc {
         })
     }
 
+    /// `rotation`'s DPS as the build is, and with the support in `place`
+    /// turned off. With the steps' settings as settled on the build whole
+    /// ([`Self::settled_rotation`]), as every other try is made: a
+    /// rotation settled anew for each support takes PoB a dozen rounds, and
+    /// the patch day report tries some twenty, in two versions.
+    pub fn support_worth(
+        &mut self,
+        place: &pricer_core::gems::GemPlace,
+        main: Option<SkillAt>,
+        rotation: &pricer_core::rotation::Rotation,
+    ) -> Result<[f64; 2]> {
+        use pricer_core::rotation::{learn, simulate_rotation};
+        let settled = self.settled_rotation(rotation, main)?;
+        let (_, played, steps) = &settled.rotating;
+        let off = pricer_core::gems::GemPlace {
+            gem: String::new(),
+            ..place.clone()
+        };
+        let answer = self.rotation(steps, main, Some(&off))?;
+        let mut known = Vec::new();
+        learn(&mut known, steps, answer.steps);
+        let result = simulate_rotation(rotation, played, &known).map_err(anyhow::Error::msg)?;
+        Ok([settled.dps, headline_dps(rotation, &result)])
+    }
+
     /// PoB's sidebar for the loaded build (plan included), for the skill
     /// `main`: the Character window's.
     pub fn sheet(&mut self, main: Option<SkillAt>) -> Result<SheetInfo> {
@@ -846,6 +872,13 @@ impl Calc {
         let values: pricer_core::build_compare::StatValues =
             serde_json::from_value(v).context("PoB's stats")?;
         Ok(values.stats)
+    }
+
+    /// What the build is made of, each piece with its text as this PoB has
+    /// it: for the patch day report, which asks two versions.
+    pub fn pieces(&mut self) -> Result<Vec<pricer_core::patch_report::Piece>> {
+        let mut v = self.ask(json!({ "op": "pieces" }), COMPARE_TIMEOUT)?;
+        serde_json::from_value(v["pieces"].take()).context("PoB's gems, passives and items")
     }
 
     /// PoB's breakdown of the sidebar stat `key` (its Calcs tab's, as

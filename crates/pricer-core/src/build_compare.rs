@@ -46,7 +46,7 @@ pub struct StatValues {
 }
 
 /// A stat that differs between the two.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Row {
     pub label: String,
     /// None: that side doesn't have it.
@@ -59,7 +59,7 @@ pub struct Row {
 }
 
 /// One of the build's skill rotations on both sides.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RotationRow {
     pub name: String,
     /// Its DPS, or why it couldn't be worked out.

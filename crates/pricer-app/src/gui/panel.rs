@@ -80,6 +80,8 @@ pub enum Content {
     UpgradeNote,
     /// The flip finder's note, for a harness run.
     FlipNote,
+    /// The patch day report's note, for a harness run.
+    PatchNote,
     /// The menu button's list in the panel (only the harness does this).
     Menu,
     /// The "Ask Claude" window, for a harness run.
@@ -490,6 +492,7 @@ pub fn draw(
         | Content::DeathNote
         | Content::UpgradeNote
         | Content::FlipNote
+        | Content::PatchNote
         | Content::Sheet
         | Content::Calcs
         | Content::Rotation

@@ -293,6 +293,13 @@ pub struct State {
     /// once a release of the app names another or the user asks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_failed: Option<String>,
+    /// The version the character's numbers were last looked at with: what
+    /// the patch day report puts the one in use against. Its copy is kept
+    /// until then. Apart from `previous`, as two versions can come before
+    /// the player answers (0.28.0 and 0.28.1 came the same day), and the
+    /// second would leave only what it fixed of the first to report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,6 +335,10 @@ impl State {
         if self.in_use.as_deref() != Some(version) {
             self.previous = self.in_use.take();
             self.in_use = Some(version.to_owned());
+            if self.compare_from.is_none() {
+                self.compare_from.clone_from(&self.previous);
+            }
+            self.nothing_to_compare();
         }
         if self
             .held_back
@@ -347,7 +358,23 @@ impl State {
                 reason: "gone back from by hand".to_owned(),
             });
         }
+        self.nothing_to_compare();
         Some(previous)
+    }
+
+    /// Back on the version to compare from: there is nothing to compare.
+    fn nothing_to_compare(&mut self) {
+        if self.compare_from == self.in_use {
+            self.compare_from = None;
+        }
+    }
+
+    /// The versions whose copies are kept.
+    pub fn kept(&self) -> Vec<&str> {
+        [&self.in_use, &self.previous, &self.compare_from]
+            .into_iter()
+            .filter_map(|v| v.as_deref())
+            .collect()
     }
 }
 
@@ -516,6 +543,24 @@ mod tests {
         assert_eq!(s.in_use.as_deref(), Some("0.26.0"));
         assert!(!s.wants("0.27.1"), "held back after going back");
         assert_eq!(s.go_back(), None);
+    }
+
+    /// The patch day report is of everything since the numbers were last
+    /// looked at, and there is none of a version gone back to.
+    #[test]
+    fn the_version_to_compare_from_waits_for_the_player() {
+        let mut s = State::default();
+        s.switch_to("0.27.0");
+        assert_eq!(s.compare_from, None, "the first copy: nothing before it");
+        s.switch_to("0.28.0");
+        s.switch_to("0.28.1");
+        assert_eq!(s.compare_from.as_deref(), Some("0.27.0"));
+        assert_eq!(s.kept(), ["0.28.1", "0.28.0", "0.27.0"]);
+        s.compare_from = None;
+        s.switch_to("0.29.0");
+        assert_eq!(s.compare_from.as_deref(), Some("0.28.1"));
+        s.go_back();
+        assert_eq!(s.compare_from, None);
     }
 
     /// The real manifest of PoB 0.26.0 (recorded), read the same way.

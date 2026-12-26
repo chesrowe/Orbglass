@@ -30,6 +30,8 @@ way.
 - **Skill rotation:** the damage of your skills used in order, on bosses or packs.
 - **Optimizer and trade search:** finds upgrades for your build within a budget,
   and can tell you when one comes up for sale.
+- **After a patch:** what an update did to your damage, and which gem or passive
+  it came from.
 - **Ask Claude:** a chat that answers using the app's tools (needs your own
   Anthropic key, which costs money to use).
 

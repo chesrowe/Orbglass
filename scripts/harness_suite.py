@@ -19,6 +19,8 @@ keys of its own beside the steps:
     "pob":      false: run without a PoB copy, as before the first is fetched
     "build_history": the fixture build at several dates, for the History tab
                 (`harness_mock.seed_history`)
+    "pob_before": the PoB of before a patch, for the patch day report
+                (`harness_mock.pob_before`)
     "config":   extra config lines (TOML) for the scratch config
 
 Without "fails" or "refused" a script must pass. Each script's pictures,
