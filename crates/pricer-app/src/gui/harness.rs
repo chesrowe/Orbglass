@@ -2306,6 +2306,7 @@ fn market_tab(name: &str) -> Option<usize> {
         "my shop" => Some(super::market::SHOP),
         "stash search" => Some(super::market::STASH),
         "flips" => Some(super::market::FLIPS),
+        "price charts" => Some(super::market::CHARTS),
         _ => tabs
             .iter()
             .position(|t| Some(t) == pricer_core::market::tab(name)),
@@ -2573,6 +2574,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "stash": m.stash.state(),
         // The Flips tab: its finds, its note and the currency list.
         "flips": m.flips.state(),
+        // The Price charts tab: the item shown and its days.
+        "charts": m.charts.state(),
         "live_alerts": m.live.len(),
         "live": live,
         "session": app.session.is_some(),

@@ -306,6 +306,15 @@ impl App {
         self.show_flip_note(ctx, &config, scripted);
     }
 
+    /// The Price charts tab's item, asked for while the tab is on screen.
+    pub(super) fn ask_for_charts(&mut self) {
+        if self.market.shows_charts()
+            && let Some(ask) = self.market.charts.next_ask(std::time::Instant::now())
+        {
+            self.worker.price_history(ask);
+        }
+    }
+
     /// The flip finder's note, where and when the upgrade watch's would
     /// come up ([`Self::show_upgrade_note`]), and not over that one.
     fn show_flip_note(&mut self, ctx: &egui::Context, config: &Config, scripted: bool) {

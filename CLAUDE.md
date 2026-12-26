@@ -144,6 +144,8 @@ crates/
                                        scan read, our own scan's search and sums), the in-game
                                        reload's timing (reload.rs)
     market.rs                          Market at a glance: tabs, boards, key rates
+    price_history.rs                   the Market's Price charts: what an exchange item cost and how
+                                       many were traded, by day (poe.ninja's page of it)
     runeshape.rs                       the Market's Runeshape Rewards: every reward of the game's
                                        page, its poe.ninja category, stacks priced whole
     kalguuran.rs                       the Market's Kalguuran gems: the search, the price, which is
@@ -367,7 +369,7 @@ crates/
                                        the Market's Stash search tab; shop.rs: the Market's My
                                        shop tab (read, then priced an item each half
                                        minute, only while shown); flips.rs: the Market's Flips
-                                       tab and its note; news_note.rs: when a background watch's
+                                       tab and its note; charts.rs: the Market's Price charts tab; news_note.rs: when a background watch's
                                        note is up (the upgrade watch's too); calcs.rs: the Calcs window; checkup.rs:
                                        the Check-up window; pob_config.rs:
                                        the Configuration window; skills.rs: the Skills
