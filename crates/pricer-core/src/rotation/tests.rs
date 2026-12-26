@@ -2930,8 +2930,11 @@ fn more_area_reaches_more_of_a_loose_pack() {
     )
     .pack_dps;
     assert!(big > small, "{big} vs {small}");
-    // A tight clump is all within even a small area.
-    let clump = on(Layout::of(Preset::TightClump), &area_step(Some(1.5)));
+    // A tight clump is all within even a small area. 1.6 m, not 1.5: the
+    // enemy struck first is the nearest, on the clump's edge, and the two
+    // furthest from it stand 1.52 m off. (1.5 m was from the middle one,
+    // struck first until 2026-12-26; Ches approved changing this test.)
+    let clump = on(Layout::of(Preset::TightClump), &area_step(Some(1.6)));
     assert!(close(clump.pack_dps, 6.0 * 200.0), "{}", clump.pack_dps);
 }
 
