@@ -37,11 +37,18 @@ const MEASURED: usize = 12;
 /// Supports whose words the patch left alone, measured besides when the
 /// damage moved by [`MOVED`] and more: PoB puts its own mistakes right too
 /// (0.28.0 stopped counting Swift Affliction's shorter poisons twice), and
-/// only the damage without the support shows which one that was.
-const SAME_WORDS: usize = 20;
+/// only the damage without the support shows which one that was. Not more:
+/// each is some 10 seconds of a long rotation in each version.
+const SAME_WORDS: usize = 12;
 
-/// Percent.
-const MOVED: f64 = 0.5;
+/// Percent. Under it the supports are left alone: Ches's -0.7% from 0.27.0
+/// to 0.28.0 took ten minutes to come out as eight supports with 0.05% to
+/// 0.2% each, which told nobody anything.
+const MOVED: f64 = 3.0;
+
+/// Percent a support with the same words must have moved the damage by to be
+/// named: under it, it is the others' change seen through it.
+const SAME_WORDS_TOLD: f64 = 1.0;
 
 /// What the report is of.
 #[derive(Debug, Clone, PartialEq)]
@@ -280,7 +287,10 @@ impl Work<'_> {
             let mut old = self.start(from)?;
             let was = self.worths(&mut old, &from.0, &by, &changed, &wanted)?;
             for ((i, was), now) in wanted.into_iter().zip(was).zip(now) {
-                changed[i].effect = was.zip(now).and_then(|(b, a)| effect(b, a));
+                changed[i].effect = was
+                    .zip(now)
+                    .and_then(|(b, a)| effect(b, a))
+                    .filter(|e| i < told || e.abs() >= SAME_WORDS_TOLD);
             }
         }
         changed.retain(|c| !c.is_nothing());
