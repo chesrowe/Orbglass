@@ -90,12 +90,12 @@ fn done(m: &mut Maker, act: Act) {
     if act.new_base {
         m.no_hand();
     }
-    if act.picks.is_some() || act.level.is_some() {
-        if let Some(picks) = act.picks {
-            m.picks = picks;
-        }
-        m.item_level = act.level.unwrap_or(m.item_level);
+    if let Some(picks) = act.picks {
+        m.picks = picks;
         m.goal_changed();
+    }
+    if let Some(level) = act.level {
+        m.set_level(level);
     }
     if act.another {
         m.start_over();

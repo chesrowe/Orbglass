@@ -11061,6 +11061,10 @@ function full_rage.optimize(req)
 				else
 					local short_by = math.max(0, cost - points)
 					local refunds = {}
+					-- The tree as it was, to go back to. AllocNode wouldn't do:
+					-- it gives an attribute passive the attribute last picked,
+					-- and every passive the weapon set in use.
+					local before = spec:CreateUndoState()
 					if short_by > 0 and short_by <= respec then
 						local on_path = {}
 						for _, p in ipairs(path) do on_path[p] = true end
@@ -11074,8 +11078,10 @@ function full_rage.optimize(req)
 					end
 					if #refunds < short_by then
 						-- Not enough: put back what was refunded for it.
-						for i = #refunds, 1, -1 do spec:AllocNode(refunds[i].node) end
-						if #refunds > 0 then spec:BuildAllDependsAndPaths() end
+						if #refunds > 0 then
+							spec:RestoreUndoState(before)
+							spec:BuildAllDependsAndPaths()
+						end
 						notes[#notes + 1] = string.format(
 							"Not enough points for %s (%d needed): allow more points or refunds.", node.dn or "?", cost)
 					else

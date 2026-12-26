@@ -2955,6 +2955,100 @@ fn the_optimizers_budget_and_passives_always_had() {
     }
 }
 
+/// A passive always wanted that there aren't enough points for is left out,
+/// and what was refunded to make room for it goes back as it was: an
+/// attribute passive gives again what it gave. (It came back giving
+/// Strength, and all that was found after was worked out on that tree.)
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn passives_refunded_for_nothing_go_back_as_they_were() {
+    use pricer_core::optimize::OptimizeRequest;
+    use pricer_core::pob::Change;
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&find(&dir).unwrap(), &cache.path().join("pob-calc")).unwrap();
+    // (A copy: it is saved below.)
+    let build = cache.path().join("build.xml");
+    std::fs::write(
+        &build,
+        include_str!("../../../../../fixtures/pob/build.xml"),
+    )
+    .unwrap();
+    calc.load(&build).unwrap();
+    // Enough attributes for its gems without any passive: one that is needed
+    // is never refunded.
+    wear_amulet(
+        &mut calc,
+        "+200 to Dexterity\n+200 to Strength\n+200 to Intelligence",
+    );
+    // Three attribute passives out of the start, all giving Dexterity.
+    let layout = calc.tree().unwrap();
+    let attribute = |id: &u32| {
+        (layout.nodes.iter()).any(|n| n.id == *id && n.attribute == Some(true) && n.asc.is_none())
+    };
+    let near = layout
+        .nodes
+        .iter()
+        .filter(|n| attribute(&n.id))
+        .find(|n| {
+            let way = calc.node_tooltip(n.id, None).unwrap().path;
+            way.len() <= 5 && way.iter().filter(|id| attribute(id)).count() >= 3
+        })
+        .unwrap()
+        .id;
+    let dexterity = Change::Alloc {
+        node: near,
+        attribute: Some("Dexterity".into()),
+        weapon_set: None,
+    };
+    calc.edit(&dexterity, None).unwrap();
+    let had = calc.tree_alloc(None).unwrap();
+    // Loaded afresh, as an app started since would have it: PoB gives a
+    // passive the attribute last picked, and none has been.
+    calc.save(false).unwrap();
+    drop(calc);
+    let mut calc = Calc::start(&find(&dir).unwrap(), &cache.path().join("again")).unwrap();
+    calc.load(&build).unwrap();
+    assert_eq!(calc.tree_alloc(None).unwrap().chosen, had.chosen);
+    // One further off than all of it refunded would pay for.
+    let far = layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == "Notable" && n.asc.is_none() && !had.alloc.contains(&n.id))
+        .find(|n| calc.node_tooltip(n.id, None).unwrap().path.len() > had.alloc.len() + 3)
+        .unwrap()
+        .id;
+    let mut found = |always: Vec<u32>| {
+        let ask = OptimizeRequest {
+            // Strength gives Life, so what Dexterity turned into shows.
+            goal: "TotalEHP".into(),
+            always,
+            points: 0,
+            respec: 50,
+            gems: false,
+            passives: false,
+            rares: false,
+            anoints: false,
+            jewels: false,
+            socketables: false,
+            flasks: false,
+            ..OptimizeRequest::default()
+        };
+        let info = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+        println!("{:?}", info.notes);
+        let moves: Vec<(String, f64)> = (info.moves.iter())
+            .map(|m| (m.text.clone(), m.score_after))
+            .collect();
+        (moves, info.notes.join(" "))
+    };
+    let (plain, _) = found(Vec::new());
+    let (moves, notes) = found(vec![far]);
+    assert!(notes.contains("Not enough points for"), "{notes}");
+    assert!(!plain.is_empty());
+    assert_eq!(moves, plain);
+}
+
 /// The optimizer told the off-hand may be any kind buys from more than
 /// the kind worn: its search was of the worn kind alone, so "Any kind"
 /// found no focus and no buckler, and a slot locked to a focus with a
