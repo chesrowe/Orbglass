@@ -141,7 +141,11 @@ impl BuildWindow {
         self.link = None;
         // The same for one still on its way: its answer isn't waited for.
         self.asking_code = None;
-        self.share = None;
+        // Pressed this very frame and not sent yet: no answer will come, so
+        // none is waited for (the button would stay off for ever).
+        if self.share.take().is_some() {
+            self.sharing = false;
+        }
         self.old_share = self.sharing;
         // "Sent" was the old build's (or the old plan's): sending again is
         // up to the player.
@@ -612,6 +616,22 @@ mod tests {
         assert!(b.state().get("link").is_none());
         assert!(!b.sharing);
         // The next one is this build's.
+        b.sharing = true;
+        b.shared(Ok("https://pobb.in/new".into()));
+        assert_eq!(b.state()["link"], "https://pobb.in/new");
+    }
+
+    /// Share pressed, and the build changed before the app took the press:
+    /// nothing goes out, so nothing comes back to wait for.
+    #[test]
+    fn a_share_not_yet_sent_when_the_build_changes_is_not_waited_for() {
+        let mut b = BuildWindow::new(HistoryTab::new(std::path::PathBuf::new(), false));
+        b.share = Some((ShareSite::ALL[0], "the old build".into()));
+        b.sharing = true;
+        b.build_changed(true);
+        assert!(b.take_share().is_none());
+        assert!(!b.sharing, "the button stayed off for ever");
+        // One pressed for the new build is its own.
         b.sharing = true;
         b.shared(Ok("https://pobb.in/new".into()));
         assert_eq!(b.state()["link"], "https://pobb.in/new");

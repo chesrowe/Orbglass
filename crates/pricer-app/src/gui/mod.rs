@@ -365,6 +365,8 @@ struct App {
     advisor_press: Option<advisor::Press>,
     /// The campaign tracker: its window's state, and the log followed.
     campaign: campaign::Campaign,
+    /// The game folder, for the threads that follow the game's log.
+    game_folder: crate::campaign::GameFolder,
     /// The Road to 100: its window's state, and the log followed for it.
     road: road::RoadWindow,
     /// The Death journal, and the note after a death; the picture's key
@@ -694,6 +696,7 @@ impl App {
             advisor_press: None,
             maker: Maker::new(crate::shop::pause()),
             campaign: campaign::Campaign::new(config.campaign_hide_done),
+            game_folder: crate::campaign::GameFolder::new(&config.game_dir),
             road: road::RoadWindow::new(config.omen_reminders),
             deaths: deaths::DeathJournal::new(&ctx, &cache_dir, !read_only, config.death_pictures),
             recap_key: None,
@@ -803,7 +806,7 @@ impl App {
         // reward got while its window is closed is ticked too.
         app.campaign.start(
             &ctx,
-            config.game_dir.clone(),
+            app.game_folder.clone(),
             app.paths.cache_dir.clone(),
             !app.paths.user_data_read_only,
             // GGG's character answer, for the bonuses: never in a scripted
@@ -817,7 +820,7 @@ impl App {
         // reminders; a scripted run's experience comes from its script.
         app.road.start(
             &ctx,
-            config.game_dir.clone(),
+            app.game_folder.clone(),
             app.paths.cache_dir.clone(),
             !app.paths.user_data_read_only,
             road::Tellers {
