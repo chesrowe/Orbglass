@@ -175,6 +175,7 @@ enum History {
     Deaths,
     Maps,
     BossTimes,
+    Story,
     Levelling,
     Campaign,
 }
@@ -660,6 +661,7 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                 History::Deaths => Run::new("deaths", 60),
                 History::Maps => Run::new("maps", 60),
                 History::BossTimes => Run::new("boss-times", 60),
+                History::Story => Run::new("story", 60),
                 History::Levelling => Run::new("road", 60),
                 History::Campaign => Run::new("campaign", 60).json(),
             }
@@ -869,9 +871,9 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "history",
-            "What the app has seen this player do. deaths: each death, the area and what hit them. maps: maps run, how long and what went wrong. boss_times: how long bosses took. levelling: experience per hour and maps to the next level. campaign: campaign rewards missed.",
+            "What the app has seen this player do. deaths: each death, the area and what hit them. maps: maps run, how long and what went wrong. boss_times: how long bosses took. story: the whole season at a glance (hours, deadliest map, best sale, biggest upgrade). levelling: experience per hour and maps to the next level. campaign: campaign rewards missed.",
             object(
-                json!({ "of": one_of(&["deaths", "maps", "boss_times", "levelling", "campaign"], "Which history.") }),
+                json!({ "of": one_of(&["deaths", "maps", "boss_times", "story", "levelling", "campaign"], "Which history.") }),
                 &["of"],
             ),
         ),

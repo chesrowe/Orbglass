@@ -47,7 +47,7 @@ way.
   colours and with your own sounds if you like.
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
-  a death journal and boss kill times.
+  a death journal, boss kill times and your season's story on one page.
 - **Share a picture:** the camera on every window copies a picture of it to
   paste to a friend, with names covered.
 - **Phone page:** look in on your long search, shop and finds from your phone

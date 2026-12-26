@@ -264,6 +264,11 @@ pub struct BossTimer {
 }
 
 impl BossTimer {
+    /// Every kill timed, for the season story.
+    pub fn with_times<R>(&self, look: impl FnOnce(&BossTimes) -> R) -> R {
+        look(&self.tell.known.lock().unwrap().times)
+    }
+
     /// `save`: whether to keep the times (not on a run on the user's own
     /// cache that must not write it).
     pub fn new(ctx: &egui::Context, cache_dir: &Path, save: bool) -> BossTimer {

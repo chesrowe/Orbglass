@@ -131,6 +131,11 @@ impl ShopTab {
         }
     }
 
+    /// Every shop kept, for the season story.
+    pub fn shops(&self) -> &Shops {
+        &self.shops
+    }
+
     /// Whose shop and which league, from the app, each frame it is on screen.
     pub fn configure(&mut self, account: Option<String>, league: &str) {
         if self.account != account || self.league.as_deref() != Some(league) {

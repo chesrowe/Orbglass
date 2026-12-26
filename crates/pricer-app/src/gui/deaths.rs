@@ -252,6 +252,11 @@ pub struct DeathJournal {
 }
 
 impl DeathJournal {
+    /// Every death known, for the season story.
+    pub fn with_journal<R>(&self, look: impl FnOnce(&Journal) -> R) -> R {
+        look(&self.tell.known.lock().unwrap().journal)
+    }
+
     /// `save`: whether to keep the journal (not on a run on the user's own
     /// cache that must not write it).
     pub fn new(ctx: &egui::Context, cache_dir: &Path, save: bool, ask: bool) -> DeathJournal {
@@ -426,7 +431,7 @@ pub enum Press {
 }
 
 /// A kind of damage's colour, as the game has them.
-fn colour(kind: Damage) -> Color32 {
+pub(super) fn colour(kind: Damage) -> Color32 {
     match kind {
         Damage::Physical => Color32::from_rgb(200, 190, 165),
         Damage::Fire => Color32::from_rgb(226, 92, 62),
@@ -592,7 +597,7 @@ fn symbol_line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerRes
 }
 
 /// Its name in `ui_art.txt`.
-fn symbol_name(kind: Damage) -> &'static str {
+pub(super) fn symbol_name(kind: Damage) -> &'static str {
     match kind {
         Damage::Physical => "damage-physical",
         Damage::Fire => "damage-fire",

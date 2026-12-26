@@ -60,6 +60,7 @@ mod shell;
 mod shop;
 mod skills;
 mod stash_search;
+mod story;
 mod textures;
 mod title_bar;
 mod trader;
@@ -467,6 +468,8 @@ struct App {
     menu_button: Floating,
     /// The map tracker (Progress's Maps tab).
     maps: maps::MapTracker,
+    /// The season story (Progress's Story tab).
+    story: story::StoryTab,
     /// The boss timer, its floating hourglass and its key.
     boss_timer: boss_timer::BossTimer,
     boss_button: Floating,
@@ -742,6 +745,7 @@ impl App {
             next_alert: 1,
             menu_button: Floating::default(),
             maps: maps::MapTracker::new(&ctx, &cache_dir, !read_only),
+            story: story::StoryTab::new(cache_dir.clone()),
             boss_timer: boss_timer::BossTimer::new(&ctx, &cache_dir, !read_only),
             boss_button: Floating::default(),
             timer_key: None,
@@ -2111,6 +2115,16 @@ impl App {
                                 menu::Entry::BossTimes => {
                                     boss_timer::contents(ui, &mut self.boss_timer, HEIGHT);
                                 }
+                                menu::Entry::Story => {
+                                    let kept = story::Kept {
+                                        road: &self.road,
+                                        maps: &self.maps,
+                                        deaths: &self.deaths,
+                                        bosses: &self.boss_timer,
+                                        shops: self.market.shop.shops(),
+                                    };
+                                    story::contents(ui, &mut self.story, &kept, HEIGHT);
+                                }
                                 menu::Entry::Craft => {
                                     egui::ScrollArea::vertical()
                                         .id_salt("craft in panel")
@@ -3064,7 +3078,10 @@ impl eframe::App for App {
                     Content::Making => self.craft.data_settled() && self.maker.settled(),
                     Content::Campaign => self.campaign.settled(),
                     Content::Road => {
-                        self.road.settled() && self.deaths.settled() && self.maps.settled()
+                        self.road.settled()
+                            && self.deaths.settled()
+                            && self.maps.settled()
+                            && self.story.settled()
                     }
                     Content::DeathNote => self.deaths.settled(),
                     Content::UpgradeNote | Content::FlipNote => true,
@@ -3441,12 +3458,14 @@ impl App {
             menu::Entry::Maps
             | menu::Entry::Deaths
             | menu::Entry::BossTimes
+            | menu::Entry::Story
             | menu::Entry::History => (self.on_screen(entry), true, 0),
             menu::Entry::Progress => {
                 let log = [
                     menu::Entry::Maps,
                     menu::Entry::Deaths,
                     menu::Entry::BossTimes,
+                    menu::Entry::Story,
                 ];
                 let open = self.campaign.open
                     || self.road.open
@@ -3504,7 +3523,8 @@ impl App {
                 menu::Entry::Road
                 | menu::Entry::Maps
                 | menu::Entry::Deaths
-                | menu::Entry::BossTimes => {
+                | menu::Entry::BossTimes
+                | menu::Entry::Story => {
                     self.road.open = true;
                     self.road.tab = road::Tab::of(entry);
                     Content::Road

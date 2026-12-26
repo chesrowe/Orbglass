@@ -309,8 +309,8 @@ fn frame(entry: menu::Entry) -> Frame {
         },
         menu::Entry::Progress => Frame {
             title: menu::Entry::Progress.label(),
-            // Its five tabs in one row.
-            size: [640.0, 720.0],
+            // Its six tabs in one row, their words at full size.
+            size: [720.0, 760.0],
             min: [400.0, 300.0],
             place: Place::Config(|c| {
                 [
@@ -369,6 +369,13 @@ fn frame(entry: menu::Entry) -> Frame {
             size: [440.0, 540.0],
             min: road::MIN_SIZE,
             place: Place::Run([640, 260]),
+        },
+        menu::Entry::Story => Frame {
+            title: menu::Entry::Story.label(),
+            // The whole page but its last lines, for a picture of it.
+            size: [640.0, 860.0],
+            min: road::MIN_SIZE,
+            place: Place::Run([660, 120]),
         },
         menu::Entry::Settings => Frame {
             title: settings::WINDOW_TITLE,

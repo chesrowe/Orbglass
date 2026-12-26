@@ -60,6 +60,7 @@ mod self_update;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod share_picture;
 mod shop;
+mod story;
 mod trade_search;
 mod trader;
 mod tree_art;
@@ -1205,6 +1206,18 @@ enum Command {
         #[arg(long)]
         character: Option<String>,
     },
+    /// The season story as JSON: a character's hours, maps, deaths and levels
+    /// from the game's log, the map that killed it most, its best sale,
+    /// biggest upgrade, fastest boss and longest day. Reads the log and what
+    /// the overlay kept; asks nothing and writes nothing.
+    Story {
+        /// The log file (default: the game's).
+        #[arg(long, value_name = "PATH")]
+        file: Option<PathBuf>,
+        /// The character (default: the one played last).
+        #[arg(long)]
+        character: Option<String>,
+    },
     /// Write the loot filter once: NeverSink's filter with price rules from
     /// poe.ninja on top, as the Loot filter window sets them
     /// (`loot_filter.json` beside the config), to the game's filter folder
@@ -2318,6 +2331,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Some(Command::Maps { file, character }) => {
             let config = load_config(&config_path)?.config;
             maps::run(
+                &config.game_dir,
+                &paths.cache_dir,
+                file,
+                character.as_deref(),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::Story { file, character }) => {
+            let config = load_config(&config_path)?.config;
+            story::run(
                 &config.game_dir,
                 &paths.cache_dir,
                 file,

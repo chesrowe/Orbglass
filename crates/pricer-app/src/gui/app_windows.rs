@@ -1333,6 +1333,12 @@ impl App {
                 self.notice(text, None);
             }
         }
+        // Waits for the panel to be free, however long: it comes once in a
+        // season.
+        if self.open.is_none() && !self.deaths.noting() && self.road.take_hundred() {
+            let text = "Level 100. You made it! The whole story of your season is in Progress, under Story.";
+            self.notice(text.to_owned(), None);
+        }
         self.road.notice_open();
         if self.road.take_ask() {
             self.campaign.ask_again();
@@ -1344,8 +1350,8 @@ impl App {
         if self.in_panel() {
             return;
         }
-        use menu::Entry::{BossTimes, Deaths, Maps, Road};
-        for entry in [Road, Maps, Deaths, BossTimes] {
+        use menu::Entry::{BossTimes, Deaths, Maps, Road, Story};
+        for entry in [Road, Maps, Deaths, BossTimes, Story] {
             if !self.on_screen(entry) {
                 continue;
             }
@@ -1355,6 +1361,16 @@ impl App {
                     Maps => maps::contents(ui, &mut app.maps, height),
                     Deaths => deaths::contents(ui, &mut app.deaths, height),
                     BossTimes => boss_timer::contents(ui, &mut app.boss_timer, height),
+                    Story => {
+                        let kept = story::Kept {
+                            road: &app.road,
+                            maps: &app.maps,
+                            deaths: &app.deaths,
+                            bosses: &app.boss_timer,
+                            shops: app.market.shop.shops(),
+                        };
+                        story::contents(ui, &mut app.story, &kept, height);
+                    }
                     _ => road::contents(ui, &mut app.road, &mut app.icons, height),
                 }
             });

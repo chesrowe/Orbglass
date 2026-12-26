@@ -91,6 +91,7 @@ pub enum Entry {
     Maps,
     Deaths,
     BossTimes,
+    Story,
     /// The window with what the game's log tells: the campaign, then the
     /// endgame. (Ches's plan names it: the campaign made "Endgame tracker",
     /// what the last four tabs were called, a poor fit.)
@@ -181,6 +182,7 @@ impl Entry {
             Entry::Deaths => "icon-lore",
             // The map's own boss pin is a dark blob on a dark tab.
             Entry::BossTimes => "menu-events",
+            Entry::Story => "menu-book",
             Entry::LootFilter => "icon-bag",
         }
     }
@@ -216,6 +218,7 @@ impl Entry {
                 Entry::Maps,
                 Entry::Deaths,
                 Entry::BossTimes,
+                Entry::Story,
             ],
         ),
         (Entry::Setup, &[Entry::Settings, Entry::LootFilter]),
@@ -238,6 +241,7 @@ impl Entry {
             Entry::Campaign => "Campaign",
             Entry::Settings => "General",
             Entry::Craft => "Craft by hand",
+            Entry::Story => "Story",
             other => other.label(),
         }
     }
@@ -253,6 +257,7 @@ impl Entry {
             Entry::Maps => "Maps",
             Entry::Deaths => "Death journal",
             Entry::BossTimes => "Boss times",
+            Entry::Story => "Season story",
             Entry::Progress => "Progress",
             Entry::Setup => "Settings",
             Entry::Sheet => "Character (PoB)",
@@ -294,9 +299,10 @@ impl Entry {
             Entry::Maps => "Which maps and waystone mods suit you: time, deaths and XP",
             Entry::Deaths => "Every death: when, where, and what killed you",
             Entry::BossTimes => "How long your bosses take to die, by the hourglass timer",
+            Entry::Story => "Your character's whole season on one page",
             Entry::Progress => {
                 "What you've done and what's next: the campaign's rewards, the road to \
-                 100, your maps, deaths and boss times"
+                 100, your maps, deaths and boss times, and the story of your season"
             }
             Entry::Setup => "The app's settings and the loot filter",
             Entry::Calcs => {
