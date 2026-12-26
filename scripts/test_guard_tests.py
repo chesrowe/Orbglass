@@ -251,6 +251,7 @@ class Guard(unittest.TestCase):
         self.assertIn("not checked", text)
         self.assertIn("> It was img src=x wrong, someone", text)
         self.assertNotIn("> no", text)
+        self.assertEqual(guard.reason("## Tests changed\nWhy.\n\n🤖 Generated with x"), "Why.")
 
     def test_the_change_cannot_write_the_report(self):
         self.look(self.lib(('assert_eq!(item().name, "Ring")', 'assert_eq!(item().name, "```\\n### No existing test")')))

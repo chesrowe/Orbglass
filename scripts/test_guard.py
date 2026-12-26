@@ -1064,6 +1064,8 @@ def difference(f: Finding, most: int = 30) -> str:
 def reason(body: str) -> str:
     m = re.search(r"^#+ *Tests changed *$(.*?)(?=^#+ |\Z)", body or "", re.M | re.S | re.I)
     text = re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S).strip() if m else ""
+    # The section is usually the last, with the agent's signature under it.
+    text = re.split(r"^🤖", text, maxsplit=1, flags=re.M)[0].strip()
     return re.sub(r"[<>@]", "", text)[:1500]
 
 
