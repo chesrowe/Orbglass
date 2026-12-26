@@ -177,6 +177,9 @@ pub struct Maker {
     pub item_level: u32,
     /// The least of each modifier that will do, by the game's id.
     pub picks: Vec<String>,
+    /// Lines of the item to copy that couldn't be asked for: shown, or the
+    /// plan would quietly be for another item.
+    pub not_copied: Vec<String>,
     /// The base search's text.
     pub find: String,
     /// The base whose picture was asked for.
@@ -211,6 +214,7 @@ impl Maker {
             base: None,
             item_level: LEVEL,
             picks: Vec::new(),
+            not_copied: Vec::new(),
             find: String::new(),
             pictured: None,
             waiting: None,
@@ -265,6 +269,7 @@ impl Maker {
     pub fn set_base(&mut self, base: BaseDef) {
         self.base = Some(base);
         self.picks.clear();
+        self.not_copied.clear();
         self.hand = None;
         self.base_cost = None;
         self.base_asked = None;
@@ -431,14 +436,26 @@ impl Maker {
         self.set_base(session.base.clone());
         self.item_level = level;
         let known = self.choices(kit);
-        self.picks = session
-            .item
-            .mods
-            .iter()
-            .filter_map(|m| m.id.clone())
-            .filter(|id| known.iter().any(|k| k.id == *id))
-            .collect();
-        if self.picks.is_empty() {
+        let (mut picks, mut lost) = (Vec::new(), Vec::new());
+        for m in &session.item.mods {
+            let exact = known.iter().find(|k| m.id.as_ref() == Some(&k.id));
+            // An item from before a patch can have rolls its tier no longer
+            // gives. What is wanted is a new one, so the tier of that name
+            // as it is today will do, when the name means only one kind.
+            let named = || {
+                let mut same = known
+                    .iter()
+                    .filter(|k| !m.name.is_empty() && k.affix == m.affix && k.name == m.name);
+                same.next().filter(|_| same.next().is_none())
+            };
+            match exact.or_else(named) {
+                Some(k) => picks.push(k.id.clone()),
+                None => lost.extend(m.lines.iter().cloned()),
+            }
+        }
+        self.picks = picks;
+        self.not_copied = lost;
+        if self.picks.is_empty() && self.not_copied.is_empty() {
             // Nothing to copy: a base to start from.
             self.hand = Some(session);
         }
@@ -595,6 +612,7 @@ impl Maker {
             "base": self.base.as_ref().map(|b| &b.name),
             "item_level": self.item_level,
             "picks": self.picks,
+            "not_copied": self.not_copied,
             "problem": self.problem,
             "note": self.note,
             "working": self.working(),
@@ -704,6 +722,25 @@ mod tests {
         m.bring(ring(80, CHAOS));
         settle(&mut m, &kit);
         assert_eq!(steps(&m)[0].title, "The ring is done");
+    }
+
+    /// A roll from before a patch still names its tier; a modifier nothing
+    /// known adds is said, or the plan would quietly be for another ring.
+    #[test]
+    fn an_item_to_copy_says_what_it_leaves_out() {
+        let kit = kit();
+        let mut m = Maker::new(Duration::ZERO);
+        m.open = true;
+        m.bring(ring(
+            80,
+            "{ Suffix Modifier \"Chaos1\" (Tier: 1) }\n+45 to Chaos Resistance\n\
+             { Suffix Modifier \"of Old\" (Tier: 1) }\n+9 to Spirit\n",
+        ));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert_eq!(m.picks, ["Life1", "Chaos1"]);
+        assert_eq!(m.not_copied, ["+9 to Spirit"]);
+        m.start_over();
+        assert!(m.not_copied.is_empty());
     }
 
     /// Nothing can be made of a Normal ring when none of the orbs that begin

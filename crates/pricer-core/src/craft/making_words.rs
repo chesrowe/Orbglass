@@ -64,6 +64,8 @@ fn named(which: &[usize], goal: &Goal, kit: &Kit) -> String {
 pub struct Might {
     /// It brings the item nearer to done.
     pub good: bool,
+    /// It throws something back. Neither good nor bad: the plan just goes on.
+    pub bad: bool,
     pub share: f64,
     pub what: String,
     /// What to do then, in a few words.
@@ -78,7 +80,7 @@ fn then(next: &Next, now: &Next, kit: &Kit) -> String {
         Next::Do(m) => match &m.what {
             Use::Reveal => "Well of Souls".into(),
             Use::Bench => "Reforging Bench".into(),
-            _ => words::short_name(m, &kit.data),
+            _ => format!("next: {}", words::short_name(m, &kit.data)),
         },
     }
 }
@@ -99,12 +101,13 @@ pub fn mights(way: &Way, goal: &Goal, kit: &Kit) -> Vec<Might> {
                 (true, true) if matches!(b.then, Next::Do(_)) && b.then != way.next => {
                     // An annulled junk modifier, a Regal that added nothing
                     // wanted: the plan goes on.
-                    "Nothing lost".into()
+                    "Not one you want, but nothing lost".into()
                 }
                 (true, true) => "None of what you want".into(),
             };
             Might {
                 good: good(b),
+                bad: !good(b) && (!b.loses.is_empty() || b.then == Next::Restart),
                 share: b.share,
                 what,
                 then: then(&b.then, &way.next, kit),
@@ -235,12 +238,27 @@ pub fn name(way: &Way) -> String {
 
 /// How many of something is used on average, for the shopping list: whole
 /// ones from one on, "now and then" under it.
-pub fn how_many(n: f64) -> String {
-    if n >= 0.95 {
-        format!("about {}", n.round())
-    } else {
-        "perhaps one".into()
+pub fn how_many(n: f64, name: &str) -> String {
+    match n.round() {
+        _ if n < 0.95 => format!("perhaps one {name}"),
+        1.0 => format!("about 1 {name}"),
+        many => format!("about {many} {}", several(name)),
     }
+}
+
+/// "Orbs of Alchemy", "Exalted Orbs": the game's names for more than one.
+fn several(name: &str) -> String {
+    let (what, of) = match name.split_once(" of ") {
+        Some((what, of)) => (what, format!(" of {of}")),
+        None => (name, String::new()),
+    };
+    let end = match what {
+        w if w.ends_with("ss") => "es",
+        // Gloves and boots are several already.
+        w if w.ends_with('s') => "",
+        _ => "s",
+    };
+    format!("{what}{end}{of}")
 }
 
 /// The side's name for a heading.
@@ -301,7 +319,10 @@ mod tests {
 
     #[test]
     fn a_shopping_list_counts_whole_orbs() {
-        assert_eq!(how_many(12.4), "about 12");
-        assert_eq!(how_many(0.3), "perhaps one");
+        assert_eq!(how_many(12.4, "Chaos Orb"), "about 12 Chaos Orbs");
+        assert_eq!(how_many(33.0, "Orb of Alchemy"), "about 33 Orbs of Alchemy");
+        assert_eq!(how_many(1.2, "Regal Orb"), "about 1 Regal Orb");
+        assert_eq!(how_many(0.3, "Regal Orb"), "perhaps one Regal Orb");
+        assert_eq!(how_many(2.0, "Vaal Cuirass"), "about 2 Vaal Cuirasses");
     }
 }

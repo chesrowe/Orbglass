@@ -185,41 +185,17 @@ fn left(
     });
     look::separator(ui);
     wanted(ui, m, kit, act);
+    if !m.not_copied.is_empty() {
+        ui.add_space(4.0);
+        ui.label(RichText::new("Not taken over, since nothing known adds it:").color(BAD));
+        for line in &m.not_copied {
+            ui.label(RichText::new(line).color(MUTED));
+        }
+    }
     look::separator(ui);
-    row(ui, |ui| {
-        ui.label(caps(ui, "Buying one", 15.0).color(PRICE));
-        ui.with_layout(right_side(), |ui| match &m.buy {
-            Buy::Found(Some(price)) => {
-                money(ui, icons, &m.money(*price), WHITE, Some(17.0));
-                ui.label(RichText::new("about").color(MUTED));
-            }
-            Buy::Found(None) => {
-                ui.label(RichText::new("nobody sells one").color(MUTED))
-                    .on_hover_text("No instant buyout on the trade site has all of these");
-            }
-            Buy::NotAsked if m.picks.is_empty() => {}
-            _ => {
-                ui.spinner();
-            }
-        });
-    });
-    let best = answer.and_then(|a| a.ways.first());
-    row(ui, |ui| {
-        ui.label(caps(ui, "Making one", 15.0).color(PRICE));
-        ui.with_layout(right_side(), |ui| {
-            if let Some(w) = best {
-                money(ui, icons, &m.money(w.average), WHITE, Some(17.0));
-                ui.label(RichText::new("on average").color(MUTED));
-            } else if m.working() {
-                ui.spinner();
-            } else if answer.is_some_and(|a| a.cannot.is_some()) {
-                ui.label(RichText::new("no way known").color(MUTED));
-            }
-        });
-    });
-    if let (Buy::Found(price), Some(w)) = (&m.buy, best) {
-        let (text, colour) = verdict(*price, w.average, m.in_hand().is_some());
-        ui.label(caps(ui, text, 17.0).color(colour));
+    // Nothing is priced before something is asked for.
+    if !m.picks.is_empty() {
+        prices(ui, m, answer, icons);
     }
     ui.add_space(8.0);
     let wide = vec2(ui.available_width(), 34.0);
@@ -255,6 +231,44 @@ fn left(
             .small()
             .color(MUTED),
         );
+    }
+}
+
+/// What one costs to buy and to make, and which is cheaper.
+fn prices(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons) {
+    row(ui, |ui| {
+        ui.label(caps(ui, "Buying one", 15.0).color(PRICE));
+        ui.with_layout(right_side(), |ui| match &m.buy {
+            Buy::Found(Some(price)) => {
+                money(ui, icons, &m.money(*price), WHITE, Some(17.0));
+                ui.label(RichText::new("about").color(MUTED));
+            }
+            Buy::Found(None) => {
+                ui.label(RichText::new("nobody sells one").color(MUTED))
+                    .on_hover_text("No instant buyout on the trade site has all of these");
+            }
+            _ => {
+                ui.spinner();
+            }
+        });
+    });
+    let best = answer.and_then(|a| a.ways.first());
+    row(ui, |ui| {
+        ui.label(caps(ui, "Making one", 15.0).color(PRICE));
+        ui.with_layout(right_side(), |ui| {
+            if let Some(w) = best {
+                money(ui, icons, &m.money(w.average), WHITE, Some(17.0));
+                ui.label(RichText::new("on average").color(MUTED));
+            } else if m.working() {
+                ui.spinner();
+            } else if answer.is_some_and(|a| a.cannot.is_some()) {
+                ui.label(RichText::new("no way known").color(MUTED));
+            }
+        });
+    });
+    if let (Buy::Found(price), Some(w)) = (&m.buy, best) {
+        let (text, colour) = verdict(*price, w.average, m.in_hand().is_some());
+        ui.label(caps(ui, text, 17.0).color(colour));
     }
 }
 
@@ -474,9 +488,15 @@ fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act
 
 fn may(ui: &mut Ui, might: &words::Might) {
     ui.horizontal(|ui| {
-        let sign = if might.good { "tick" } else { "cross" };
-        if look::art_icon(ui, sign, 18.0).is_none() {
-            let (mark, colour) = if might.good { ("+", GOOD) } else { ("-", BAD) };
+        let (sign, mark, colour) = match (might.good, might.bad) {
+            (true, _) => ("tick", "+", GOOD),
+            (_, true) => ("cross", "-", BAD),
+            // Neither: a cross beside "nothing lost" says two things at once.
+            _ => ("", "", MUTED),
+        };
+        if sign.is_empty() {
+            ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
+        } else if look::art_icon(ui, sign, 18.0).is_none() {
             ui.colored_label(colour, mark);
         }
         ui.add_sized(
@@ -503,28 +523,57 @@ fn shopping(ui: &mut Ui, m: &Maker, way: &Row, icons: &mut Icons) {
             money(ui, icons, &m.money(way.average), WHITE, Some(15.0));
         });
     });
-    ui.horizontal_wrapped(|ui| {
-        for (name, times, each) in &way.uses {
-            ui.horizontal(|ui| {
-                let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
-                look::paint_slot(ui, at);
-                picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
-                ui.label(RichText::new(format!("{} {name}", words::how_many(*times))).color(PRICE));
-            })
-            .response
-            .on_hover_text(format!(
-                "{} {} each",
-                m.money(*each).amount,
-                m.money(*each).currency
-            ));
+    // Put in rows by hand: egui's wrapping row gives a picture with its words
+    // all the room left and never breaks before it, so the list ran off the
+    // window's edge.
+    const SLOT: f32 = 30.0;
+    const APART: f32 = 14.0;
+    let space = ui.spacing().item_spacing.x;
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let room = ui.available_width();
+    let mut rows: Vec<Vec<(&str, String, f64)>> = Vec::new();
+    let mut used = f32::INFINITY;
+    for (name, times, each) in &way.uses {
+        let words = words::how_many(*times, name);
+        let galley = ui
+            .painter()
+            .layout_no_wrap(words.clone(), font.clone(), PRICE);
+        let wide = SLOT + space * 2.0 + galley.size().x + APART;
+        if used + wide > room {
+            rows.push(Vec::new());
+            used = 0.0;
         }
-    });
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Half of all tries cost less than").color(MUTED));
-        money(ui, icons, &m.money(way.half), WHITE, None);
-        ui.label(RichText::new("and 1 in 10 more than").color(MUTED));
-        money(ui, icons, &m.money(way.most), WHITE, None);
-    });
+        used += wide;
+        if let Some(last) = rows.last_mut() {
+            last.push((name, words, *each));
+        }
+    }
+    for uses in rows {
+        ui.horizontal(|ui| {
+            // Or each picture would push the row's middle a little lower.
+            ui.set_min_height(SLOT);
+            for (name, words, each) in uses {
+                let price = m.money(each);
+                let hint = format!("{} {} each", price.amount, price.currency);
+                let (at, slot) = ui.allocate_exact_size(vec2(SLOT, SLOT), egui::Sense::hover());
+                look::paint_slot(ui, at);
+                picture(ui, &Picture::Item(name.to_owned()), at.shrink(3.0), icons);
+                slot.on_hover_text(&hint);
+                ui.label(RichText::new(words).color(PRICE))
+                    .on_hover_text(hint);
+                ui.add_space(APART);
+            }
+        });
+    }
+    for (words, sum) in [
+        ("Half of all tries cost less than", way.half),
+        ("1 in 10 costs more than", way.most),
+    ] {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(words).color(MUTED));
+            money(ui, icons, &m.money(sum), WHITE, None);
+        });
+    }
 }
 
 fn others(ui: &mut Ui, m: &Maker, answer: &Answer, icons: &mut Icons, act: &mut Act) {
@@ -545,7 +594,7 @@ fn others(ui: &mut Ui, m: &Maker, answer: &Answer, icons: &mut Icons, act: &mut 
         .filter(|(i, _)| *i != m.shown)
     {
         let response = super::advisor::way_row(ui, &w.name, |ui| {
-            for (name, ..) in w.uses.iter().take(5) {
+            for (name, ..) in w.uses.iter().take(3) {
                 let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
                 look::paint_slot(ui, at);
                 picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);

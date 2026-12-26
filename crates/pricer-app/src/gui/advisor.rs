@@ -614,8 +614,9 @@ pub(super) fn secret_odds(ui: &mut Ui) {
 /// A row of "Other ways", all of it a button: drawn by `add`, read out as
 /// `name`.
 pub(super) fn way_row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) -> egui::Response {
-    // In the narrow panel a long name takes two lines beside its costs.
-    let tall = if ui.available_width() < TWO_LINES {
+    // In the narrow panel a name takes two lines beside its costs, and a
+    // long one does anywhere.
+    let tall = if ui.available_width() < TWO_LINES || name.len() > 40 {
         52.0
     } else {
         40.0
@@ -650,7 +651,17 @@ fn losing(share: f64) -> String {
     match words::in_ten(share).as_str() {
         "never" => "never loses money".into(),
         "always" => "always loses money".into(),
-        said => format!("loses money {}", said.replace(" in ", " times in ")),
+        said => {
+            let times = if said.starts_with("1 ") {
+                "time"
+            } else {
+                "times"
+            };
+            format!(
+                "loses money {}",
+                said.replace(" in ", &format!(" {times} in "))
+            )
+        }
     }
 }
 
@@ -721,6 +732,7 @@ mod tests {
     #[test]
     fn how_often_it_loses_is_said_in_words() {
         assert_eq!(losing(0.0), "never loses money");
+        assert_eq!(losing(0.01), "loses money 1 time in 100");
         assert_eq!(losing(0.42), "loses money 4 times in 10");
         assert_eq!(losing(1.0), "always loses money");
     }
