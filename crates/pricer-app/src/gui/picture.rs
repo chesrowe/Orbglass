@@ -650,7 +650,8 @@ mod tests {
     #[test]
     fn a_name_split_over_two_rows_or_cut_short_is_covered() {
         let split = covered(&["Two Words"], |ui| {
-            ui.set_max_width(30.0);
+            // Room for the longer word, not for both.
+            ui.set_max_width(45.0);
             ui.label("Two Words");
         });
         assert_eq!(split.len(), 2, "{split:?}");
@@ -681,7 +682,7 @@ mod tests {
             egui::ScrollArea::vertical()
                 .max_height(40.0)
                 .show(ui, |ui| {
-                    ui.add_space(60.0);
+                    ui.add_space(200.0);
                     ui.label("Me#1234");
                 });
         });

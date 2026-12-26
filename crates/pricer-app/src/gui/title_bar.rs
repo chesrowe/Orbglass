@@ -194,15 +194,16 @@ pub fn show_with(ui: &mut Ui, title: &str, settings: bool, fold: &mut Fold) -> B
                 if settings {
                     used.settings = settings_gear(ui).clicked();
                 }
-                // A bar alone is nothing to show anyone.
-                if !folded {
-                    super::picture::button(ui, CLOSE_SIDE);
-                }
                 let maximized = ui.ctx().input(|i| i.viewport().maximized).unwrap_or(false);
                 // Not while it fills the screen: Windows keeps a maximized
                 // window's size its own.
                 if !maximized {
                     pressed |= fold_button(ui, folded).clicked();
+                }
+                // A bar alone is nothing to show anyone. Left of the arrow,
+                // which must not move under the pointer as the window folds.
+                if !folded {
+                    super::picture::button(ui, CLOSE_SIDE);
                 }
                 // The rest of the bar: the name, and a handle that moves it.
                 let room = ui.available_rect_before_wrap();
