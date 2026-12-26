@@ -17,6 +17,7 @@ pub mod dat;
 pub mod dds;
 pub mod index;
 pub mod locate;
+pub mod sounds;
 pub mod tables;
 
 use std::collections::{BTreeMap, HashSet};

@@ -15,12 +15,13 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::looks::{Dressed, Kind as Drop};
 use super::neversink::Known;
 use super::prices::Prices;
 use super::settings::{
     Cheap, Choice, Group, GroupMode, ListEntry, Scope, Settings, Slider, clean_text, to_ex,
 };
-use super::styles::{self, Style};
+use super::styles;
 
 /// The most values on one condition line: longer lines are split into more
 /// rules, as NeverSink does, to keep them readable.
@@ -118,7 +119,7 @@ impl Builder {
         action: &str,
         conds: &[String],
         list: Option<(&str, &[String])>,
-        look: Option<&Style>,
+        look: Option<&Dressed>,
     ) {
         let mut emit = |extra: Option<String>| {
             self.add(action);
@@ -128,7 +129,7 @@ impl Builder {
             if let Some(extra) = extra {
                 self.add(format!("    {extra}"));
             }
-            for l in look.map(Style::lines).unwrap_or_default() {
+            for l in look.map(Dressed::lines).unwrap_or_default() {
                 self.add(format!("    {l}"));
             }
             self.add("");
@@ -217,7 +218,7 @@ impl ItemList {
     }
 
     /// One rule per kind of entry.
-    fn rules(&self, b: &mut Builder, action: &str, look: Option<&Style>) {
+    fn rules(&self, b: &mut Builder, action: &str, look: Option<&Dressed>) {
         b.rule(
             action,
             &["Rarity Unique".into()],
@@ -544,7 +545,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             "BaseType == \"Divine Orb\"",
         ]),
         None,
-        Some(&styles::DIVINE),
+        Some(&s.look(Drop::Divine)),
     );
 
     // ---- 3. value groups, highest first (the first match wins, so a
@@ -560,20 +561,16 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             t.group.unit.short(),
             t.threshold_ex
         ));
+        let look = t.group.dressed();
         t.currency.sort();
         t.uniques.sort();
         t.gems.sort();
-        b.rule(
-            "Show",
-            &[],
-            Some(("BaseType", &t.currency)),
-            Some(&styles::GROUP),
-        );
+        b.rule("Show", &[], Some(("BaseType", &t.currency)), Some(&look));
         b.rule(
             "Show",
             &["Rarity Unique".into()],
             Some(("BaseType", &t.uniques)),
-            Some(&styles::GROUP),
+            Some(&look),
         );
         for g in &t.gems {
             // No `==`: an uncut gem's level is part of its base type ("Uncut
@@ -586,7 +583,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                     format!("GemLevel == {}", g.level),
                 ],
                 None,
-                Some(&styles::GROUP),
+                Some(&look),
             );
         }
     }
@@ -607,7 +604,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     }
     breakpoints.extend(tiers.iter().map(|t| t.threshold_ex));
     // (stack size, look key) -> names, larger stacks first.
-    let mut stacks: BTreeMap<(std::cmp::Reverse<u32>, String), (Style, Vec<String>)> =
+    let mut stacks: BTreeMap<(std::cmp::Reverse<u32>, String), (Dressed, Vec<String>)> =
         BTreeMap::new();
     for c in &cheap_cur {
         if c.ex <= 0.0 || !known.stacked.contains(&c.name) {
@@ -626,9 +623,9 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             seen.push(n);
             let worth = f64::from(n) * c.ex;
             let (key, look) = match tier_for(&tiers, worth) {
-                Some(i) => (format!("tier:{i}"), styles::GROUP),
+                Some(i) => (format!("tier:{i}"), tiers[i].group.dressed()),
                 None => {
-                    let (apex, high) = styles::currency_looks(&c.category);
+                    let (apex, high) = currency_looks(s, &c.category);
                     if div_ex > 0.0 && worth >= div_ex {
                         (format!("apex:{}", c.category), apex)
                     } else {
@@ -665,7 +662,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             by_cat.entry(c.category.as_str()).or_default().push(c);
         }
         for (cat, list) in by_cat {
-            let (apex_look, high_look) = styles::currency_looks(cat);
+            let (apex_look, high_look) = currency_looks(s, cat);
             let mut apex: Vec<String> = list
                 .iter()
                 .filter(|c| c.ex >= div_ex)
@@ -728,7 +725,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             "Show",
             &["Rarity Unique".into()],
             Some(("BaseType", &valuable_uniques)),
-            Some(&styles::UNIQUE),
+            Some(&s.look(Drop::Unique)),
         );
     }
 
@@ -749,7 +746,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                 "Show",
                 &conds,
                 Some(("BaseType", names)),
-                Some(&EXCEPTIONAL_VALUABLE),
+                Some(&s.look(Drop::Exceptional)),
             );
         }
     }
@@ -773,7 +770,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             "Show",
             &["Rarity Normal".into()],
             Some(("BaseType", &chance)),
-            Some(&styles::CHANCE),
+            Some(&s.look(Drop::Chance)),
         );
     }
 
@@ -798,7 +795,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                 "Show",
                 &["Rarity Rare".into(), format!("UnidentifiedItemTier >= {n}")],
                 Some(("Class", &gear)),
-                Some(&styles::RARE),
+                Some(&s.look(Drop::Rare)),
             );
         }
     }
@@ -808,11 +805,6 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             s.rare_jewel_tier.label("tier ")
         ));
         if let Slider::From(n) = s.rare_jewel_tier {
-            let look = if n < super::settings::MAX_RARE_TIER {
-                styles::RARE_JEWEL_QUIET
-            } else {
-                styles::RARE_JEWEL
-            };
             b.rule(
                 "Show",
                 &[
@@ -821,7 +813,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                     format!("UnidentifiedItemTier >= {n}"),
                 ],
                 None,
-                Some(&look),
+                Some(&s.look(Drop::RareJewel)),
             );
         }
         // Normal/magic/rare only: unique jewels follow the unique rules.
@@ -841,7 +833,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                 format!("Quality >= {}", s.quality),
             ],
             Some(("Class", &gear)),
-            Some(&styles::QUALITY),
+            Some(&s.look(Drop::Quality)),
         );
     }
     match s.waystone_tier {
@@ -861,7 +853,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                     format!("WaystoneTier >= {n}"),
                 ],
                 None,
-                Some(&styles::WAYSTONE),
+                Some(&s.look(Drop::Waystone)),
             );
             b.rule("Hide", &["Class == \"Waystones\"".into()], None, None);
         }
@@ -889,7 +881,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                     "Show",
                     &[cond.clone(), format!("GemLevel >= {n}")],
                     None,
-                    Some(&styles::UNCUT_GEM),
+                    Some(&s.look(Drop::UncutGem)),
                 );
                 b.rule("Hide", std::slice::from_ref(cond), None, None);
             }
@@ -901,7 +893,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             "Show",
             &["Class == \"Pinnacle Keys\"".into()],
             None,
-            Some(&styles::PINNACLE),
+            Some(&s.look(Drop::Pinnacle)),
         );
     }
 
@@ -917,7 +909,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     }
     if !always.is_empty() {
         b.section("ALWAYS SHOW");
-        always.rules(&mut b, "Show", Some(&styles::KEEP));
+        always.rules(&mut b, "Show", Some(&s.look(Drop::Keep)));
     }
 
     // ---- 8.9 cheap currency the player chose to show -----------------------
@@ -940,7 +932,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                 "Show",
                 &[],
                 Some(("BaseType", names)),
-                Some(&styles::shown_currency_look(cat)),
+                Some(&s.look_over(Drop::ShownCurrency, &styles::shown_currency_look(cat))),
             );
         }
     }
@@ -978,8 +970,9 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
 
     // ---- 9. below the threshold ---------------------------------------------
     if !off && s.cheap != Cheap::Leave {
+        let dim = s.look(Drop::Dim);
         let (action, look) = match s.cheap {
-            Cheap::Dim => ("Show", Some(&styles::DIM)),
+            Cheap::Dim => ("Show", Some(&dim)),
             _ => ("Hide", None),
         };
         b.section(&format!(
@@ -1038,19 +1031,19 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             "Show",
             &unpriced("Sockets >= 2".into()),
             Some(("Class", &strings(TWO_SOCKET_CLASSES))),
-            Some(&EXCEPTIONAL),
+            Some(&s.look(Drop::Unpriced)),
         );
         b.rule(
             "Show",
             &unpriced("Sockets >= 3".into()),
             Some(("Class", &strings(THREE_SOCKET_CLASSES))),
-            Some(&EXCEPTIONAL),
+            Some(&s.look(Drop::Unpriced)),
         );
         b.rule(
             "Show",
             &unpriced(format!("Quality >= {QUALITY_MIN}")),
             Some(("Class", &gear)),
-            Some(&EXCEPTIONAL),
+            Some(&s.look(Drop::Unpriced)),
         );
         b.section("HIDE ALL OTHER NORMAL, MAGIC AND RARE EQUIPMENT");
         b.rule(
@@ -1166,27 +1159,15 @@ impl ExGroup {
     }
 }
 
-/// MrW's valuable exceptional base look: cyan, with a beam.
-const EXCEPTIONAL_VALUABLE: Style = Style {
-    font: 42,
-    text: "255 255 255 255",
-    border: "0 210 255 255",
-    bg: "0 40 70 240",
-    beam: "Cyan",
-    icon: "1 Cyan Diamond",
-    sound: "2",
-};
-
-/// MrW's "exceptional, not priced yet" look.
-const EXCEPTIONAL: Style = Style {
-    font: 36,
-    text: "200 230 255 255",
-    border: "0 150 200 255",
-    bg: "0 25 45 220",
-    beam: "",
-    icon: "",
-    sound: "",
-};
+/// The two looks of valuable stackables of a category, with the player's
+/// changes: worth a divine or more, and the rest.
+fn currency_looks(s: &Settings, category: &str) -> (Dressed, Dressed) {
+    let (apex, high) = styles::currency_looks(category);
+    (
+        s.look_over(Drop::Apex, &apex),
+        s.look_over(Drop::High, &high),
+    )
+}
 
 /// The show groups' rules, in the player's order: those set to beat the
 /// price looks (`always`), or the rest.
@@ -1207,7 +1188,7 @@ fn show_groups(
             continue;
         }
         b.section(&format!("YOUR SHOW GROUP: {}", g.name.to_uppercase()));
-        l.rules(b, "Show", Some(&styles::GROUP));
+        l.rules(b, "Show", Some(&g.dressed()));
     }
 }
 
@@ -1244,7 +1225,7 @@ fn stack_groups(b: &mut Builder, s: &Settings, known: &Known) {
             "Show",
             &[format!("StackSize >= {n}")],
             Some(("BaseType", &bases)),
-            Some(&styles::GROUP),
+            Some(&g.dressed()),
         );
     }
 }

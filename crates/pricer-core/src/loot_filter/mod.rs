@@ -23,8 +23,9 @@
 //! - It types `/reloaditemfilter` into the game's chat after a loading
 //!   screen: ported as it is, Ches's choice (2026-12-19), the one exception
 //!   to rule 1 (`reload.rs`).
-//! - Its colour themes, sound picker, Alt+H "hide this" list and editable
-//!   Exotic group: later work. The rules here use MrW's built-in looks.
+//! - Its colour themes and sound picker are ours to do our own way: MrW's
+//!   built-in looks, each of which the player can change (`looks.rs`). Its
+//!   Alt+H "hide this" list and editable Exotic group: later work.
 //!
 //! Everything here is pure: the app downloads NeverSink's file and
 //! poe.ninja's answers, and writes the result to the game's filter folder.
@@ -32,6 +33,7 @@
 pub mod check;
 pub mod class_gear;
 pub mod exceptional;
+pub mod looks;
 pub mod neversink;
 pub mod prices;
 pub mod reload;

@@ -28,32 +28,9 @@ pub struct Style {
 impl Style {
     /// Its filter lines, without indent, in the order NeverSink writes them.
     pub fn lines(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        if self.font > 0 {
-            out.push(format!(
-                "SetFontSize {}",
-                self.font.clamp(MIN_FONT, MAX_FONT)
-            ));
-        }
-        if !self.text.is_empty() {
-            out.push(format!("SetTextColor {}", self.text));
-        }
-        if !self.border.is_empty() {
-            out.push(format!("SetBorderColor {}", self.border));
-        }
-        if !self.bg.is_empty() {
-            out.push(format!("SetBackgroundColor {}", self.bg));
-        }
-        if !self.beam.is_empty() {
-            out.push(format!("PlayEffect {}", self.beam));
-        }
-        if !self.icon.is_empty() {
-            out.push(format!("MinimapIcon {}", self.icon));
-        }
-        if !self.sound.is_empty() {
-            out.push(format!("PlayAlertSound {} {MAX_VOLUME}", self.sound));
-        }
-        out
+        // Written by the looks the player can change, so that the built-in
+        // ones and the player's can't come to differ in how they are spelled.
+        super::looks::Dressed::from(self).lines()
     }
 }
 
@@ -178,6 +155,28 @@ pub const KEEP: Style = Style {
     text: "235 235 235 255",
     border: "150 150 160 255",
     bg: "30 30 34 230",
+    beam: "",
+    icon: "",
+    sound: "",
+};
+
+/// MrW's valuable exceptional base look: cyan, with a beam.
+pub const EXCEPTIONAL_VALUABLE: Style = Style {
+    font: 42,
+    text: "255 255 255 255",
+    border: "0 210 255 255",
+    bg: "0 40 70 240",
+    beam: "Cyan",
+    icon: "1 Cyan Diamond",
+    sound: "2",
+};
+
+/// MrW's "exceptional, not priced yet" look.
+pub const EXCEPTIONAL: Style = Style {
+    font: 36,
+    text: "200 230 255 255",
+    border: "0 150 200 255",
+    bg: "0 25 45 220",
     beam: "",
     icon: "",
     sound: "",
