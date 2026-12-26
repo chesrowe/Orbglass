@@ -1460,7 +1460,9 @@ in the optimizer). Optional hotkey:
 `skills_hotkey`.
 
 **Items (PoB's Items tab):** My character's Items tab opens Path of Building's Items tab for the character you're
-playing: what each slot wears, in its rarity's colour. Hover an item for
+playing: what each slot wears, in its rarity's colour, with the game's
+inventory beside the list when the window is wide enough (a slot clicked in
+it is shown in the list). Hover an item for
 PoB's own tooltip, with what taking it off would change. "Wear..." puts
 another of the build's items in a slot (PoB's tooltip says what it would
 change), "Take off" empties one, and an item copied from the game
@@ -1892,6 +1894,15 @@ From the command line: `poe2-pricer optimize --long` (the same options as
 found, `--no-pause`), `poe2-pricer optimize --long --status` and
 `poe2-pricer optimize --long --stop`. It's kept in
 `<cache>/pob-calc/long/`.
+"Pause" beside Stop holds a running search until "Resume" (it keeps its
+memory, about 1 GB a worker; Stop gives that back).
+`poe2-pricer long-search` steers searches from the command line, whoever
+started them: `status`, `stop`, `pause`, `resume`, `continue` (also one
+that died: the PC restarted, it was killed) and `restart` (`--fresh`: from
+nothing, the old finds kept in a file beside it). Each waits until it has
+happened; `--search ID` says which when there are several, `--json` is for
+programs. A search started this way is a program of its own: it goes on
+when the terminal, or the app that ran the command, closes.
 
 **Next passives (where to put your passive points):** beside the passive
 tree (untick "Next passives" to hide it), the passives your Path of Building build's tree can reach within a
@@ -2275,6 +2286,9 @@ round close button (brighter under the pointer, darker when pressed), and
 so do the app's other windows, which
 have the app's own title bar instead of Windows' frame: drag it to move
 the window, double-click it to maximize, drag an edge or corner to resize.
+They wear the game's art too: its title bar, its stash's tabs with a picture
+on each, its frame with the ornate corners, its symbols beside your
+defences, and its green button for the main thing a window does.
 Every window folds up to its title bar with the arrow beside the close
 button, to be out of the way without closing it; the arrow again (or a
 double-click on the bar) opens it out to the size it had. What it is working

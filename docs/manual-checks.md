@@ -1165,6 +1165,16 @@ Its list is a tab of Progress, beside the Road to 100.
       keyboard; a click elsewhere in the window, changing tab or closing the
       window gives it back to the game.
 
+- [ ] (Harness, `real_windows`; its art needs the game's files and Path of
+      Building) The windows wear the game's art: its title bar with the name
+      in the middle, its tabs with a picture each and the open one light, a
+      frame with corners round the tab, the symbols beside the defences.
+- [ ] My character's Items: the worn items lie as in the game's inventory;
+      hovering one shows PoB's tooltip, a click lights its row in the list.
+      A window too narrow for both shows the list alone.
+- [ ] A window folded to its bar: the name isn't cut off or under the
+      buttons.
+
 ### Next passives
 
 - [ ] (Harness, `passives`) Beside the passive tree, the list shows the
@@ -1938,6 +1948,10 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] With a long search started from the window running, let the overlay
       update itself (or quit and start it again): the search keeps
       running (the strip says running, `optimize --long --status` agrees).
+- [ ] With that search running: Pause in its strip, and it says "paused"
+      and uses no CPU; Resume, and it goes on. From a terminal,
+      `poe2-pricer long-search restart`, then close the terminal: the strip
+      still says running.
 - [ ] On your own character: start a long search for Poison DPS over your
       skill rotation, play: the game stays smooth (it pauses while the
       game is in front), and the strip says "paused" then "running" when you

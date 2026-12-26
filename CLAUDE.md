@@ -344,6 +344,10 @@ crates/
                                        unless `long_search_while_playing`, waiting while
                                        the PC is short of memory, kept
                                        in cache pob-calc/long/), `--status`, `--stop`
+    long_control.rs                    `long-search`: a kept search seen, paused, resumed, stopped,
+                                       continued or restarted by an agent (`--json`), dead ones too
+    long_start.rs                      a long search started as its own program, out of the job
+                                       of whatever started it (the window's Start too)
     shop.rs                            `shop`: an account's items for sale from the command line
     flips.rs                           `flips`: the flip finder's looks from the command line
     checkup.rs                         `checkup`: the Check-up from the command line; what's hidden
@@ -501,6 +505,8 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   script.json`. Start a new screen with a `tree` step to see what can be
   targeted. Check what holds with `expect_*` steps, `expect_state` (a JSON
   pointer into the `state` dump) above all, not by reading pictures;
+  `window` and `window_shot` show and picture the app's real windows, frame
+  and all (the other steps draw their screens in the panel);
   `expect_log`, `config` (settings changed in the running app), `pob_plan`
   (a change to the PoB build's plan, as the editing windows will), `mock`
   (the stand-in answers 429s, challenge pages, errors, delays, no results)
