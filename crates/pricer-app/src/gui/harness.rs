@@ -93,6 +93,12 @@
 //!   {"clipboard": "some text"},       // put on the run's own clipboard, which Copy rotation
 //!                                     // and Paste rotation use (never the PC's); what's on
 //!                                     // it is the state's /clipboard
+//!   {"picture": "sent.png"},          // the picture the camera button copied, as copied
+//!                                     // (never on the PC's clipboard; the state's /picture
+//!                                     // says what it covered). With none copied it takes one
+//!                                     // itself: screens drawn in the panel have no camera
+//!   {"picture_of": {"tab": "Items", "to": "sent.png"}}, // the camera of that tab's real window
+//!                                     // pressed (after `window`), and what it copied
 //!   {"pob_build": "Z:/none.xml"},     // the build file or folder in use from now on
 //!   // The stand-in sites (only under harness_mock.py / harness_suite.py):
 //!   {"mock": {"faults": [{"on": "/search", "status": 429, "retry_after": 30, "times": 1}]}},
@@ -337,6 +343,15 @@ pub enum Step {
     /// Puts this text on the run's own clipboard (`App::harness_clipboard`),
     /// as though the user had copied it somewhere.
     Clipboard(String),
+    /// The same as [`Step::Picture`], taken of the app's real window with
+    /// that tab (after a `window` step).
+    PictureOf {
+        tab: String,
+        to: PathBuf,
+    },
+    /// Writes the picture the camera button copied to a file, taking one of
+    /// the panel first if there is none.
+    Picture(PathBuf),
     /// Tells the stand-in sites how to answer from now on (only under
     /// `harness_mock.py`/`harness_suite.py`): `scenario`, `results`,
     /// `forget` (the requests seen so far) and `faults` (see `mock_sites.py`).
@@ -1989,6 +2004,41 @@ impl Harness {
                 app.harness_clipboard = Some(text);
                 self.next("");
             }
+            Step::PictureOf { tab, to } => {
+                let Some(window) = super::App::window_of_tab(&tab) else {
+                    return self.fail(app, ctx, format!("no window has a tab {tab:?}"));
+                };
+                // The camera pressed once: one taken before is another's.
+                if self.phase == 0 {
+                    super::picture::ask_of(ctx, window);
+                    self.phase = 1;
+                    return;
+                }
+                let path = self.path(&to);
+                match app.picture_copied(ctx) {
+                    Some(image) => match super::preview::save_png(&image, &path, false) {
+                        Ok(()) => self.next(&path.display().to_string()),
+                        Err(e) => self.fail(app, ctx, e),
+                    },
+                    None if elapsed < FIND_TIMEOUT => ctx.request_repaint(),
+                    None => self.fail(app, ctx, format!("no picture of {tab:?} was taken")),
+                }
+            }
+            Step::Picture(path) => {
+                let path = self.path(&path);
+                match app.picture_copied(ctx) {
+                    Some(image) => match super::preview::save_png(&image, &path, false) {
+                        Ok(()) => self.next(&path.display().to_string()),
+                        Err(e) => self.fail(app, ctx, e),
+                    },
+                    None if elapsed < FIND_TIMEOUT => {
+                        if !super::picture::asked(ctx) {
+                            super::picture::ask(ctx);
+                        }
+                    }
+                    None => self.fail(app, ctx, "no picture was taken".into()),
+                }
+            }
             Step::PobBuild(place) => {
                 crate::pob::set_place(place.clone());
                 self.next(&place);
@@ -2100,6 +2150,7 @@ impl Harness {
             Step::ExpectState(check) => {
                 let mut dump = state(app);
                 dump["links_opened"] = json!(self.opened);
+                dump["picture"] = app.picture_state(ctx);
                 match check.holds(&dump) {
                     Ok(()) => self.next(&check.path),
                     Err(why) if elapsed > FIND_TIMEOUT => self.fail(app, ctx, why),
@@ -2127,6 +2178,7 @@ impl Harness {
                 let path = self.path(&path);
                 let mut dump = state(app);
                 dump["links_opened"] = json!(self.opened);
+                dump["picture"] = app.picture_state(ctx);
                 let bytes = serde_json::to_vec_pretty(&dump).unwrap_or_default();
                 match std::fs::write(&path, bytes) {
                     Ok(()) => self.next(&path.display().to_string()),

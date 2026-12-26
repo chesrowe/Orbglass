@@ -456,6 +456,20 @@ see both at once; closing that window (or its "Put back" button) puts the
 tab back. A search goes on while you look at another tab or close the
 window: its tab and the menu's row say "working", then "ready".
 
+### Share a picture
+
+Every window has a small camera in its title bar, and the price panel one
+beside its x. Press it and a picture of that window, as you see it, is on the
+clipboard: paste it into Discord or anywhere else with Ctrl+V. The note that
+comes up also saves it as a file (in your Pictures, in the folder Orbglass).
+
+Names are covered in the picture: account names (sellers' and your own), your
+characters, email addresses and your Windows user name. So is the code that
+adds a phone to the phone page. When a name was
+covered, the note has **Copy with names** for that one picture; the next one
+has them covered again. Words you wrote yourself, such as a build's notes, are
+only covered where they hold one of those names, so look before you send.
+
 ### Market at a glance
 
 "Market at a glance" in the menu button's list (or

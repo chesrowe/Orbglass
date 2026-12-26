@@ -42,6 +42,8 @@ way.
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
   a death journal and boss kill times.
+- **Share a picture:** the camera on every window copies a picture of it to
+  paste to a friend, with names covered.
 - **Phone page:** look in on your long search, shop and finds from your phone
   while you're away. Needs [Tailscale](https://tailscale.com/download), a
   separate free program.

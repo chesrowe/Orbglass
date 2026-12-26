@@ -372,7 +372,9 @@ fn add_a_phone(ui: &mut egui::Ui, phone: &mut PhonePage, address: &str) {
     }
     ui.horizontal_wrapped(|ui| {
         ui.label("Point your phone's camera at the square, or open the page and type");
-        ui.label(RichText::new(code).monospace().strong().size(18.0));
+        let code = ui.label(RichText::new(code).monospace().strong().size(18.0));
+        // Not in a picture of the Settings sent to someone: it adds a phone.
+        super::picture::cover(ui.ctx(), code.rect);
     });
     let minutes = left.as_secs().div_ceil(60);
     ui.label(
@@ -391,6 +393,8 @@ fn draw(ui: &mut egui::Ui, square: &qrcode::QrCode) {
     let across = square.width() + 2 * EDGE;
     let side = egui::Vec2::splat(across as f32 * DOT);
     let (rect, _) = ui.allocate_exact_size(side, egui::Sense::hover());
+    // It holds the code, which a picture sent to someone mustn't.
+    super::picture::cover(ui.ctx(), rect);
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, Color32::WHITE);
     for (i, colour) in square.to_colors().into_iter().enumerate() {
@@ -400,5 +404,32 @@ fn draw(ui: &mut egui::Ui, square: &qrcode::QrCode) {
             let dot = egui::Rect::from_min_size(at, egui::Vec2::splat(DOT));
             painter.rect_filled(dot, 0.0, Color32::BLACK);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_of_the_settings_doesnt_give_away_the_code_that_adds_a_phone() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut phone = PhonePage::new(folder.path(), true, true);
+        let ctx = egui::Context::default();
+        let mut told = Vec::new();
+        for with_code in [false, true] {
+            if with_code {
+                phone.sign_in.lock().unwrap().new_code().unwrap();
+            }
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                add_a_phone(ui, &mut phone, "http://my-pc:8471");
+            });
+            output.textures_delta.clear();
+            told.push(super::super::picture::told_to_cover(&ctx));
+        }
+        assert!(told[0].is_empty(), "no code, nothing to hide: {told:?}");
+        // The square a camera reads it from, and the code to type.
+        assert_eq!(told[1].len(), 2, "{told:?}");
+        assert!(told[1][0].width() > 100.0, "the whole square: {told:?}");
     }
 }

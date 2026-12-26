@@ -704,6 +704,14 @@ fn links_and_close(ui: &mut Ui, item: Option<&ParsedItem>) -> Option<Action> {
     {
         action = Some(Action::Close);
     }
+    // Not on a notice or a scripted run's other screens. Its note hangs
+    // below the title: a short panel's window grows for it, as for a tip.
+    if item.is_some()
+        && let Some(bottom) = super::picture::button(ui, CLOSE_SIDE)
+    {
+        let id = egui::Id::unique(TOOLTIP_BOTTOM);
+        ui.ctx().data_mut(|d| d.insert_temp(id, bottom + 6.0));
+    }
     if let Some(item) = item
         && pricer_core::craft::item::refuses(item).is_none()
         && title_link(ui, "Craft", "Open the item in the crafting simulator").clicked()
@@ -1034,6 +1042,7 @@ fn bulk_offers(ui: &mut Ui, q: &BulkQuote, tab: &mut usize, icons: &mut Icons) -
 }
 
 fn offer_details(ui: &mut Ui, o: &BulkOffer) {
+    super::picture::name(ui.ctx(), &o.account);
     ui.label(RichText::new(&o.account).strong());
     ui.label(match o.seller {
         Seller::Online => "Seller online",
