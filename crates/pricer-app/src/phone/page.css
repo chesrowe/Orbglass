@@ -1,0 +1,73 @@
+/* The phone page's look: the game's own colours (docs/ui-art.md) and, where
+   the PC has the game, its pictures and its font. Everything reads and works
+   without them too: a picture that isn't there leaves a plain border. */
+@font-face { font-family: Game; src: url(/font.ttf); font-display: swap; }
+:root {
+  color-scheme: dark;
+  --ground: #110f0d; --card: #1a1613; --edge: #4a3a28; --border: #896440;
+  --title: #e7b478; --words: #cfc09a; --soft: #97896f; --value: #ecebe0;
+  --good: #7fc26a; --bad: #ff6a5c; --rare: #ffff77; --magic: #9c9cff; --unique: #d8803c;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 560px; min-height: 100vh; background: var(--ground); color: var(--words);
+  font: 17px/1.35 Game, system-ui, sans-serif; -webkit-text-size-adjust: 100%;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+h1, h2, p, ul { margin: 0; padding: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--title); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+header {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: center;
+  height: calc(56px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 60px 0;
+  background-color: #1c1814; border-bottom: 1px solid var(--edge);
+  background-image: url(/art/title.normal.left.png), url(/art/title.normal.right.png), url(/art/title.normal.middle.png);
+  background-size: 110px 56px, 110px 56px, calc(100% - 218px) 56px;
+  background-position: left bottom, right bottom, center bottom; background-repeat: no-repeat;
+}
+h1 { font-size: 23px; font-weight: normal; color: var(--title); white-space: nowrap; text-shadow: 0 1px 3px #000; }
+.round { position: absolute; bottom: 6px; width: 44px; height: 44px; background: center/40px no-repeat; }
+#back { left: 8px; background-image: url(/art/icon-expand.normal.png), url(/art/icon-button.normal.png); background-size: 22px, 40px; transform: rotate(-90deg); }
+#again { right: 8px; background-image: url(/art/icon-reroll.normal.png), url(/art/icon-button.normal.png); background-size: 34px, 40px; }
+/* Without the game's pictures the buttons say what they are in words. */
+.plain .round::after { content: attr(aria-label); font-size: 14px; }
+.plain #back { transform: none; }
+
+main { padding: 12px 12px 0; display: grid; gap: 12px; }
+#trouble { margin: 12px 12px 0; padding: 10px 14px; border: 1px solid #7c2f28; background: #2a1310; color: #ffc9c0; }
+h2 { font-size: 17px; font-weight: normal; color: var(--title); padding: 8px 2px 0; }
+.note { color: var(--soft); font-size: 15px; padding: 0 2px; }
+
+.card { display: block; width: 100%; text-align: left; background: linear-gradient(#1f1a16, #171310); border: 1px solid var(--edge); box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #0008; padding: 14px; }
+button.card { display: grid; grid-template-columns: 52px 1fr 14px; gap: 14px; align-items: center; min-height: 92px; }
+button.card::after { content: ""; width: 9px; height: 9px; border: solid var(--soft); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.card.new { border-color: var(--border); }
+.card img.lead { width: 52px; height: 52px; object-fit: contain; }
+.name { color: var(--title); font-size: 19px; }
+.say { color: var(--value); }
+.more { color: var(--soft); font-size: 15px; }
+.badge { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 10px; background: #a4501b; color: #fff; font-size: 14px; vertical-align: 2px; }
+
+.row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.row > :last-child { flex: none; text-align: right; color: var(--value); }
+.big { font-size: 32px; line-height: 1.1; color: var(--value); }
+.good { color: var(--good) !important; } .bad { color: var(--bad) !important; }
+.rare { color: var(--rare); } .magic { color: var(--magic); } .unique { color: var(--unique); } .normal { color: #c8c8c8; }
+.list > * + * { margin-top: 12px; padding-top: 12px; border-top: 1px solid #33291e; }
+ul { list-style: none; } li { padding-top: 2px; }
+
+.act {
+  flex: 1; height: 50px; padding: 0 12px; color: #e3d6ae; border: 1px solid var(--edge); background-color: #241d16;
+  background-repeat: no-repeat; background-position: left, right, center; background-size: 28px 100%, 28px 100%, calc(100% - 54px) 100%;
+}
+.act.art { border-color: transparent; background-color: transparent; background-image: url(/art/button.normal.left.png), url(/art/button.normal.right.png), url(/art/button.normal.middle.png); }
+.act.art.go { background-image: url(/art/button-green.normal.left.png), url(/art/button-green.normal.right.png), url(/art/button-green.normal.middle.png); }
+.act.go { background-color: #26351a; }
+.act:active { filter: brightness(1.4); } .act:disabled { opacity: .5; }
+.acts { display: flex; gap: 10px; margin-top: 14px; }
+
+form { display: grid; gap: 14px; padding: 24px 6px; }
+input { font: inherit; font-size: 28px; letter-spacing: 4px; text-align: center; text-transform: uppercase; color: var(--value); background: #0b0908; border: 1px solid var(--border); height: 62px; width: 100%; }

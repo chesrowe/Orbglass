@@ -35,7 +35,7 @@ use crate::price::{Money, Rates};
 /// The overviews the items come from: the categories with the most traded.
 pub const KINDS: [&str; 2] = ["Currency", "Ritual"];
 /// The currencies prices are paid in. Always looked at themselves, too.
-const PAID_IN: [&str; 3] = ["divine", "exalted", "chaos"];
+pub(crate) const PAID_IN: [&str; 3] = ["divine", "exalted", "chaos"];
 /// How many items' markets are asked for: with the overviews, a third of
 /// poe.ninja's hourly budget.
 pub const ASKED: usize = 8;
@@ -75,9 +75,13 @@ pub struct Pair {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Day {
+    /// Midnight UTC of the day: `2026-12-26T00:00:00Z`.
+    pub timestamp: String,
     pub rate: f64,
+    /// As [`Pair::volume_primary_value`], that day.
+    pub volume_primary_value: f64,
 }
 
 /// An item to ask poe.ninja about: its category and its page's id.
@@ -193,7 +197,7 @@ fn money(amount: f64, currency: &str) -> Money {
 
 /// A market's rate over the days before today, on average; `None` with too
 /// few of them to say.
-fn usual(p: &Pair) -> Option<f64> {
+pub(crate) fn usual(p: &Pair) -> Option<f64> {
     let days: Vec<f64> = p
         .history
         .iter()

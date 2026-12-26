@@ -367,6 +367,10 @@ pub enum Step {
     /// `pricer_core::pob::Change`), or `"undo"`, `"redo"`, `"save"`,
     /// `"drop"`. Needs PoB; the open panel compares again after it.
     PobPlan(serde_json::Value),
+    /// A press on the phone page that the overlay carries out: `"read_shop"`
+    /// or `{"sold": {"id": "S0", "sold": true}}`. (Its server, and signing in,
+    /// have tests of their own: `phone/server.rs`.)
+    Phone(crate::phone::Press),
 }
 
 /// What a `pob_plan` step asks the PoB helper.
@@ -1523,6 +1527,10 @@ impl Harness {
                 }
                 Err(e) => self.fail(app, ctx, e),
             },
+            Step::Phone(press) => {
+                app.phone.press(press);
+                self.next("");
+            }
             Step::ClientLog(lines) => match client_log_append(&lines) {
                 Ok(path) => self.next(&format!("{} lines -> {path}", lines.len())),
                 Err(e) => self.fail(app, ctx, e),
@@ -2306,6 +2314,7 @@ fn market_tab(name: &str) -> Option<usize> {
         "my shop" => Some(super::market::SHOP),
         "stash search" => Some(super::market::STASH),
         "flips" => Some(super::market::FLIPS),
+        "price charts" => Some(super::market::CHARTS),
         _ => tabs
             .iter()
             .position(|t| Some(t) == pricer_core::market::tab(name)),
@@ -2491,6 +2500,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "league": c.league,
             "display_currency": c.display_currency,
             "match_base_type": c.match_base_type,
+            "phone_page": c.phone_page,
             "quick_mods": c.quick_mods,
             "collapse_listings": c.collapse_listings,
             "market_favourites": c.market_favourites,
@@ -2574,6 +2584,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "stash": m.stash.state(),
         // The Flips tab: its finds, its note and the currency list.
         "flips": m.flips.state(),
+        // The Price charts tab: the item shown and its days.
+        "charts": m.charts.state(),
         "live_alerts": m.live.len(),
         "live": live,
         "session": app.session.is_some(),
@@ -2636,6 +2648,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "settings_open": app.settings.is_some(),
         // The Settings' own status lines, apart: "No session saved." is
         // always shown and holds "saved.", so text alone can't tell a save.
+        // The phone page: served or not, phones signed in, the last answer.
+        "phone": app.phone.state(),
         "settings": app.settings.as_ref().map(|s| json!({
             "status": s.status,
             "session_status": s.session_status,
