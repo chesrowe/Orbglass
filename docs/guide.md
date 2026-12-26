@@ -1355,7 +1355,23 @@ the window says how long it takes to die. On a pack, a line below the
 pack's numbers shows the same rotation on that one enemy alone ("On one
 target alone: ... DPS", and with enemies dying how often it dies), so
 pack and single target read side by side; the picture draws the tough one
-large and yellow. Bursting Plague counts only with it on: the supported
+large and yellow.
+
+"Play the fight", under the picture, plays the rotation back in its place
+like a small film. Enemies lose life, turn green once Poisoned, carry the
+symbols of the debuffs on them (with how many) and die, and each skill's
+area lights up as it lands: gold for what you use, green for what goes off
+by itself (Virulent Burst, a trap, Herald of Plague's spread), named in the
+corner. The strip below it shows what you use, what goes off and each
+death, a dashed line where a new pack stands. Click or drag on it to go to
+a moment, and point at an enemy or a picture for its name. It plays at half
+speed until you pick another. With "Enemies die" on you see at least three
+packs die, and how long each took; with a fight's length, that fight; else
+about two cycles. It is one fight from its first second, at the life you
+set, so it can differ a little from the averages above it. Change the
+rotation while it's open and it plays the new one.
+
+Bursting Plague counts only with it on: the supported
 skill's poisons build Plague on each enemy they're on (their damage per
 second, up to 20% of its life), and an enemy that dies with Plague bursts
 for physical damage equal to it on the enemies round it (PoB works the

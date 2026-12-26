@@ -1319,6 +1319,13 @@ Its list is a tab of Progress, beside the Road to 100.
       in its Settings, it's named on the folded card, changes that step's
       numbers and no other's, goes with a copied code, and "As in
       Configuration" puts it back.
+- [ ] (Harness, `rotation_replay`) Play the fight: it opens in the still
+      picture's place and plays; Pause, the timeline, the speeds, Start
+      over and Close; enemies that no longer die play the new fight.
+- [ ] Play the fight on your own build, on a loose pack with "Enemies die"
+      on: it runs smoothly, the skills' and debuffs' pictures are the
+      game's, dots turn green as poison spreads, and the packs die about as
+      fast as the numbers above say.
 - [ ] Copy rotation with the real clipboard (the harness has its own):
       the code pastes into Discord, and copied back from the sent message
       it pastes into the app; no price window opens with the game in front.

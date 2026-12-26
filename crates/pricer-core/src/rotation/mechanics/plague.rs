@@ -95,6 +95,7 @@ impl Mechanic for Plague {
         // maximum Plague", taken as growing in step with the Plague);
         // on a stacked pack, the first `targets` of the rest (the whole
         // pack by default), as before the grid.
+        let mut radius = f64::INFINITY;
         let reached: Vec<usize> = if play.grid {
             let base = play.numbers[b]
                 .variants
@@ -108,6 +109,7 @@ impl Mechanic for Plague {
                 0.0
             };
             let r = pack_layout::radius_with_area(base, PLAGUE_BURST_MORE_AREA * share);
+            radius = r;
             play.within(dead.at, r)
         } else {
             let reach = play.reach(play.steps[b].targets);
@@ -115,6 +117,7 @@ impl Mechanic for Plague {
                 .filter(|&k| play.enemies[k].died.is_none())
                 .collect()
         };
+        play.film_burst(PLAGUE_BURST, true, dead.at, radius, &reached, now);
         for &k in &reached {
             play.enemies[k].take_hit(damage, now);
         }

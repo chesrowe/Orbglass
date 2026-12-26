@@ -14,16 +14,16 @@ use pricer_core::rotation::{PACK_MAX, Rotation};
 use super::panel::MUTED;
 
 /// You, the enemies, the main target's ring, an area, the grid's lines.
-const PLAYER_DOT: Color32 = Color32::from_rgb(110, 170, 240);
-const ENEMY_DOT: Color32 = Color32::from_rgb(200, 90, 80);
+pub(super) const PLAYER_DOT: Color32 = Color32::from_rgb(110, 170, 240);
+pub(super) const ENEMY_DOT: Color32 = Color32::from_rgb(200, 90, 80);
 const ENEMY_REACHED: Color32 = Color32::from_rgb(250, 150, 90);
-const MAIN_RING: Color32 = Color32::from_rgb(232, 196, 104);
+pub(super) const MAIN_RING: Color32 = Color32::from_rgb(232, 196, 104);
 /// The tough enemy (a rare's yellow), drawn larger.
-const TOUGH_DOT: Color32 = Color32::from_rgb(240, 210, 80);
+pub(super) const TOUGH_DOT: Color32 = Color32::from_rgb(240, 210, 80);
 const AREA: Color32 = Color32::from_rgba_premultiplied(60, 50, 20, 60);
-const AREA_EDGE: Color32 = Color32::from_rgb(232, 196, 104);
-const GRID: Color32 = Color32::from_rgb(45, 46, 54);
-const GRID_BACK: Color32 = Color32::from_rgb(24, 25, 30);
+pub(super) const AREA_EDGE: Color32 = Color32::from_rgb(232, 196, 104);
+pub(super) const GRID: Color32 = Color32::from_rgb(45, 46, 54);
+pub(super) const GRID_BACK: Color32 = Color32::from_rgb(24, 25, 30);
 
 /// The picture's side, in points.
 pub(super) const SIDE: f32 = 190.0;

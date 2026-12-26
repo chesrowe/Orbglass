@@ -26,6 +26,7 @@ mod craft;
 mod deaths;
 mod drop_sound;
 mod dropdown;
+mod fight_replay;
 mod flips;
 mod gem_icons;
 mod gem_scan;

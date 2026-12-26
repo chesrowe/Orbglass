@@ -43,6 +43,7 @@ mod numbers;
 mod opener;
 mod opening;
 mod play;
+mod replay;
 mod result;
 mod share;
 mod step;
@@ -59,6 +60,11 @@ use opener::{OPENER_SKILLS_MAX, in_turn};
 pub use opening::OPENING_BLOW;
 use opening::Thresholds;
 pub use play::*;
+use replay::Film;
+pub use replay::{
+    Moment, Replay, ReplayDebuff, ReplayEnemy, ReplayStrike, ReplayUse, Standing as EnemyThen,
+    replay,
+};
 pub use result::*;
 pub use share::CodeError;
 pub use step::*;
