@@ -80,6 +80,13 @@ was cut down to the names and amounts.
 - About 300 other Rust libraries, each named with its licence in
   [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
+## The logo
+
+Drawn for this project; nothing in it comes from the game. The name in the
+README's header is set in [Cinzel](https://github.com/NDISCOVER/Cinzel) (SIL Open
+Font License 1.1, The Cinzel Project Authors). Only the drawn letters are here,
+not the font.
+
 ## The game
 
 Path of Exile 2, its art, text and data belong to Grinding Gear Games. The
