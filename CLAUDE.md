@@ -139,7 +139,8 @@ crates/
     history.rs                         recent checks, kept between runs
     loot_filter/                       the loot filter (ported from MrW Overlay, MIT): NeverSink's
                                        file read (neversink.rs), settings, poe.ninja prices, the
-                                       price rules (rules.rs), looks, the self-check (check.rs),
+                                       price rules (rules.rs), looks (styles.rs, and what the
+                                       player changed of them: looks.rs), the self-check (check.rs),
                                        exceptional bases' prices (exceptional.rs: MrW's published
                                        scan read, our own scan's search and sums), the in-game
                                        reload's timing (reload.rs)
@@ -403,7 +404,8 @@ crates/
                                        note after a death, maps.rs: Maps, and boss_timer.rs: Boss times,
                                        with the hourglass over the game); campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
-                                       filter, a tab of the Settings; look.rs:
+                                       filter, a tab of the Settings (loot_looks.rs: its Looks and
+                                       sounds; drop_sound.rs plays a sound file); look.rs:
                                        the game's look (game_look): `paint_piece`,
                                        `art_icon`, `art_button` draw the list's; clip.rs:
                                        the clipboard, every format, kept

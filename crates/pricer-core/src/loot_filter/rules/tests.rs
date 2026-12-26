@@ -831,3 +831,54 @@ fn a_low_tier_rare_worth_having_for_another_reason_still_shows() {
     assert!(!shows(&text, &rare_ring(&[("Quality", "15"), boots, base])));
     assert!(shows(&text, &rare_ring(&[("Quality", "21"), boots, base])));
 }
+
+/// The looks the player changed reach their rules, each kind of currency
+/// keeps what wasn't changed, and a group has its own.
+#[test]
+fn the_players_looks_reach_the_rules() {
+    use crate::loot_filter::looks::{Look, Sound};
+    let pink = Some([255, 0, 255, 255]);
+    let mut s = Settings {
+        cheap: Cheap::Dim,
+        groups: vec![Group {
+            name: "Jackpot".into(),
+            mode: GroupMode::Value,
+            threshold: 10.0,
+            look: Look {
+                sound: Some(Sound::File("jackpot.wav".into())),
+                ..Look::default()
+            },
+            ..Group::default()
+        }],
+        ..Settings::default()
+    };
+    for kind in ["above_threshold", "divine", "below_threshold"] {
+        let look = Look {
+            text: pink,
+            ..Look::default()
+        };
+        s.looks.insert(kind.into(), look);
+    }
+    let (text, _) = run(&s);
+    let high = rule_with(&text, "\"Orb of Annulment\"");
+    assert!(high.contains("SetTextColor 255 0 255 255"), "{high}");
+    assert!(high.contains("MinimapIcon 1 Yellow Star"), "{high}");
+    // A stack worth the threshold, in the fragments' own purple otherwise.
+    let stack = rule_with(&text, "StackSize >= 2\n");
+    assert!(stack.contains("SetTextColor 255 0 255 255"), "{stack}");
+    assert!(stack.contains("PlayEffect Purple"), "{stack}");
+    for (item, look) in [
+        ("BaseType == \"Divine Orb\"", "SetTextColor 255 0 255 255"),
+        ("\"Essence of Haste\"", "SetTextColor 255 0 255 255"),
+        (
+            "\"Mirror of Kalandra\"",
+            "CustomAlertSoundOptional \"jackpot.wav\" 300",
+        ),
+    ] {
+        let rule = rule_with(&text, item);
+        assert!(rule.contains(look), "{rule}");
+    }
+    // What wasn't changed keeps its own.
+    let mirror = rule_with(&text, "\"Mirror of Kalandra\"");
+    assert!(mirror.contains("SetTextColor 240 220 255 255"), "{mirror}");
+}
