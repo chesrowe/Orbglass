@@ -9,6 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use eframe::egui::{self, Color32, Mesh, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use pricer_core::loot_filter::Settings;
 use pricer_core::loot_filter::looks::{
@@ -17,7 +18,7 @@ use pricer_core::loot_filter::looks::{
 use pricer_core::loot_filter::settings::GroupMode;
 use pricer_core::loot_filter::styles::{MAX_FONT, MAX_VOLUME, MIN_FONT};
 
-use super::drop_sound::Player;
+use super::drop_sound::{self, Player};
 use super::look;
 use super::panel::{BAD, MUTED, PRICE};
 use crate::loot_filter as lf;
@@ -50,6 +51,8 @@ pub struct Picker {
     /// Whether Play makes a sound and the folder may be opened: not on a
     /// harness or preview run, which says what it would have played.
     live: bool,
+    /// The game's folder as the config has it (empty: looked for).
+    pub game_dir: String,
     played: Option<String>,
 }
 
@@ -62,6 +65,7 @@ impl Picker {
             player: Player::default(),
             error: None,
             live,
+            game_dir: String::new(),
             played: None,
         }
     }
@@ -88,16 +92,36 @@ impl Picker {
         }
     }
 
-    fn play(&mut self, name: &str, volume: u16) {
+    fn play(&mut self, sound: &Sound, volume: u16) {
         self.error = None;
-        self.played = Some(format!("{name} at {volume}"));
-        let Some(dir) = lf::filter_dir().filter(|_| self.live) else {
+        self.played = Some(format!("{} at {volume}", sound_words(sound)));
+        if !self.live {
             return;
-        };
-        let volume = f64::from(volume) / f64::from(MAX_VOLUME);
-        if let Err(e) = self.player.play(&dir.join(name), volume) {
-            tracing::warn!(error = format!("{e:#}"), name, "a drop's sound didn't play");
+        }
+        if let Err(e) = self.try_play(sound, f64::from(volume) / f64::from(MAX_VOLUME)) {
+            tracing::warn!(
+                error = format!("{e:#}"),
+                ?sound,
+                "a drop's sound didn't play"
+            );
             self.error = Some(format!("It didn't play: {e}"));
+        }
+    }
+
+    fn try_play(&mut self, sound: &Sound, volume: f64) -> anyhow::Result<()> {
+        match sound {
+            Sound::None => Ok(()),
+            // Read each time it is asked for: a fraction of a second, and
+            // nothing kept in memory for a window that is rarely open.
+            Sound::Game(n) => {
+                let game = crate::icons::install(&self.game_dir)?;
+                let wav = pricer_bundle::sounds::alert(&game, *n)?;
+                self.player.play(&wav, drop_sound::WAV, volume)
+            }
+            Sound::File(name) => {
+                let dir = lf::filter_dir().context("the filter's folder wasn't found")?;
+                self.player.play_file(&dir.join(name), volume)
+            }
         }
     }
 }
@@ -506,10 +530,12 @@ fn sound_rows(ui: &mut Ui, now: &Dressed, look: &mut Look, picker: &mut Picker) 
                     ui.selectable_value(&mut sound, choice, text);
                 }
             });
-        if let Sound::File(name) = &sound
-            && ui.button("Play").clicked()
+        if ui
+            .add_enabled(sound != Sound::None, egui::Button::new("Play"))
+            .on_hover_text("Hear it, as loud as it is set here")
+            .clicked()
         {
-            picker.play(name, now.volume);
+            picker.play(&sound, now.volume);
         }
         if sound != now.sound {
             picker.error = None;

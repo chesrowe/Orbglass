@@ -23,6 +23,8 @@
     {"expect_no_text": "All back to the usual looks"},
     {"click": "Only as it drops"},
     {"expect_state": {"path": "/loot_filter/settings/looks/unique/beam/brief", "equals": "red"}},
+    {"click": {"label": "Play", "exact": true}},
+    {"expect_state": {"path": "/loot_filter/looks/played", "equals": "sound 6 at 300"}},
     {"click": {"label": "The game's 6", "role": "ComboBox"}},
     {"wait_ms": 300},
     {"click": {"label": "jackpot.mp3", "exact": true}},

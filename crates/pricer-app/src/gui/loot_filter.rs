@@ -240,6 +240,7 @@ impl LootFilter {
                 self.write_at = Some(Instant::now() + WRITE_AFTER_CHANGE);
             }
         }
+        self.looks.game_dir.clone_from(&config.game_dir);
         {
             let mut r = self.reload.lock().unwrap();
             if !self.settings.reload_in_game || !self.settings.enabled {

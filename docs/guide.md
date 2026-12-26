@@ -683,8 +683,8 @@ app's written on top from poe.ninja's prices. The rules are ported from
   what you don't change keeps its usual look. Each of your groups has a look
   of its own there too ("10 divines and up" with a jackpot sound). The sound
   is one of the game's own 16, or a file of yours: put an mp3 or wav in the
-  filter's folder (**Open the folder**), pick it, and **Play** lets you hear
-  it. If the file goes missing, the game plays the usual sound instead.
+  filter's folder (**Open the folder**) and pick it. **Play** lets you hear
+  either (the game's are read from your install). If the file goes missing, the game plays the usual sound instead.
   "Back to its usual look" undoes one, "All back to the usual looks" all.
   Drops left to NeverSink keep his looks and sounds.
 

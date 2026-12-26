@@ -1013,7 +1013,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       in game and import the character: within seconds it is lit too and the filter written.
 - [ ] Looks and sounds: give a drop you'll see soon (Waystones, say) another
       colour, beam, map icon and one of the game's sounds; after the next
-      loading screen it drops that way. Then an mp3 of yours from the
+      loading screen it drops that way, with the sound Play played. Then an mp3 of yours from the
       filter's folder: Play plays it in the window, and the game plays it.
       Rename the file: the usual sound is back. The game takes each filter
       without an error (`CustomAlertSoundOptional` is on GGG's page of
