@@ -3784,7 +3784,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "pricer-app"
-version = "0.1.274"
+version = "0.1.275"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3826,7 +3826,7 @@ dependencies = [
 
 [[package]]
 name = "pricer-bundle"
-version = "0.1.274"
+version = "0.1.275"
 dependencies = [
  "ddsfile",
  "oozextract",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "pricer-core"
-version = "0.1.274"
+version = "0.1.275"
 dependencies = [
  "flate2",
  "insta",
@@ -3855,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "pricer-net"
-version = "0.1.274"
+version = "0.1.275"
 dependencies = [
  "anthropic",
  "flate2",
