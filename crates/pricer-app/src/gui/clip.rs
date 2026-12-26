@@ -9,7 +9,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard,
-    SetClipboardData,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
@@ -146,6 +146,22 @@ pub fn restore(saved: &Saved) -> Result<(), String> {
     result
 }
 
+/// Puts a picture on the clipboard: as Windows has them (`dib`), which every
+/// program takes, and as a PNG, which browsers and chat programs like better.
+pub fn put_picture(dib: &[u8], png: &[u8]) -> Result<(), String> {
+    const CF_DIB: u32 = 8;
+    // SAFETY: a static, NUL-terminated name.
+    let png_format = unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) };
+    let mut formats = vec![(CF_DIB, dib.to_vec())];
+    if png_format != 0 {
+        formats.push((png_format, png.to_vec()));
+    }
+    restore(&Saved {
+        formats,
+        incomplete: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,7 +184,6 @@ mod tests {
     #[test]
     #[ignore = "uses the real clipboard"]
     fn text_and_binary_formats_come_back() {
-        use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
         let original = save().expect("the clipboard opens");
         // SAFETY: a static, NUL-terminated name.
         let custom = unsafe { RegisterClipboardFormatW(windows::core::w!("poe2-pricer-test")) };
@@ -196,6 +211,30 @@ mod tests {
             "{:?}",
             get(13)
         );
+    }
+
+    /// On GitHub's machines alone: the clipboard there is nobody's.
+    #[test]
+    fn windows_takes_a_picture_put_on_the_clipboard() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let picture = crate::share_picture::Picture {
+            width: 3,
+            height: 2,
+            rgba: [10, 20, 30, 255].repeat(6),
+        };
+        put_picture(&picture.dib(), b"a png").unwrap();
+        let back = save().expect("the clipboard opens");
+        assert!(open(SAVE_WAIT));
+        // CF_BITMAP: made by Windows itself out of what we put there, which
+        // it can only do if our header and rows are right.
+        // SAFETY: the clipboard is open, and closed after.
+        let bitmap = unsafe { GetClipboardData(2) }.is_ok();
+        let _ = unsafe { CloseClipboard() };
+        assert!(bitmap, "Windows can't read the picture");
+        let holds = |bytes: &[u8]| back.formats.iter().any(|(_, b)| b.starts_with(bytes));
+        assert!(holds(&picture.dib()) && holds(b"a png"));
     }
 
     #[test]

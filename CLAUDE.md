@@ -283,6 +283,8 @@ crates/
     free_memory.rs                     the memory the PC has left (the long search's workers)
     window_tabs.rs                     which of a window's tabs are on screen (lifted out,
                                        hotkeys); gui/shell.rs draws them
+    share_picture.rs                   a picture of a window to send: what a name is (covered in it),
+                                       the picture as the clipboard has them
     clip_watch.rs                      which clipboard changes are the app's own (not priced)
     icons.rs                           currency and item icons: game files -> cache PNGs
     game_ui.rs                         the game's fonts and tooltip art -> cache `ui/`
@@ -371,7 +373,9 @@ crates/
     gui/ (Windows only)                hotkey, capture, panel, tray, settings,
                                        the Market window; app_windows.rs: what each window
                                        asks for and does with an answer, called every frame;
-                                       shell.rs: a window around one screen or several as tabs
+                                       picture.rs: the camera button on every window (names covered;
+                                       say `picture::name` where a seller is drawn, `picture::cover`
+                                       round a screenshot); shell.rs: a window around one screen or several as tabs
                                        (menu::Entry::TABBED): new screens go in one of these;
                                        placed.rs: windows kept where they were left; sheet.rs: the Character window
                                        (PoB's sidebar); stash_search.rs:

@@ -673,7 +673,7 @@ impl App {
                     });
                     title_bar::resize_edges(ui);
                     if let Some((_, shot)) = self.window_shot.as_ref().filter(|(w, _)| *w == at) {
-                        take_picture(ui, shot);
+                        read_painted(ui.ctx(), shot);
                     }
                     typing = ui.ctx().text_edit_focused();
                 },
@@ -811,6 +811,15 @@ impl App {
         Some(picture)
     }
 
+    /// The window with the tab `name`, as egui knows it: for a harness run
+    /// to press the camera in, whose clicks reach the panel's window alone.
+    pub(super) fn window_of_tab(name: &str) -> Option<egui::ViewportId> {
+        let (window, _) = menu::Entry::TABBED
+            .iter()
+            .find(|(_, tabs)| tabs.iter().any(|e| e.tab_label() == name))?;
+        Some(egui::ViewportId::from_hash_of(frame(*window).title))
+    }
+
     /// After every window of a frame: those closed since are forgotten, and
     /// one closed while a box in it was typed in gives the game the
     /// keyboard back.
@@ -830,10 +839,11 @@ impl App {
 /// Where a window's picture is put once it is painted.
 pub(super) type WindowShot = std::sync::Arc<std::sync::Mutex<Option<egui::ColorImage>>>;
 
-/// Reads this window's picture into `shot` when all of it is painted: eframe
+/// Reads the picture of the window being drawn into `shot` when all of it is
+/// painted (a harness run's, and the camera button's in `picture.rs`): eframe
 /// takes `ViewportCommand::Screenshot` for the panel's window alone, not for
 /// the ones shown from within it. So a paint of its own, over everything else.
-fn take_picture(ui: &egui::Ui, shot: &WindowShot) {
+pub(super) fn read_painted(ctx: &egui::Context, shot: &WindowShot) {
     let shot = shot.clone();
     let read = eframe::egui_glow::CallbackFn::new(move |info, painter| {
         let picture = painter.read_screen_rgba(info.screen_size_px);
@@ -842,8 +852,8 @@ fn take_picture(ui: &egui::Ui, shot: &WindowShot) {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(picture);
     });
     let top = egui::LayerId::new(egui::Order::Debug, egui::Id::unique("window shot"));
-    ui.ctx().layer_painter(top).add(egui::PaintCallback {
-        rect: ui.ctx().content_rect(),
+    ctx.layer_painter(top).add(egui::PaintCallback {
+        rect: ctx.content_rect(),
         callback: std::sync::Arc::new(read),
     });
 }
