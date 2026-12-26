@@ -17,6 +17,22 @@ themselves and keep their settings.)
 This product isn't affiliated with or endorsed by Grinding Gear Games in any
 way.
 
+## What it looks like
+
+<table>
+<tr>
+<td width="50%"><a href="docs/screenshots/my-character-items.jpg"><img src="docs/screenshots/my-character-items.jpg" alt="My character, Items: worn gear on the game's inventory, with the character's stats beside it"></a><br>Your gear and stats</td>
+<td width="50%"><a href="docs/screenshots/my-character-tree.jpg"><img src="docs/screenshots/my-character-tree.jpg" alt="My character, Passive tree: the whole tree, and a ranked list of passives to take next"></a><br>The passive tree, and which passives to take next</td>
+</tr>
+<tr>
+<td><a href="docs/screenshots/upgrades-optimizer.jpg"><img src="docs/screenshots/upgrades-optimizer.jpg" alt="Upgrades, Optimizer: what should go up, what it may change, and which slots"></a><br>The optimizer: say what you want more of and what it may change</td>
+<td><a href="docs/screenshots/progress-road.jpg"><img src="docs/screenshots/progress-road.jpg" alt="Progress, Road to 100: maps and hours to the next level, and what a death would cost"></a><br>The road to level 100</td>
+</tr>
+</table>
+
+The character and numbers are made up. The art in the windows is Grinding Gear
+Games', read from your own copy of the game.
+
 ## What it does
 
 **Trading**
