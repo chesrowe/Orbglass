@@ -2,8 +2,9 @@ name: Guarding the gauntlet
 
 # Says which existing tests a pull request weakens, changes or takes away
 # (scripts/test_guard.py). Ches, 2026-12-26: new tests are free; a changed or
-# removed one Ches wants to see, with a reason, judged by someone other than
-# the agent that made it.
+# removed one is judged by someone other than the agent that made it: the
+# independent auditor, a Claude that sees only the code. It approves, sends
+# back, or asks Ches, who only wants to be asked when something is fishy.
 #
 # REPORT ONLY: it blocks nothing and never fails a pull request. Ches hasn't
 # yet chosen how a yes is given; until then it must stay so.
@@ -52,9 +53,18 @@ jobs:
           # All of it: the place where the branch left main has to be found.
           fetch-depth: 0
           persist-credentials: false
-      # The fresh reviewer needs a key of Ches's. Without one the report comes
-      # without its notes.
+      # The auditor's answers for this pull request, so that the same question
+      # isn't paid for twice. Only runs for main can write a cache this reads:
+      # a pull request's own workflows can't put answers in its mouth.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/answers
+          key: gauntlet-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: gauntlet-${{ github.event.pull_request.number }}-
+      # The independent auditor (scripts/test_review.py) needs a key of Ches's.
+      # Without one the report comes without verdicts.
       - name: Compare the tests
+        id: compare
         env:
           ANTHROPIC_API_KEY: ${{ secrets.GAUNTLET_ANTHROPIC_KEY }}
         run: |
@@ -67,7 +77,7 @@ jobs:
           review=()
           if [ -n "$ANTHROPIC_API_KEY" ]; then
             pip install -q --user --break-system-packages anthropic==2.25.0
-            review=(--review)
+            review=(--review --answers "$RUNNER_TEMP/answers")
           fi
           # -I: Python takes nothing from the folder it runs in. It also hides
           # packages installed for the user, so they are named.
@@ -79,10 +89,17 @@ jobs:
           ' scripts/test_guard.py --base "$from" --head "$HEAD" --body "$RUNNER_TEMP/body.md" \
             "${review[@]}" --out "$RUNNER_TEMP/report.md" --json "$RUNNER_TEMP/report.json"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
-      # A message only for what matters most: a test gone or switched off, a
-      # check lost, the runner edited, or one the reviewer calls weaker. Of the
-      # last 50 pull requests 7 had one; a comment on all 32 with any edit would soon be
-      # read by nobody. One comment, kept up to date.
+          if ls "$RUNNER_TEMP"/answers/*.json > /dev/null 2>&1; then echo "answers=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/save@v4
+        if: steps.compare.outputs.answers == 'yes'
+        with:
+          path: ${{ runner.temp }}/answers
+          key: gauntlet-${{ github.event.pull_request.number }}-${{ github.run_id }}
+      # A message only for what the auditor didn't approve. Without the
+      # auditor: a test gone or switched off, a check lost, the runner edited.
+      # Of the last 50 pull requests 7 had one of those and 32 some edit of an
+      # old test; a comment on all 32 would soon be read by nobody. One
+      # comment, kept up to date.
       - name: Say so on the pull request
         run: |
           set -euo pipefail
