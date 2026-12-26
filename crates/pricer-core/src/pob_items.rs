@@ -98,7 +98,9 @@ fn slot_kind(class: &str) -> Option<&'static str> {
         "boots" => "Boots",
         "charms" => "Charm",
         c if c.ends_with("flasks") => "Flask",
-        "shields" | "bucklers" | "foci" | "quivers" => "Weapon 2",
+        // Any kind of shield: the game split them by class in 1.0.1.
+        c if c.ends_with("shields") => "Weapon 2",
+        "targes" | "bucklers" | "foci" | "quivers" => "Weapon 2",
         // Listed, and any other class still taken for a weapon: a new kind
         // of weapon is likelier to be pasted here than a new kind of these.
         "jewels" | "waystones" | "tablet" | "relics" | "stackable currency" | "map fragments" => {
@@ -164,6 +166,11 @@ mod tests {
         assert_eq!(slot("Life Flasks"), Some("Flask 1"));
         assert_eq!(slot("Quivers"), Some("Weapon 2"));
         assert_eq!(slot("Crossbows"), Some("Weapon 1"));
+        // The game's names for the shield kinds since 1.0.1: each was offered
+        // the main hand, which PoB refuses (audit loop of 2026-12-26).
+        for class in ["Shields", "Tower Shields", "Crest Shields", "Targes"] {
+            assert_eq!(slot(class), Some("Weapon 2"), "{class}");
+        }
         assert_eq!(slot("Amulets"), None);
         // Not worn in a slot at all: a jewel was offered Weapon 1 (audit of
         // 2026-12-26).

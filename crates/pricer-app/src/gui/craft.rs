@@ -302,9 +302,7 @@ impl CraftPob {
     /// Whether PoB is to be asked about `text`: another item than the last,
     /// or the build changed since.
     fn due(&self, text: &str) -> bool {
-        // Not yet: the test below is to be seen failing first.
-        let _ = self.again;
-        self.asked.as_ref().is_none_or(|(_, t)| t != text)
+        self.again || self.asked.as_ref().is_none_or(|(_, t)| t != text)
     }
 
     /// What to draw: the answer, or while PoB works out a new one, the
