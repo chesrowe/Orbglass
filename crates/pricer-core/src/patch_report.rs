@@ -172,7 +172,7 @@ pub fn changed(before: &[Piece], after: &[Piece]) -> Vec<Changed> {
 pub fn effect(before: [f64; 2], after: [f64; 2]) -> Option<f64> {
     let worth = |[with, without]: [f64; 2]| {
         (with > 0.0 && without > 0.0 && with.is_finite() && without.is_finite())
-            .then(|| with / without)
+            .then_some(with / without)
     };
     Some((worth(after)? / worth(before)? - 1.0) * 100.0)
 }
@@ -214,7 +214,7 @@ pub const WORTH: f64 = 0.05;
 /// The change from `a` to `b` in percent.
 fn percent([a, b]: [Option<f64>; 2]) -> Option<f64> {
     let (a, b) = (a?, b?);
-    (a > 0.0 && b.is_finite()).then(|| (b / a - 1.0) * 100.0)
+    (a > 0.0 && b.is_finite()).then_some((b / a - 1.0) * 100.0)
 }
 
 /// `-3.4%`, or `the same`.
