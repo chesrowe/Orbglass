@@ -462,7 +462,8 @@ clipboard: paste it into Discord or anywhere else with Ctrl+V. The note that
 comes up also saves it as a file (in your Pictures, in the folder Orbglass).
 
 Names are covered in the picture: account names (sellers' and your own), your
-characters, email addresses and your Windows user name. When a name was
+characters, email addresses and your Windows user name. So is the code that
+adds a phone to the phone page. When a name was
 covered, the note has **Copy with names** for that one picture; the next one
 has them covered again. Words you wrote yourself, such as a build's notes, are
 only covered where they hold one of those names, so look before you send.
@@ -605,6 +606,29 @@ gold.
 
 For agents: `poe2-pricer flips --spend "5 divine" --looks 4 [--json]` and
 `poe2-pricer flips --currency`.
+
+### Phone page
+
+Look in from your phone while you're away: how your long search is doing
+(with Pause, Resume, Stop and Continue), your shop and what may have sold,
+and what the upgrade hunter and the flip finder found. The PC has to be on
+with the app running.
+
+It needs [Tailscale](https://tailscale.com/download), a separate free program
+that doesn't come with this app. It links your own PC and phone privately, so
+the page is never on the internet and nobody else can reach it. To set it up,
+open Settings and find "Phone page":
+
+1. Press **Turn on the phone page**, then **Get Tailscale**. Install it and
+   sign in.
+2. Install the Tailscale app on your phone (App Store or Google Play) and
+   sign in with the same account.
+3. Press **Add a phone** and point the phone's camera at the square, or open
+   the address shown and type the code. The phone stays signed in; "Forget
+   all phones" signs every phone out.
+
+The page never shows a password, key or session, and can't buy or travel.
+"Look again" on the shop has the PC read it, within the same limits as the My shop tab.
 
 ### Stash search
 
@@ -2317,6 +2341,7 @@ poe2-pricer check --file item.txt       # price it; --league, --json, --bulk, --
 poe2-pricer market --tab Omens          # Market at a glance: a poe.ninja category, dearest first
 poe2-pricer shop --account Name#1234     # what that account has for sale (for agents; --price judges each)
 poe2-pricer trade-search --name "Seske's Spoon" --corrupted --sockets 3  # a quick trade search by hand (for agents)
+poe2-pricer phone                       # the phone page without the overlay, on this PC only (for agents; prints a sign-in code)
 poe2-pricer loot-filter                 # write the loot filter once, as its window sets it (--out elsewhere, --scan-bases)
 poe2-pricer backtest collect --out dir --categories weapon.dagger  # sample real rare listings (slow: a search and a fetch a minute)
 poe2-pricer backtest run --sample dir   # replay checks against the sample, offline: scores and per-mod evidence
@@ -2464,6 +2489,8 @@ key (`alert_move_pct: invalid type …`).
 | `upgrade_budget` | `""` | The most to pay for one, such as `3 divine` (exalted, chaos or divine); empty = no looks |
 | `upgrade_least` | `5` | The least an upgrade must gain, in percent, 1 to 100 |
 | `upgrade_skip` | `[]` | Slots not looked at ("Slots..." beside it) |
+| `phone_page` | `false` | Serve the phone page (Settings > Phone page), to this PC and, through Tailscale, your own devices |
+| `phone_port` | `8471` | The port it is served on, on this PC only |
 | `flip_watch` | `false` | Look for things for sale too cheap in the background (the tick in the Market's Flips tab) |
 | `flip_spend` | `""` | The most to pay for one, such as `5 divine` (exalted, chaos or divine); empty = no looks |
 | `flip_profit` | `"1 divine"` | The least one must make, sold for a little under the next cheapest |

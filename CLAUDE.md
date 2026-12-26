@@ -91,6 +91,12 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
 10. **If the trade site starts answering with HTML 403 challenge pages,
     report a clear error.** Don't spoof a browser.
 
+11. **The phone page (`phone/`) stays private.** Off by default, it listens on
+    127.0.0.1 only and never opens a port to the network or the internet: the
+    player's own Tailscale carries it to their phone. It has a sign-in of its
+    own, and never shows or serves a key, a session, a token or an account's
+    name (Ches, 2026-12-26).
+
 ## Privacy
 
 The user's own email address must never appear in the repository, in a test,
@@ -144,6 +150,8 @@ crates/
                                        scan read, our own scan's search and sums), the in-game
                                        reload's timing (reload.rs)
     market.rs                          Market at a glance: tabs, boards, key rates
+    price_history.rs                   the Market's Price charts: what an exchange item cost and how
+                                       many were traded, by day (poe.ninja's page of it)
     runeshape.rs                       the Market's Runeshape Rewards: every reward of the game's
                                        page, its poe.ninja category, stacks priced whole
     kalguuran.rs                       the Market's Kalguuran gems: the search, the price, which is
@@ -358,6 +366,9 @@ crates/
     compare.rs                         `compare`: the build and named variants (pob-edit changes,
                                        own rotation) side by side, on a scratch copy; for agents
     waystone.rs                        `waystone`: what a waystone's mods do to the build
+    phone/                             the phone page: server.rs (127.0.0.1 only), sign_in.rs (a code
+                                       once, then a cookie), view.rs (all it says, from the kept
+                                       files), tailscale.rs (passes it on), page.html/.css/.js; `phone`
     paths.rs, config_file.rs           where files live; config load/save
     gui/ (Windows only)                hotkey, capture, panel, tray, settings,
                                        the Market window; app_windows.rs: what each window
@@ -371,7 +382,7 @@ crates/
                                        the Market's Stash search tab; shop.rs: the Market's My
                                        shop tab (read, then priced an item each half
                                        minute, only while shown); flips.rs: the Market's Flips
-                                       tab and its note; news_note.rs: when a background watch's
+                                       tab and its note; charts.rs: the Market's Price charts tab; news_note.rs: when a background watch's
                                        note is up (the upgrade watch's too); calcs.rs: the Calcs window; checkup.rs:
                                        the Check-up window; pob_config.rs:
                                        the Configuration window; skills.rs: the Skills
@@ -395,6 +406,8 @@ crates/
                                        rotation.rs: the Skill rotation window
                                        (pack_grid.rs: its layout picker and grid picture);
                                        dropdown.rs: long drop-down lists with a search box;
+                                       phone.rs: the phone page kept up, its presses, its
+                                       section of the Settings (Tailscale, adding a phone);
                                        ask.rs: the Ask Claude window (the key's screen, the
                                        chat, the boxes that ask before a change or a report);
                                        menu.rs: the floating
@@ -453,6 +466,9 @@ scripts/          mock_sites.py: stand-in trade site and poe.ninja;
                   package.ps1: the release zip;
                   third_party.py: makes THIRD-PARTY-LICENSES.txt;
                   release_notes.py: a release's notes from its PRs;
+                  test_guard.py: which existing tests a change weakens, changes
+                  or removes, judged from the code alone; test_review.py: the
+                  fresh reviewer it can ask; test_guard_tests.py: its own tests;
                   tested_key.py: a key for the checked-out code, so a release
                   can skip tests its PR already passed
 ```
@@ -610,6 +626,14 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   changed" (`scripts/release_notes.py`), and the PR's title goes under
   "Technical changes". Code outside `gui/` that only the overlay calls needs
   `#[cfg_attr(not(windows), allow(dead_code))]` to keep a Linux build clean.
+- **Guarding the gauntlet** (Ches, 2026-12-26): new tests are free. An existing
+  test that is changed, removed or switched off goes to Ches with a reason, and
+  is judged by someone other than its author. So: fix the code, not the test;
+  if the test really must change, say which and why in the pull request's
+  `## Tests changed` section, in plain words. `.github/workflows/test-guard.yml`
+  finds them by itself from main's copy of `scripts/test_guard.py` (try it
+  first: `python -I scripts/test_guard.py --base origin/main --head HEAD`). It
+  reports and blocks nothing until Ches says how a yes is given.
 - **Tests sit beside what they test.**
   - Parser and query changes get fixture snapshots.
   - Network code is tested against wiremock, never live.

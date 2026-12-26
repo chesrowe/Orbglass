@@ -817,15 +817,13 @@ fn unspent_points_count_only_the_books_reached() {
     calc.load(&build).unwrap();
     let facts = calc.optimize_facts(None).unwrap();
     assert_eq!(facts.used_points, Some(0));
-    // 36 from levels and the books of the quests reached. PoB 0.26
-    // lists each quest's book (QuestRewards): five at area level 37 or
-    // below (Crowbell 10, Una's Lute 12, Kabala 25, The Final Letter
-    // 28, Mighty Silverfist 34), 10 points. PoB 0.27 dropped that list
-    // (quest rewards became tree nodes) and keeps only its acts table
-    // (Build.lua `acts`: 8 points by level 33, 12 by 46): 8. Either
-    // way the books count: with neither (0.27 read as 0.26) it was 36.
+    // 36 from levels and the books of the quests reached: 8 points by PoB's
+    // acts table (Build.lua `acts`: 8 by level 33, 12 by 46). None at all
+    // means PoB moved that table (it did in 0.27: 36 here). From 2026-12-20
+    // to 2026-12-26 this took 10 as well, PoB 0.26's number, so that it
+    // passed on both; only the new number can come now.
     let books = facts.spare_points.unwrap() as i64 - 36;
-    assert!(books == 10 || books == 8, "{books} points from books");
+    assert_eq!(books, 8, "points from books");
 
     // Weapon set passives: a point spent in one set buys a node in
     // each, so only the most-used set costs points (PoB's

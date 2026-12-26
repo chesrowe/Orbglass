@@ -530,15 +530,13 @@ fn a_copy_of_pobs_source_gives_viper_strike_a_second_poison_dual_wielding() {
          non-Necrotic Poison",
     );
     set_patches_off(&[]);
-    // Two poisons with two daggers, never three: PoB 0.27 maps the
-    // gem's "+1 Poisons ... while Dual Wielding" itself, and the patch
-    // then adds nothing (a skill stat PoB maps is PoB's alone). PoB
-    // 0.26 maps nothing: there the patch gives the second.
+    // Two poisons with two daggers, never three: PoB maps the gem's "+1
+    // Poisons ... while Dual Wielding" itself since 0.27, and the patch then
+    // adds nothing (a skill stat PoB maps is PoB's alone). From 2026-12-20 to
+    // 2026-12-26 PoB's own could be 1 as well, 0.26's number, so that this
+    // passed on both; a PoB that loses the stat again must show here.
     assert_eq!(dual, 2.0, "two daggers, patched");
-    assert!(
-        dual_pob == 1.0 || dual_pob == 2.0,
-        "two daggers, PoB as it is: {dual_pob}"
-    );
+    assert_eq!(dual_pob, 2.0, "two daggers, PoB as it is");
     assert_eq!(one, 1.0, "one dagger");
     assert_eq!(lethal, 1.0, "Lethal Venom's one regular poison");
 }

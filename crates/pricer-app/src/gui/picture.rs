@@ -117,6 +117,14 @@ pub fn cover(ctx: &egui::Context, rect: Rect) {
     state.hidden.push((window, frame, rect));
 }
 
+/// What [`cover`] was told of the window being drawn, for tests elsewhere.
+#[cfg(test)]
+pub fn told_to_cover(ctx: &egui::Context) -> Vec<Rect> {
+    let shared = shared(ctx);
+    let state = shared.lock();
+    state.hidden.iter().map(|(_, _, rect)| *rect).collect()
+}
+
 /// The camera, `side` points across, and under it the note about the last
 /// picture of this window. Gives how far down the note reaches.
 pub fn button(ui: &mut Ui, side: f32) -> Option<f32> {
