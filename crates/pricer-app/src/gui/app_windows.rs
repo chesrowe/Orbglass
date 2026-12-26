@@ -180,7 +180,7 @@ impl App {
             }
         }
         // A preview or harness run shows the Trader in the panel.
-        if !self.trader.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.trader.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Trader, None, |app, ui| {
@@ -304,6 +304,15 @@ impl App {
             ctx.request_repaint_after(wake);
         }
         self.show_flip_note(ctx, &config, scripted);
+    }
+
+    /// The Price charts tab's item, asked for while the tab is on screen.
+    pub(super) fn ask_for_charts(&mut self) {
+        if self.market.shows_charts()
+            && let Some(ask) = self.market.charts.next_ask(std::time::Instant::now())
+        {
+            self.worker.price_history(ask);
+        }
     }
 
     /// The flip finder's note, where and when the upgrade watch's would
@@ -534,7 +543,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.checkup, &mut a.checkup_build));
         // A preview or harness run shows it in the panel.
-        if !self.checkup.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.checkup.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Checkup, None, |app, ui| {
@@ -576,7 +585,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.sheet, &mut a.sheet_build));
         // A preview or harness run shows it in the panel.
-        if !self.sheet.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.sheet.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Sheet, None, |app, ui| {
@@ -598,7 +607,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.calcs, &mut a.calcs_build));
         // A preview or harness run shows it in the panel.
-        if !self.calcs.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.calcs.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Calcs, None, |app, ui| {
@@ -618,7 +627,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.rotation, &mut a.rotation_build));
         // A preview or harness run shows it in the panel.
-        if !self.rotation.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.rotation.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Rotation, None, |app, ui| {
@@ -728,7 +737,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.pob_config, &mut a.pob_config_build));
         // A preview or harness run shows it in the panel.
-        if !self.pob_config.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.pob_config.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::PobConfig, None, |app, ui| {
@@ -758,7 +767,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.skills, &mut a.skills_build));
         // A preview or harness run shows it in the panel.
-        if !self.skills.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.skills.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Skills, None, |app, ui| {
@@ -795,7 +804,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.items, &mut a.items_build));
         // A preview or harness run shows it in the panel.
-        if !self.items.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.items.open || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Items, None, |app, ui| {
@@ -1025,7 +1034,7 @@ impl App {
             }
         }
         // A preview or harness run shows it in the panel.
-        if !self.optimizer.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.optimizer.open || self.in_panel() {
             return;
         }
         let folded = self.optimizer.bar_title();
@@ -1066,7 +1075,7 @@ impl App {
                 c.build_history_damage = of.clone();
             });
         }
-        let history = if self.harness.is_some() {
+        let history = if self.in_panel() {
             self.build_win.open && self.build_win.tab == build::Tab::History
         } else {
             self.on_screen(menu::Entry::History)
@@ -1089,7 +1098,7 @@ impl App {
         }
         self.send_asks(|a| (&mut a.build_win, &mut a.build_win_build));
         // A preview or harness run shows it in the panel.
-        if !self.build_win.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.build_win.open || self.in_panel() {
             return;
         }
         for entry in [menu::Entry::Build, menu::Entry::History] {
@@ -1148,7 +1157,7 @@ impl App {
         self.pob_tree.note_open();
         self.send_asks(|a| (&mut a.pob_tree, &mut a.pob_tree_build));
         // A preview or harness run shows it in the panel.
-        if !self.pob_tree.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.pob_tree.open || self.in_panel() {
             return;
         }
         let folded = self.pob_tree.bar_title();
@@ -1177,7 +1186,7 @@ impl App {
         }
         self.loot_filter.tick(ctx, &config, &self.paths.cache_dir);
         // A preview or harness run shows it in the panel.
-        if self.preview.is_some() || self.harness.is_some() {
+        if self.in_panel() {
             return;
         }
         if self.loot_filter.open {
@@ -1195,7 +1204,7 @@ impl App {
             });
         }
         // A preview or harness run shows the tracker in the panel.
-        if self.preview.is_some() || self.harness.is_some() {
+        if self.in_panel() {
             return;
         }
         self.campaign.notice_open();
@@ -1332,7 +1341,7 @@ impl App {
             self.worker.omen_price();
         }
         // A preview or harness run shows them in the panel.
-        if self.preview.is_some() || self.harness.is_some() {
+        if self.in_panel() {
             return;
         }
         use menu::Entry::{BossTimes, Deaths, Maps, Road};
@@ -1391,7 +1400,7 @@ impl App {
             }
         }
         // A preview or harness run shows the simulator in the panel.
-        if self.preview.is_some() || self.harness.is_some() {
+        if self.in_panel() {
             return;
         }
         if !self.craft.open {
@@ -1454,7 +1463,7 @@ impl App {
         self.ask_shop(ctx, &config);
         self.save_baselines();
         // A preview or harness run shows the Market in the panel.
-        if self.preview.is_some() || self.harness.is_some() {
+        if self.in_panel() {
             return;
         }
         // Alerts look again at the favourites' prices every hour: wake up
@@ -1497,9 +1506,12 @@ impl App {
     }
 
     /// The Market's My shop tab: whose shop it is, and its next request.
-    /// Nothing is asked for while the tab isn't on screen.
+    /// Nothing is asked for while the tab isn't on screen, unless the phone
+    /// page asked for a reading.
     fn ask_shop(&mut self, ctx: &egui::Context, config: &pricer_core::Config) {
-        if !self.market.shows_shop() {
+        let presses = self.phone.presses();
+        let shown = self.market.shows_shop();
+        if !shown && presses.is_empty() && !self.market.shop.wanted_unseen() {
             self.shop_signed_in = None;
             return;
         }
@@ -1521,6 +1533,14 @@ impl App {
         };
         let league = config.league.trim().to_owned();
         self.market.shop.configure(account, &league);
+        for (press, reply) in presses {
+            let how = self.market.shop.press(&press);
+            self.phone.answer(reply, how);
+        }
+        // An answer to "Did this sell?" alone sends nothing.
+        if !shown && !self.market.shop.wanted_unseen() {
+            return;
+        }
         match self.market.shop.next_ask(std::time::SystemTime::now()) {
             Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league),
             Some(shop::Ask::Price(listing)) => self.worker.price_shop_item(listing),

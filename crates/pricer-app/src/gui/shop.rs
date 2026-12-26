@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use super::market::MarketUse;
 use super::panel::{BAD, Failure, MUTED, PRICE, RISING};
 use super::textures::Icons;
+use crate::phone::Press;
 
 /// The pause before the next item is priced: the pace the gem scan settled
 /// on after faster ones drew penalties, and room for the user's own checks.
@@ -37,6 +38,12 @@ const PAUSE: Duration = pricer_core::kalguuran::PAUSE;
 const FAILED_WAIT: Duration = Duration::from_secs(3600);
 /// After a failure that isn't one item's (the site is down).
 const DOWN_WAIT: Duration = Duration::from_secs(5 * 60);
+/// How long a reading the phone asked for goes on with the tab not on screen:
+/// time to price some forty items, and an end if something is stuck.
+const UNSEEN: Duration = Duration::from_secs(20 * 60);
+/// The phone gets no new reading this soon after the last: nothing would
+/// have changed, and it is one press away from being pressed again and again.
+const JUST_READ: u64 = 60;
 
 /// A request for the app to send.
 #[derive(Debug, Clone, PartialEq)]
@@ -71,6 +78,9 @@ pub struct ShopTab {
     not_before: Option<Instant>,
     /// Items whose check failed: left until then, and why.
     skip: HashMap<String, (Instant, String)>,
+    /// When the phone page last asked for a reading, until all is priced:
+    /// the shop is then read and priced with the tab not on screen.
+    unseen: Option<Instant>,
     pub pause: Duration,
     /// Whether requests may be sent: not from a harness or preview run on
     /// the real site (it would spend the user's quota).
@@ -113,6 +123,7 @@ impl ShopTab {
             wanted: Vec::new(),
             not_before: None,
             skip: HashMap::new(),
+            unseen: None,
             pause: if stand_in { Duration::ZERO } else { PAUSE },
             may_ask: !scripted || stand_in,
             file,
@@ -198,13 +209,85 @@ impl ShopTab {
                 return Some(Ask::Price(Box::new(listing)));
             }
         }
-        let listing = self
-            .shop()?
-            .next(now, |id| self.skip.contains_key(id))?
-            .listing
-            .clone();
+        let next = self
+            .shop()
+            .and_then(|s| s.next(now, |id| self.skip.contains_key(id)));
+        let Some(next) = next else {
+            // All priced: what the phone asked for is done.
+            self.unseen = None;
+            return None;
+        };
+        let listing = next.listing.clone();
         self.pricing = Some(listing.id.clone());
         Some(Ask::Price(Box::new(listing)))
+    }
+
+    /// Whether the phone page's reading is still going on.
+    pub fn wanted_unseen(&self) -> bool {
+        self.unseen.is_some_and(|at| at.elapsed() < UNSEEN)
+    }
+
+    /// A press on the phone page: done, or why not in words for the phone.
+    pub fn press(&mut self, press: &Press) -> Result<(), String> {
+        match press {
+            Press::ReadShop => {
+                if self.account.is_none() {
+                    return Err("The app doesn't know whose shop to read yet. On your PC, \
+                                open the Market's My shop tab once."
+                        .into());
+                }
+                if !self.may_ask {
+                    return Err("Not in a scripted run.".into());
+                }
+                // Not cut short from afar: the site's limits are the same.
+                if let Some(f) = &self.failed
+                    && self.not_before.is_some_and(|at| Instant::now() < at)
+                {
+                    return Err(f.text());
+                }
+                let now = SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                if self
+                    .shop()
+                    .is_some_and(|s| now.saturating_sub(s.read) < JUST_READ)
+                {
+                    return Err("It was read just now. Try again in a minute.".into());
+                }
+                if self.reading.is_none() {
+                    self.read_now();
+                }
+                self.unseen = Some(Instant::now());
+                Ok(())
+            }
+            Press::Sold { id, sold } => {
+                let shop = self.shop_mut().filter(|s| {
+                    // Answered on the PC meanwhile, or another account's.
+                    s.gone.iter().any(|g| g.item.listing.id == *id)
+                });
+                let Some(shop) = shop else {
+                    return Err("That item isn't asked about any more.".into());
+                };
+                shop.answer(id, *sold);
+                self.save();
+                Ok(())
+            }
+        }
+    }
+
+    /// A pressed button is one reading now, unless a wait is on.
+    fn read_now(&mut self) {
+        self.read_at = Instant::now().checked_sub(shop::READ_AGAIN);
+        if self.read_at.is_none()
+            && let Some(shop) = self.shop_mut()
+        {
+            // A PC up for less than that long has no such instant.
+            shop.read = 0;
+        }
+        if self.failed.is_none() {
+            self.not_before = None;
+        }
     }
 
     /// When to look again (an idle overlay doesn't redraw by itself).
@@ -578,17 +661,7 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) {
         });
     }
     if read_again {
-        // A pressed button is one reading now, unless a wait is on.
-        s.read_at = Instant::now().checked_sub(shop::READ_AGAIN);
-        if s.read_at.is_none()
-            && let Some(shop) = s.shop_mut()
-        {
-            // A PC up for less than that long has no such instant.
-            shop.read = 0;
-        }
-        if s.failed.is_none() {
-            s.not_before = None;
-        }
+        s.read_now();
     }
 }
 
@@ -808,6 +881,38 @@ mod tests {
         s.pause = Duration::ZERO;
         s.configure(Some("Me#1".into()), "");
         s
+    }
+
+    /// The phone's reading goes on with the tab not shown, until every item
+    /// is priced, and isn't started again within the minute.
+    #[test]
+    fn the_phone_has_the_shop_read_unseen_until_all_is_priced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = ShopTab::new(dir.path(), false, true);
+        s.pause = Duration::ZERO;
+        assert!(s.press(&Press::ReadShop).is_err(), "whose shop?");
+        s.configure(Some("Me#1".into()), "");
+        assert!(!s.wanted_unseen());
+        assert_eq!(s.press(&Press::ReadShop), Ok(()));
+        let now = SystemTime::now();
+        assert_eq!(s.next_ask(now), Some(Ask::Read("Me#1".into())));
+        s.read("Me#1", "", Ok(quote(&["a"])), now);
+        assert!(s.wanted_unseen(), "still to price");
+        assert!(matches!(s.next_ask(now), Some(Ask::Price(_))));
+        s.priced("a", Ok((None, None)), now);
+        assert_eq!(s.next_ask(now), None);
+        assert!(!s.wanted_unseen());
+        assert!(s.press(&Press::ReadShop).is_err(), "just read");
+        // It left: asked about, and answered once. (An id of another length
+        // is another item level: an equal item would count as this one moved.)
+        s.read("Me#1", "", Ok(quote(&["bb"])), now);
+        let sold = Press::Sold {
+            id: "a".into(),
+            sold: true,
+        };
+        assert_eq!(s.press(&sold), Ok(()));
+        assert!(s.press(&sold).is_err());
+        assert!(!s.wanted_unseen(), "an answer sends nothing");
     }
 
     /// The shop is read once, then an item at a time.

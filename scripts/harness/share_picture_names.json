@@ -1,0 +1,14 @@
+{
+  "about": "A picture of the Market's My shop has the account's name covered (its pixels painted over), found in the box it was typed in.",
+  "steps": [
+    {"market": "My shop"},
+    {"wait": "ready"},
+    {"click": {"role": "TextInput", "nth": 1}},
+    {"type": "Me#1234"},
+    {"expect_state": {"path": "/picture", "equals": null}},
+    {"picture": "share-shop.png"},
+    {"expect_state": {"path": "/picture/any_covered", "equals": true}},
+    {"expect_state": {"path": "/picture/with_names", "equals": false}},
+    {"shot": "share-shop-screen.png"}
+  ]
+}

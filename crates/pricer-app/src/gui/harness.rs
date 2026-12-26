@@ -66,6 +66,10 @@
 //!   {"scroll": [0, -120]},            // the wheel, where the pointer is (negative: down)
 //!   {"type": "divine"}, {"key": "Enter"}, {"key": "ctrl+a"},
 //!   {"shot": "panel.png"},            // the window's rendered frame
+//!   {"window": "Items"},              // from now on the app's real windows, on the run's
+//!                                     // screen, with this tab up (not in the panel: to
+//!                                     // look at, the other steps don't reach it)
+//!   {"window_shot": {"tab": "Items", "to": "items.png"}},  // that window as drawn (no screen needed)
 //!   {"tree": "widgets.json"},         // every labelled or clickable widget: role, label, value, bounds
 //!                                     // (`.txt`: one line a widget, easier to read)
 //!   {"state": "state.json"},          // the app's own state: item, content, plan, quotes, market
@@ -89,6 +93,12 @@
 //!   {"clipboard": "some text"},       // put on the run's own clipboard, which Copy rotation
 //!                                     // and Paste rotation use (never the PC's); what's on
 //!                                     // it is the state's /clipboard
+//!   {"picture": "sent.png"},          // the picture the camera button copied, as copied
+//!                                     // (never on the PC's clipboard; the state's /picture
+//!                                     // says what it covered). With none copied it takes one
+//!                                     // itself: screens drawn in the panel have no camera
+//!   {"picture_of": {"tab": "Items", "to": "sent.png"}}, // the camera of that tab's real window
+//!                                     // pressed (after `window`), and what it copied
 //!   {"pob_build": "Z:/none.xml"},     // the build file or folder in use from now on
 //!   // The stand-in sites (only under harness_mock.py / harness_suite.py):
 //!   {"mock": {"faults": [{"on": "/search", "status": 429, "retry_after": 30, "times": 1}]}},
@@ -304,6 +314,15 @@ pub enum Step {
     Type(String),
     Key(String),
     Shot(PathBuf),
+    /// The app's real windows from now on, not their screens in the panel,
+    /// with this tab up. The widgets the other steps read and click are
+    /// still the panel's: this is to look at a window, frame and all.
+    Window(String),
+    /// A picture of the window that tab is in, as it is on the screen.
+    WindowShot {
+        tab: String,
+        to: PathBuf,
+    },
     Tree(PathBuf),
     State(PathBuf),
     Expect(Target),
@@ -324,6 +343,15 @@ pub enum Step {
     /// Puts this text on the run's own clipboard (`App::harness_clipboard`),
     /// as though the user had copied it somewhere.
     Clipboard(String),
+    /// The same as [`Step::Picture`], taken of the app's real window with
+    /// that tab (after a `window` step).
+    PictureOf {
+        tab: String,
+        to: PathBuf,
+    },
+    /// Writes the picture the camera button copied to a file, taking one of
+    /// the panel first if there is none.
+    Picture(PathBuf),
     /// Tells the stand-in sites how to answer from now on (only under
     /// `harness_mock.py`/`harness_suite.py`): `scenario`, `results`,
     /// `forget` (the requests seen so far) and `faults` (see `mock_sites.py`).
@@ -354,6 +382,10 @@ pub enum Step {
     /// `pricer_core::pob::Change`), or `"undo"`, `"redo"`, `"save"`,
     /// `"drop"`. Needs PoB; the open panel compares again after it.
     PobPlan(serde_json::Value),
+    /// A press on the phone page that the overlay carries out: `"read_shop"`
+    /// or `{"sold": {"id": "S0", "sold": true}}`. (Its server, and signing in,
+    /// have tests of their own: `phone/server.rs`.)
+    Phone(crate::phone::Press),
 }
 
 /// What a `pob_plan` step asks the PoB helper.
@@ -1510,6 +1542,10 @@ impl Harness {
                 }
                 Err(e) => self.fail(app, ctx, e),
             },
+            Step::Phone(press) => {
+                app.phone.press(press);
+                self.next("");
+            }
             Step::ClientLog(lines) => match client_log_append(&lines) {
                 Ok(path) => self.next(&format!("{} lines -> {path}", lines.len())),
                 Err(e) => self.fail(app, ctx, e),
@@ -1905,6 +1941,28 @@ impl Harness {
                 let path = self.path(&path);
                 self.request_shot(ctx, path);
             }
+            Step::Window(tab) => {
+                if app.show_real_window(&tab) {
+                    self.next(&tab);
+                } else {
+                    self.fail(app, ctx, format!("no window has a tab {tab:?}"));
+                }
+            }
+            Step::WindowShot { tab, to } => {
+                let path = self.path(&to);
+                match app.window_picture(&tab) {
+                    Some(image) => match super::preview::save_png(&image, &path, false) {
+                        Ok(()) => self.next(&path.display().to_string()),
+                        Err(e) => self.fail(app, ctx, e),
+                    },
+                    // It may not be up, or not painted, yet.
+                    None if elapsed < FIND_TIMEOUT => ctx.request_repaint(),
+                    None => {
+                        app.window_shot = None;
+                        self.fail(app, ctx, format!("no window with {tab:?} was drawn"));
+                    }
+                }
+            }
             Step::Tree(path) => {
                 let path = self.path(&path);
                 // `.txt`: one line a widget, for reading; else JSON.
@@ -1940,6 +1998,41 @@ impl Harness {
             Step::Clipboard(text) => {
                 app.harness_clipboard = Some(text);
                 self.next("");
+            }
+            Step::PictureOf { tab, to } => {
+                let Some(window) = super::App::window_of_tab(&tab) else {
+                    return self.fail(app, ctx, format!("no window has a tab {tab:?}"));
+                };
+                // The camera pressed once: one taken before is another's.
+                if self.phase == 0 {
+                    super::picture::ask_of(ctx, window);
+                    self.phase = 1;
+                    return;
+                }
+                let path = self.path(&to);
+                match app.picture_copied(ctx) {
+                    Some(image) => match super::preview::save_png(&image, &path, false) {
+                        Ok(()) => self.next(&path.display().to_string()),
+                        Err(e) => self.fail(app, ctx, e),
+                    },
+                    None if elapsed < FIND_TIMEOUT => ctx.request_repaint(),
+                    None => self.fail(app, ctx, format!("no picture of {tab:?} was taken")),
+                }
+            }
+            Step::Picture(path) => {
+                let path = self.path(&path);
+                match app.picture_copied(ctx) {
+                    Some(image) => match super::preview::save_png(&image, &path, false) {
+                        Ok(()) => self.next(&path.display().to_string()),
+                        Err(e) => self.fail(app, ctx, e),
+                    },
+                    None if elapsed < FIND_TIMEOUT => {
+                        if !super::picture::asked(ctx) {
+                            super::picture::ask(ctx);
+                        }
+                    }
+                    None => self.fail(app, ctx, "no picture was taken".into()),
+                }
             }
             Step::PobBuild(place) => {
                 crate::pob::set_place(place.clone());
@@ -2052,6 +2145,7 @@ impl Harness {
             Step::ExpectState(check) => {
                 let mut dump = state(app);
                 dump["links_opened"] = json!(self.opened);
+                dump["picture"] = app.picture_state(ctx);
                 match check.holds(&dump) {
                     Ok(()) => self.next(&check.path),
                     Err(why) if elapsed > FIND_TIMEOUT => self.fail(app, ctx, why),
@@ -2079,6 +2173,7 @@ impl Harness {
                 let path = self.path(&path);
                 let mut dump = state(app);
                 dump["links_opened"] = json!(self.opened);
+                dump["picture"] = app.picture_state(ctx);
                 let bytes = serde_json::to_vec_pretty(&dump).unwrap_or_default();
                 match std::fs::write(&path, bytes) {
                     Ok(()) => self.next(&path.display().to_string()),
@@ -2271,6 +2366,7 @@ fn market_tab(name: &str) -> Option<usize> {
         "my shop" => Some(super::market::SHOP),
         "stash search" => Some(super::market::STASH),
         "flips" => Some(super::market::FLIPS),
+        "price charts" => Some(super::market::CHARTS),
         _ => tabs
             .iter()
             .position(|t| Some(t) == pricer_core::market::tab(name)),
@@ -2455,6 +2551,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "league": c.league,
             "display_currency": c.display_currency,
             "match_base_type": c.match_base_type,
+            "phone_page": c.phone_page,
             "quick_mods": c.quick_mods,
             "collapse_listings": c.collapse_listings,
             "market_favourites": c.market_favourites,
@@ -2538,6 +2635,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "stash": m.stash.state(),
         // The Flips tab: its finds, its note and the currency list.
         "flips": m.flips.state(),
+        // The Price charts tab: the item shown and its days.
+        "charts": m.charts.state(),
         "live_alerts": m.live.len(),
         "live": live,
         "session": app.session.is_some(),
@@ -2599,6 +2698,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "settings_open": app.settings.is_some(),
         // The Settings' own status lines, apart: "No session saved." is
         // always shown and holds "saved.", so text alone can't tell a save.
+        // The phone page: served or not, phones signed in, the last answer.
+        "phone": app.phone.state(),
         "settings": app.settings.as_ref().map(|s| json!({
             "status": s.status,
             "session_status": s.session_status,

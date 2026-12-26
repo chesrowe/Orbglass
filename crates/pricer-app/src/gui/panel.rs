@@ -698,6 +698,14 @@ fn links_and_close(ui: &mut Ui, item: Option<&ParsedItem>) -> Option<Action> {
     {
         action = Some(Action::Close);
     }
+    // Not on a notice or a scripted run's other screens. Its note hangs
+    // below the title: a short panel's window grows for it, as for a tip.
+    if item.is_some()
+        && let Some(bottom) = super::picture::button(ui, CLOSE_SIDE)
+    {
+        let id = egui::Id::unique(TOOLTIP_BOTTOM);
+        ui.ctx().data_mut(|d| d.insert_temp(id, bottom + 6.0));
+    }
     if let Some(item) = item
         && pricer_core::craft::item::refuses(item).is_none()
         && title_link(ui, "Craft", "Open the item in the crafting simulator").clicked()
@@ -1028,6 +1036,7 @@ fn bulk_offers(ui: &mut Ui, q: &BulkQuote, tab: &mut usize, icons: &mut Icons) -
 }
 
 fn offer_details(ui: &mut Ui, o: &BulkOffer) {
+    super::picture::name(ui.ctx(), &o.account);
     ui.label(RichText::new(&o.account).strong());
     ui.label(match o.seller {
         Seller::Online => "Seller online",
@@ -1070,16 +1079,16 @@ pub(super) fn chart(
     trend: &pricer_core::ninja::Sparkline,
     size: egui::Vec2,
     color: Color32,
-) {
+) -> egui::Response {
     let points: Vec<(usize, f64)> = trend
         .data
         .iter()
         .enumerate()
         .filter_map(|(i, v)| v.map(|v| (i, v)))
         .collect();
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     if points.len() < 2 {
-        return;
+        return response;
     }
     // The week starts at 0%: the chart spans that and every point.
     let low = points.iter().map(|p| p.1).fold(0.0, f64::min);
@@ -1095,6 +1104,7 @@ pub(super) fn chart(
     let line: Vec<egui::Pos2> = points.iter().copied().map(at).collect();
     ui.painter()
         .add(egui::Shape::line(line, egui::Stroke::new(1.5, color)));
+    response
 }
 
 fn age(age: Duration) -> String {

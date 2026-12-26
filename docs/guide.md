@@ -459,6 +459,20 @@ see both at once; closing that window (or its "Put back" button) puts the
 tab back. A search goes on while you look at another tab or close the
 window: its tab and the menu's row say "working", then "ready".
 
+### Share a picture
+
+Every window has a small camera in its title bar, and the price panel one
+beside its x. Press it and a picture of that window, as you see it, is on the
+clipboard: paste it into Discord or anywhere else with Ctrl+V. The note that
+comes up also saves it as a file (in your Pictures, in the folder Orbglass).
+
+Names are covered in the picture: account names (sellers' and your own), your
+characters, email addresses and your Windows user name. So is the code that
+adds a phone to the phone page. When a name was
+covered, the note has **Copy with names** for that one picture; the next one
+has them covered again. Words you wrote yourself, such as a build's notes, are
+only covered where they hold one of those names, so look before you send.
+
 ### Market at a glance
 
 "Market at a glance" in the menu button's list (or
@@ -597,6 +611,29 @@ gold.
 
 For agents: `poe2-pricer flips --spend "5 divine" --looks 4 [--json]` and
 `poe2-pricer flips --currency`.
+
+### Phone page
+
+Look in from your phone while you're away: how your long search is doing
+(with Pause, Resume, Stop and Continue), your shop and what may have sold,
+and what the upgrade hunter and the flip finder found. The PC has to be on
+with the app running.
+
+It needs [Tailscale](https://tailscale.com/download), a separate free program
+that doesn't come with this app. It links your own PC and phone privately, so
+the page is never on the internet and nobody else can reach it. To set it up,
+open Settings and find "Phone page":
+
+1. Press **Turn on the phone page**, then **Get Tailscale**. Install it and
+   sign in.
+2. Install the Tailscale app on your phone (App Store or Google Play) and
+   sign in with the same account.
+3. Press **Add a phone** and point the phone's camera at the square, or open
+   the address shown and type the code. The phone stays signed in; "Forget
+   all phones" signs every phone out.
+
+The page never shows a password, key or session, and can't buy or travel.
+"Look again" on the shop has the PC read it, within the same limits as the My shop tab.
 
 ### Stash search
 
@@ -1452,7 +1489,9 @@ in the optimizer). Optional hotkey:
 `skills_hotkey`.
 
 **Items (PoB's Items tab):** My character's Items tab opens Path of Building's Items tab for the character you're
-playing: what each slot wears, in its rarity's colour. Hover an item for
+playing: what each slot wears, in its rarity's colour, with the game's
+inventory beside the list when the window is wide enough (a slot clicked in
+it is shown in the list). Hover an item for
 PoB's own tooltip, with what taking it off would change. "Wear..." puts
 another of the build's items in a slot (PoB's tooltip says what it would
 change), "Take off" empties one, and an item copied from the game
@@ -1884,6 +1923,15 @@ From the command line: `poe2-pricer optimize --long` (the same options as
 found, `--no-pause`), `poe2-pricer optimize --long --status` and
 `poe2-pricer optimize --long --stop`. It's kept in
 `<cache>/pob-calc/long/`.
+"Pause" beside Stop holds a running search until "Resume" (it keeps its
+memory, about 1 GB a worker; Stop gives that back).
+`poe2-pricer long-search` steers searches from the command line, whoever
+started them: `status`, `stop`, `pause`, `resume`, `continue` (also one
+that died: the PC restarted, it was killed) and `restart` (`--fresh`: from
+nothing, the old finds kept in a file beside it). Each waits until it has
+happened; `--search ID` says which when there are several, `--json` is for
+programs. A search started this way is a program of its own: it goes on
+when the terminal, or the app that ran the command, closes.
 
 **Next passives (where to put your passive points):** beside the passive
 tree (untick "Next passives" to hide it), the passives your Path of Building build's tree can reach within a
@@ -2267,6 +2315,9 @@ round close button (brighter under the pointer, darker when pressed), and
 so do the app's other windows, which
 have the app's own title bar instead of Windows' frame: drag it to move
 the window, double-click it to maximize, drag an edge or corner to resize.
+They wear the game's art too: its title bar, its stash's tabs with a picture
+on each, its frame with the ornate corners, its symbols beside your
+defences, and its green button for the main thing a window does.
 Every window folds up to its title bar with the arrow beside the close
 button, to be out of the way without closing it; the arrow again (or a
 double-click on the bar) opens it out to the size it had. What it is working
@@ -2295,6 +2346,7 @@ poe2-pricer check --file item.txt       # price it; --league, --json, --bulk, --
 poe2-pricer market --tab Omens          # Market at a glance: a poe.ninja category, dearest first
 poe2-pricer shop --account Name#1234     # what that account has for sale (for agents; --price judges each)
 poe2-pricer trade-search --name "Seske's Spoon" --corrupted --sockets 3  # a quick trade search by hand (for agents)
+poe2-pricer phone                       # the phone page without the overlay, on this PC only (for agents; prints a sign-in code)
 poe2-pricer loot-filter                 # write the loot filter once, as its window sets it (--out elsewhere, --scan-bases)
 poe2-pricer backtest collect --out dir --categories weapon.dagger  # sample real rare listings (slow: a search and a fetch a minute)
 poe2-pricer backtest run --sample dir   # replay checks against the sample, offline: scores and per-mod evidence
@@ -2442,6 +2494,8 @@ key (`alert_move_pct: invalid type …`).
 | `upgrade_budget` | `""` | The most to pay for one, such as `3 divine` (exalted, chaos or divine); empty = no looks |
 | `upgrade_least` | `5` | The least an upgrade must gain, in percent, 1 to 100 |
 | `upgrade_skip` | `[]` | Slots not looked at ("Slots..." beside it) |
+| `phone_page` | `false` | Serve the phone page (Settings > Phone page), to this PC and, through Tailscale, your own devices |
+| `phone_port` | `8471` | The port it is served on, on this PC only |
 | `flip_watch` | `false` | Look for things for sale too cheap in the background (the tick in the Market's Flips tab) |
 | `flip_spend` | `""` | The most to pay for one, such as `5 divine` (exalted, chaos or divine); empty = no looks |
 | `flip_profit` | `"1 divine"` | The least one must make, sold for a little under the next cheapest |

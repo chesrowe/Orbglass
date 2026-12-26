@@ -1165,6 +1165,16 @@ Its list is a tab of Progress, beside the Road to 100.
       keyboard; a click elsewhere in the window, changing tab or closing the
       window gives it back to the game.
 
+- [ ] (Harness, `real_windows`; its art needs the game's files and Path of
+      Building) The windows wear the game's art: its title bar with the name
+      in the middle, its tabs with a picture each and the open one light, a
+      frame with corners round the tab, the symbols beside the defences.
+- [ ] My character's Items: the worn items lie as in the game's inventory;
+      hovering one shows PoB's tooltip, a click lights its row in the list.
+      A window too narrow for both shows the list alone.
+- [ ] A window folded to its bar: the name isn't cut off or under the
+      buttons.
+
 ### Next passives
 
 - [ ] (Harness, `passives`) Beside the passive tree, the list shows the
@@ -1938,6 +1948,10 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] With a long search started from the window running, let the overlay
       update itself (or quit and start it again): the search keeps
       running (the strip says running, `optimize --long --status` agrees).
+- [ ] With that search running: Pause in its strip, and it says "paused"
+      and uses no CPU; Resume, and it goes on. From a terminal,
+      `poe2-pricer long-search restart`, then close the terminal: the strip
+      still says running.
 - [ ] On your own character: start a long search for Poison DPS over your
       skill rotation, play: the game stays smooth (it pauses while the
       game is in front), and the strip says "paused" then "running" when you
@@ -2171,6 +2185,21 @@ Claude. What needs a person, and a real key (it costs money):
 - [ ] The bug report service, once set up (`relay/README.md`): a report arrives
       as an issue labelled `from-app`.
 
+### Share a picture (the camera on every window)
+
+The harness script `share_picture` presses it on the price panel and checks
+that names are covered; it never touches the PC's clipboard. By hand:
+
+- [ ] On the price panel and on each window: the camera, then Ctrl+V in
+      Discord and in Paint. The picture is the whole window, sharp, with
+      neither the note nor a tip in it, and the panel opens nothing by itself
+      (the app's own copy isn't priced).
+- [ ] With part of the window behind another program or off the screen, the
+      picture still has all of it.
+- [ ] My shop and a Bulk offers tip: account names are covered; "Copy with
+      names" shows them. "Save as a file", then "Open the folder".
+- [ ] At 125% and 150% scaling the covers sit on the names.
+
 ### Flips (the Market's Flips tab)
 
 - [ ] On the real trade site: with a limit set, an evening's looks find rares
@@ -2252,6 +2281,20 @@ Claude. What needs a person, and a real key (it costs money):
       worn (PoB shows it there after opening the build again), and the
       old file is in the cache's `pob-calc/backups`.
 
+## Phone page
+
+- [ ] (Harness, `phone_page`) Off until turned on in the Settings, which say
+      it needs Tailscale and link its download page; "Add a phone" shows a
+      square and a code; the shop is read and priced with the Market closed.
+- [ ] With real Tailscale on the PC and the phone: step 1 turns from "Get
+      Tailscale" to signed in by itself, the phone's camera opens the page
+      from the square and is signed in, on mobile data too.
+- [ ] After a restart of the PC, and after an update of the app, the page
+      opens on the phone again with nothing pressed.
+- [ ] Pause, Resume, Stop and Continue on the phone do what they say to a
+      long search running on the PC.
+- [ ] "Turn off the phone page": the phone can't open it any more.
+
 ## M7: release (to come)
 
 - [x] The release `.exe` runs on a PC without Rust installed.
@@ -2286,3 +2329,7 @@ Claude. What needs a person, and a real key (it costs money):
   debuff (Poisoned, Necrotic Poison, Hindered...) the game's symbol, and
   none is the wrong picture. After a game patch, that they're still there
   (a renamed picture leaves only the words).
+- [ ] The Market's Price charts tab (2026-12-26) on the real site: pick an
+      omen from the list, click its rows and a small chart on another tab;
+      the price now agrees with the game's exchange, about. (The
+      `price_charts` script runs it on the stand-in.)

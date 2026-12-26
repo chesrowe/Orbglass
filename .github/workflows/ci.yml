@@ -77,6 +77,8 @@ jobs:
       - run: cargo test --workspace
       # The licence texts inside the program, against Cargo.lock.
       - run: python3 scripts/third_party.py --check
+      # What watches over all the other tests (test-guard.yml), on its own.
+      - run: python3 -I scripts/test_guard_tests.py
       # The bug report relay (JavaScript, for Cloudflare): nothing to install.
       - run: npm test
         working-directory: relay
@@ -194,6 +196,10 @@ jobs:
            7z x -omesa "$file" x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null)
           cp "$RUNNER_TEMP"/mesa/x64/*.dll target/debug/
           cargo test -p pricer-app --test standin_game -- --ignored --nocapture
+      # It puts its own process in a job, so it can't share one with other
+      # tests.
+      - name: A long search outlives what started it
+        run: cargo test -p pricer-app --bin poe2-pricer a_search_started_in_a_job -- --ignored --nocapture
       # Tells release.yml this very code passed (see scripts/tested_key.py).
       # A pull request is checked out here as merged into main, so that is
       # what main holds after the merge, unless something else got in first.

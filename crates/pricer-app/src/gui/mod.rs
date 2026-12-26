@@ -18,6 +18,7 @@ mod build_history;
 mod calcs;
 mod campaign;
 mod capture;
+mod charts;
 mod checkup;
 mod clip;
 mod craft;
@@ -40,6 +41,8 @@ mod no_build;
 mod optimizer;
 mod pack_grid;
 mod panel;
+mod phone;
+mod picture;
 mod placed;
 mod pob_config;
 mod preview;
@@ -341,6 +344,8 @@ struct App {
     /// The account signed in to GGG, for the My shop tab, and when it was
     /// looked up.
     shop_signed_in: Option<(Instant, Option<String>)>,
+    /// The page on the player's phone, while its setting is on.
+    phone: phone::PhonePage,
     /// The crafting simulator: its window's state.
     craft: craft::Craft,
     /// The simulator's window has the exe's icon.
@@ -487,6 +492,11 @@ struct App {
     imported_for: Option<String>,
     /// What the Settings drawn in the panel (a harness run) asked for.
     settings_clicked: Option<settings::Outcome>,
+    /// A harness run that asked for the app's real windows, not their
+    /// screens in the panel ([`App::in_panel`]).
+    real_windows: bool,
+    /// A window whose picture a script wants, and where it goes.
+    window_shot: Option<(menu::Entry, shell::WindowShot)>,
     /// How far a scripted run moves the panel's window from where it is
     /// laid out (on the main monitor) to its `--screen`; (0, 0) otherwise.
     stage: (i32, i32),
@@ -557,7 +567,7 @@ impl App {
         // background themselves, and egui otherwise follows a light Windows
         // into dark words on it (seen in the test runs' pictures).
         ctx.set_theme(egui::Theme::Dark);
-        ctx.set_visuals(egui::Visuals::dark());
+        ctx.set_visuals(look::visuals());
         // The size is the Settings' UI scale alone: Ctrl+ and Ctrl- would
         // change it unsaved, and the next frame would put it back.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -660,9 +670,12 @@ impl App {
             preview: None,
             harness: None,
             stage,
+            real_windows: false,
+            window_shot: None,
             market: market::Market::new(shop, stash, flips),
             gem_scan,
             shop_signed_in: None,
+            phone: phone::PhonePage::new(&cache_dir, scripted, read_only),
             craft: craft::Craft::new(),
             craft_iconed: false,
             craft_window: Placed::default(),
@@ -1360,6 +1373,11 @@ impl App {
             ToUi::FlipLooked { watch, result } => self.market.flips.looked(*watch, result),
             ToUi::CurrencyFlips { made_for, result } => {
                 self.market.flips.currency_came(&made_for, result);
+            }
+            ToUi::PriceHistory { ask, result } => {
+                self.market
+                    .charts
+                    .came(&ask, result.map(|q| *q), std::time::Instant::now());
             }
             ToUi::ShopPriced { id, result } => {
                 self.market
@@ -2064,7 +2082,9 @@ impl App {
                                             .show(ui, |ui| {
                                                 self.settings_clicked = Some(settings::contents(
                                                     ui,
+                                                    true,
                                                     s,
+                                                    &mut self.phone,
                                                     &self.paths,
                                                     &status,
                                                 ));
@@ -2172,6 +2192,7 @@ impl App {
 
         // Size the window to the panel (its scroll bar too), at its saved place.
         let panel_rect = shown.response.rect;
+        picture::finish(&ctx, panel_rect);
         let px = |points: f32| (points * ppp).ceil() as i32;
         let panel_size = (px(panel_rect.width()), px(panel_rect.height()));
         // Placed by the panel alone, so a tooltip never moves it (out from
@@ -2669,6 +2690,7 @@ fn searched(content: &mut Content, result: Result<Box<TradeQuote>, NetError>) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.keep_pictures(&ctx);
         self.keep_window_hotkeys();
         self.keep_recap_key();
         self.keep_timer_key();
@@ -2992,6 +3014,7 @@ impl eframe::App for App {
             self.harness = Some(harness);
         }
         self.do_window_asks();
+        self.keep_phone_page(&ctx);
         self.show_menu(&ctx);
         self.show_market(&ctx);
         self.show_craft(&ctx);
@@ -3003,6 +3026,7 @@ impl eframe::App for App {
         self.show_trader(&ctx);
         self.show_upgrades(&ctx);
         self.show_flips(&ctx);
+        self.ask_for_charts();
         self.show_ask(&ctx);
         self.show_checkup(&ctx);
         self.show_sheet(&ctx);
@@ -3060,6 +3084,10 @@ impl App {
             market::MarketUse::Clear => {
                 self.market.history = Default::default();
                 self.save_history();
+            }
+            market::MarketUse::ShowChart(key) => {
+                self.market.charts.key = key;
+                self.market.show_tab(market::CHARTS);
             }
             market::MarketUse::Seen => self.market.seen(),
             market::MarketUse::Settings => self.open_settings(),
@@ -3607,7 +3635,7 @@ impl App {
 
     fn show_settings(&mut self, ctx: &egui::Context) {
         // A harness run draws the Settings in the panel.
-        let outcome = if self.harness.is_some() {
+        let outcome = if self.in_panel() {
             self.settings_clicked.take()
         } else if self.settings.is_some() && self.on_screen(menu::Entry::Settings) {
             let status = hotkeys_status(&self.hotkey_status, &self.window_hotkey_status);
@@ -3617,7 +3645,14 @@ impl App {
                     return;
                 };
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    outcome = Some(settings::contents(ui, s, &app.paths, &status));
+                    outcome = Some(settings::contents(
+                        ui, // Its window's title says it.
+                        false,
+                        s,
+                        &mut app.phone,
+                        &app.paths,
+                        &status,
+                    ));
                 });
             });
             outcome
@@ -3793,6 +3828,12 @@ impl App {
                         .install_update(self.config().contact_email, *release, exe.clone());
                 }
                 self.settings = Some(settings);
+            }
+            settings::Outcome::PhonePage(on) => {
+                // Put back first: an open Settings window gets the change too,
+                // so that its Save doesn't undo it.
+                self.settings = Some(settings);
+                self.change_config("the phone page", |c| c.phone_page = on);
             }
             settings::Outcome::OpenUrl(url) => {
                 if let Some(harness) = &mut self.harness {
@@ -4194,104 +4235,21 @@ fn restart_waits_for(
     .find_map(|(busy, what)| busy.then_some(what))
 }
 
-/// Starts `poe2-pricer optimize --long` on `build` with the window's
-/// set-up `ask` (written beside the long search's state for the program
-/// to read), headless and detached from the overlay: closing the overlay,
-/// or an update restarting it, doesn't end it. Its output goes to a log
-/// file beside its state.
+/// Starts a long search of `build` with the window's set-up `ask`
+/// ([`crate::long_start`]), noted for [`stop_long_searches_started`].
 fn start_long_search(
     paths: &crate::paths::Paths,
     build: &std::path::Path,
     ask: &pricer_core::optimize::OptimizeRequest,
 ) -> anyhow::Result<()> {
-    use anyhow::Context;
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-    let state = crate::long_search::state_path(&paths.cache_dir, build, ask);
-    let dir = state.parent().context("no folder for the long search")?;
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let ask_file = state.with_extension("ask.json");
-    std::fs::write(&ask_file, serde_json::to_string_pretty(ask)?)
-        .with_context(|| format!("writing {}", ask_file.display()))?;
-    let log = std::fs::File::create(state.with_extension("log"))
-        .context("creating the long search's log")?;
-    // Windows hands a new process every handle of ours marked inheritable,
-    // whatever its own stdio: the overlay's stdout and stderr (a pipe, when
-    // something such as harness_mock.py reads them) went to the long search
-    // too, and whoever waited for that pipe to close waited on a search
-    // that runs for days (found on Ches's PC). The overlay needs no child
-    // to inherit them: its helpers get pipes of their own.
-    keep_our_stdio_to_ourselves();
-    let exe = long_search_exe(&paths.cache_dir)?;
-    std::process::Command::new(exe)
-        .arg("--config")
-        .arg(&paths.config_file)
-        .arg("--cache-dir")
-        .arg(&paths.cache_dir)
-        .arg("optimize")
-        .arg("--file")
-        .arg(build)
-        .arg("--long")
-        .arg("--ask-file")
-        .arg(&ask_file)
-        .stdin(std::process::Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS | BELOW_NORMAL_PRIORITY_CLASS)
-        .spawn()
-        .context("starting Orbglass's optimize --long")?;
+    let options = crate::long_start::Options::default();
+    let started =
+        crate::long_start::start(&paths.config_file, &paths.cache_dir, build, ask, &options)?;
     LONG_STARTED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(state);
+        .push(started.state);
     Ok(())
-}
-
-/// The program a long search runs from: a copy of this one, kept in the
-/// long searches' folder (`bin/poe2-pricer-<version>.exe`), not the
-/// overlay's own file. Ches (2026-12-19): an update stopped his
-/// optimizer, and a long search must run on through the overlay's
-/// self-updates and restarts. The overlay's own exe is renamed and
-/// replaced by an update (and its old file deleted at the next one), and
-/// the search starts helpers from its own program again every 12 hours
-/// and when the build changes; its own copy is never touched by an
-/// update. Copies of other versions are deleted when nothing runs them
-/// (Windows refuses to delete a running program, which keeps those).
-fn long_search_exe(cache_dir: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
-    use anyhow::Context;
-    let ours = std::env::current_exe().context("finding Orbglass")?;
-    let bin = crate::long_search::dir(cache_dir).join("bin");
-    std::fs::create_dir_all(&bin).with_context(|| format!("creating {}", bin.display()))?;
-    let name = format!("poe2-pricer-{}.exe", env!("CARGO_PKG_VERSION"));
-    let copy = bin.join(&name);
-    if let Ok(list) = std::fs::read_dir(&bin) {
-        for entry in list.flatten() {
-            if entry.file_name().to_string_lossy() != name {
-                let _ = std::fs::remove_file(entry.path());
-            }
-        }
-    }
-    // The same size as ours: copied whole (a copy cut short by a crash
-    // would be the wrong size and is made again).
-    let same = |a: &std::path::Path, b: &std::path::Path| matches!((std::fs::metadata(a), std::fs::metadata(b)), (Ok(x), Ok(y)) if x.len() == y.len());
-    if !same(&ours, &copy) {
-        // Written beside, then renamed in: never a half-written program
-        // under the name a search starts.
-        let part = bin.join(format!("{name}.part"));
-        std::fs::copy(&ours, &part)
-            .with_context(|| format!("copying Orbglass to {}", part.display()))?;
-        if let Err(e) = std::fs::rename(&part, &copy) {
-            // A copy of this version running already (same name, can't be
-            // replaced): it's the same program, use it.
-            let _ = std::fs::remove_file(&part);
-            if !copy.exists() {
-                return Err(e).with_context(|| format!("putting {} in place", copy.display()));
-            }
-        }
-    }
-    Ok(copy)
 }
 
 /// The long searches this run of the app started (their state files),
@@ -4310,28 +4268,6 @@ fn stop_long_searches_started() {
         if let Err(e) = crate::long_search::ask_stop(&state) {
             tracing::warn!(error = format!("{e:#}"), "asking a long search to stop");
         }
-    }
-}
-
-/// Marks this process's standard handles not to be inherited (see
-/// start_long_search).
-fn keep_our_stdio_to_ourselves() {
-    use std::os::windows::io::AsRawHandle;
-    use windows::Win32::Foundation::{
-        HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation,
-    };
-    for raw in [
-        std::io::stdin().as_raw_handle(),
-        std::io::stdout().as_raw_handle(),
-        std::io::stderr().as_raw_handle(),
-    ] {
-        if raw.is_null() {
-            continue;
-        }
-        // SAFETY: a handle of this process's own (or a stale value, which
-        // the call refuses); only its inherit flag is changed.
-        let _ =
-            unsafe { SetHandleInformation(HANDLE(raw), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)) };
     }
 }
 
