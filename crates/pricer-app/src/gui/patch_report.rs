@@ -27,7 +27,7 @@ use crate::patch_report::{Ask, Making};
 use crate::pob_copy::Versions;
 
 /// How the note's window is found; never seen.
-const NOTE_TITLE: &str = "poe2-pricer: after a patch";
+const NOTE_TITLE: &str = "Orbglass: after a patch";
 const NOTE_WIDTH: f32 = 420.0;
 
 /// Causes the note names; the tab has them all.

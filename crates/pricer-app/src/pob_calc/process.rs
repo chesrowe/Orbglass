@@ -144,7 +144,7 @@ pub(super) fn our_job() -> Option<windows::Win32::Foundation::HANDLE> {
 /// test binary isn't the program: tests use the one built beside it
 /// (`cargo build` first).
 pub(crate) fn helper_exe() -> Result<PathBuf> {
-    let exe = std::env::current_exe().context("finding poe2-pricer")?;
+    let exe = std::env::current_exe().context("finding Orbglass")?;
     if cfg!(test) {
         let name = format!("poe2-pricer{}", std::env::consts::EXE_SUFFIX);
         // Above the test's own folder: two up (`debug/deps/`), or further

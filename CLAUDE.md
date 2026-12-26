@@ -1,4 +1,11 @@
-# CLAUDE.md: poe2-pricer
+# CLAUDE.md: Orbglass
+
+**The name:** Orbglass since 2026-12-26 (Ches's pick), poe2-pricer before. What a
+player reads says Orbglass. Kept under the old name on purpose, so that nobody
+loses anything: the folders (`paths.rs` says why), the cargo binary, the
+`POE2_PRICER_*` variables, and the loot filter's default file name (players have
+picked that file in the game). The updater finds a release's exe by its ending,
+`-windows-x64.exe`; never change that.
 
 A Windows price-check overlay for Path of Exile 2, in Rust. A hotkey copies
 the item under the cursor (the game's own Ctrl+Alt+C), the app parses it and
@@ -31,7 +38,7 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    trade response. On a 429 or an active penalty, stop all requests of that
    policy until `Retry-After` expires. Never retry in a loop. A wait over 10 s
    is refused ("Rate limited, try again in Ns"), never queued.
-5. **Every request names the app:** `User-Agent: poe2-pricer/<version>
+5. **Every request names the app:** `User-Agent: Orbglass/<version>
    (contact: <email>)`. No request is sent until `contact_email` is set.
 6. **Be gentle with poe.ninja.** Use ETags, keep answers on disk, refresh each
    one at most hourly, and send no more than about 30 requests an hour.
@@ -145,7 +152,8 @@ crates/
     history.rs                         recent checks, kept between runs
     loot_filter/                       the loot filter (ported from MrW Overlay, MIT): NeverSink's
                                        file read (neversink.rs), settings, poe.ninja prices, the
-                                       price rules (rules.rs), looks, the self-check (check.rs),
+                                       price rules (rules.rs), looks (styles.rs, and what the
+                                       player changed of them: looks.rs), the self-check (check.rs),
                                        exceptional bases' prices (exceptional.rs: MrW's published
                                        scan read, our own scan's search and sums), the in-game
                                        reload's timing (reload.rs)
@@ -259,6 +267,7 @@ crates/
     dds.rs, locate.rs                  DDS -> RGBA -> PNG; finding the install
     client_log.rs                      finding and tailing logs/Client.txt
     examples/ui_art/                   takes many of the game's pictures out at once, to choose from
+    sounds.rs                          the loot filter's 16 alert sounds, out of FMOD's bank
     dat.rs, tables.rs                  .datc64 tables; the layouts read, checked on known rows
     craft_tables.rs                    the simulator's tables (mods, bases, orbs' levels,
                                        omens and essences, stat descriptions)
@@ -287,6 +296,8 @@ crates/
     free_memory.rs                     the memory the PC has left (the long search's workers)
     window_tabs.rs                     which of a window's tabs are on screen (lifted out,
                                        hotkeys); gui/shell.rs draws them
+    share_picture.rs                   a picture of a window to send: what a name is (covered in it),
+                                       the picture as the clipboard has them
     clip_watch.rs                      which clipboard changes are the app's own (not priced)
     icons.rs                           currency and item icons: game files -> cache PNGs
     game_ui.rs                         the game's fonts and tooltip art -> cache `ui/`
@@ -375,7 +386,9 @@ crates/
     gui/ (Windows only)                hotkey, capture, panel, tray, settings,
                                        the Market window; app_windows.rs: what each window
                                        asks for and does with an answer, called every frame;
-                                       shell.rs: a window around one screen or several as tabs
+                                       picture.rs: the camera button on every window (names covered;
+                                       say `picture::name` where a seller is drawn, `picture::cover`
+                                       round a screenshot); shell.rs: a window around one screen or several as tabs
                                        (menu::Entry::TABBED): new screens go in one of these;
                                        placed.rs: windows kept where they were left; sheet.rs: the Character window
                                        (PoB's sidebar); stash_search.rs:
@@ -425,7 +438,8 @@ crates/
                                        note after a death, maps.rs: Maps, and boss_timer.rs: Boss times,
                                        with the hourglass over the game); campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
-                                       filter, a tab of the Settings; look.rs:
+                                       filter, a tab of the Settings (loot_looks.rs: its Looks and
+                                       sounds; drop_sound.rs plays a sound); look.rs:
                                        the game's look (game_look): `paint_piece`,
                                        `art_icon`, `art_button` draw the list's; clip.rs:
                                        the clipboard, every format, kept
@@ -435,6 +449,7 @@ crates/
                                        Windows asks for; the tray and windows
                                        load it from the exe (icon-32.png if not)
 data/en/          EE2's stats.ndjson and items.ndjson (MIT; see data/SOURCE.md)
+data/vorbis/      the Vorbis setup the game's alert sounds leave out (made with libvorbis)
 data/licenses/    licence texts of what the program has inside it and no crate brings
 data/pob/         augment_limits.json: socketables' "Limited to" (from PoB's ModRunes.lua,
                   MIT; scripts/augment_limits.py)
@@ -469,7 +484,8 @@ scripts/          mock_sites.py: stand-in trade site and poe.ninja;
                   release_notes.py: a release's notes from its PRs;
                   test_guard.py: which existing tests a change weakens, changes
                   or removes, judged from the code alone; test_review.py: the
-                  fresh reviewer it can ask; test_guard_tests.py: its own tests;
+                  independent auditor: approves each, sends it back, or asks
+                  Ches; test_guard_tests.py: their own tests;
                   tested_key.py: a key for the checked-out code, so a release
                   can skip tests its PR already passed
 ```
@@ -629,13 +645,16 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   "Technical changes". Code outside `gui/` that only the overlay calls needs
   `#[cfg_attr(not(windows), allow(dead_code))]` to keep a Linux build clean.
 - **Guarding the gauntlet** (Ches, 2026-12-26): new tests are free. An existing
-  test that is changed, removed or switched off goes to Ches with a reason, and
-  is judged by someone other than its author. So: fix the code, not the test;
-  if the test really must change, say which and why in the pull request's
-  `## Tests changed` section, in plain words. `.github/workflows/test-guard.yml`
-  finds them by itself from main's copy of `scripts/test_guard.py` (try it
-  first: `python -I scripts/test_guard.py --base origin/main --head HEAD`). It
-  reports and blocks nothing until Ches says how a yes is given.
+  test that is changed, removed or switched off is judged by an independent
+  auditor, not by its author; Ches is asked only when the auditor finds
+  something fishy. So: fix the code, not the test; if the test really must
+  change, say which and why in the pull request's `## Tests changed` section,
+  in plain words (the auditor doesn't see it, Ches does).
+  `.github/workflows/test-guard.yml` does this from main's copy of
+  `scripts/test_guard.py` (try it first: `python -I scripts/test_guard.py --base
+  origin/main --head HEAD`). A test it sends back gets put right before merging;
+  one it leaves for Ches waits for Ches. The auditor runs once Ches has added
+  its key; nothing is blocked by GitHub itself yet.
 - **Tests sit beside what they test.**
   - Parser and query changes get fixture snapshots.
   - Network code is tested against wiremock, never live.

@@ -584,7 +584,7 @@ fn plain_title(
             let picture = item_picture(ui, &texture, PICTURE);
             drag_handle(ui, picture);
         }
-        let title = item.map_or_else(|| "poe2-pricer".to_owned(), title);
+        let title = item.map_or_else(|| "Orbglass".to_owned(), title);
         drag_title(ui, RichText::new(title).strong().size(15.0));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let action = links_and_close(ui, item);
@@ -700,6 +700,14 @@ fn links_and_close(ui: &mut Ui, item: Option<&ParsedItem>) -> Option<Action> {
         .clicked()
     {
         action = Some(Action::Close);
+    }
+    // Not on a notice or a scripted run's other screens. Its note hangs
+    // below the title: a short panel's window grows for it, as for a tip.
+    if item.is_some()
+        && let Some(bottom) = super::picture::button(ui, CLOSE_SIDE)
+    {
+        let id = egui::Id::unique(TOOLTIP_BOTTOM);
+        ui.ctx().data_mut(|d| d.insert_temp(id, bottom + 6.0));
     }
     if let Some(item) = item
         && pricer_core::craft::item::refuses(item).is_none()
@@ -1031,6 +1039,7 @@ fn bulk_offers(ui: &mut Ui, q: &BulkQuote, tab: &mut usize, icons: &mut Icons) -
 }
 
 fn offer_details(ui: &mut Ui, o: &BulkOffer) {
+    super::picture::name(ui.ctx(), &o.account);
     ui.label(RichText::new(&o.account).strong());
     ui.label(match o.seller {
         Seller::Online => "Seller online",

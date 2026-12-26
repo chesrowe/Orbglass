@@ -28,7 +28,7 @@ use crate::recap::{Picture, Problem};
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
-pub const NOTE_TITLE: &str = "poe2-pricer: you died";
+pub const NOTE_TITLE: &str = "Orbglass: you died";
 
 /// How wide the note is, in points. Its height is what its words take.
 const NOTE_WIDTH: f32 = 400.0;
@@ -806,7 +806,9 @@ fn row(
                 None => {}
             }
             if let Some(file) = &d.picture {
-                picture(ui, cache_dir, file, shown);
+                // One with no summary found in it is of the whole screen,
+                // chat and all: covered in a picture made to be sent.
+                picture(ui, cache_dir, file, shown, d.recap.is_none());
             }
         });
 }
@@ -845,6 +847,7 @@ fn picture(
     cache_dir: &Path,
     file: &str,
     shown: &mut Option<(String, Option<egui::TextureHandle>)>,
+    may_name: bool,
 ) {
     // Only one is held, so two deaths opened at once show a button for
     // the other instead of loading both over again every frame.
@@ -865,7 +868,10 @@ fn picture(
     }
     match shown {
         Some((_, Some(texture))) => {
-            ui.add(egui::Image::new(&*texture).max_width(ui.available_width()));
+            let drawn = ui.add(egui::Image::new(&*texture).max_width(ui.available_width()));
+            if may_name {
+                super::picture::cover(ui.ctx(), drawn.rect);
+            }
         }
         _ => {
             ui.label(RichText::new("Its picture is no longer kept.").color(MUTED));

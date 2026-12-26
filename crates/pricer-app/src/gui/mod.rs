@@ -23,6 +23,7 @@ mod checkup;
 mod clip;
 mod craft;
 mod deaths;
+mod drop_sound;
 mod dropdown;
 mod flips;
 mod gem_icons;
@@ -33,6 +34,7 @@ mod items;
 pub mod login;
 mod look;
 mod loot_filter;
+mod loot_looks;
 mod maps;
 mod market;
 mod menu;
@@ -43,6 +45,7 @@ mod pack_grid;
 mod panel;
 mod patch_report;
 mod phone;
+mod picture;
 mod placed;
 mod pob_config;
 mod preview;
@@ -181,7 +184,7 @@ fn launch(
 ) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("poe2-pricer")
+            .with_title("Orbglass")
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()
@@ -199,7 +202,7 @@ fn launch(
         ..Default::default()
     };
     eframe::run_native(
-        "poe2-pricer",
+        "Orbglass",
         options,
         Box::new(move |cc| {
             App::new(cc, config, paths, job, harness)
@@ -870,7 +873,7 @@ impl App {
         if config.contact().is_none() {
             app.open_settings();
         }
-        tracing::info!(hotkey = %config.hotkey, "poe2-pricer is running; the tray icon has its menu");
+        tracing::info!(hotkey = %config.hotkey, "Orbglass is running; the tray icon has its menu");
         Ok(app)
     }
 
@@ -2203,6 +2206,7 @@ impl App {
 
         // Size the window to the panel (its scroll bar too), at its saved place.
         let panel_rect = shown.response.rect;
+        picture::finish(&ctx, panel_rect);
         let px = |points: f32| (points * ppp).ceil() as i32;
         let panel_size = (px(panel_rect.width()), px(panel_rect.height()));
         // Placed by the panel alone, so a tooltip never moves it (out from
@@ -2700,6 +2704,7 @@ fn searched(content: &mut Content, result: Result<Box<TradeQuote>, NetError>) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.keep_pictures(&ctx);
         self.keep_window_hotkeys();
         self.keep_recap_key();
         self.keep_timer_key();
@@ -4201,7 +4206,7 @@ fn tray(ctx: &egui::Context) -> (MenuIds, Option<TrayIcon>, Receiver<MenuEvent>)
         .ok();
     let mut builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip(format!("poe2-pricer {}", pricer_net::VERSION));
+        .with_tooltip(format!("Orbglass {}", pricer_net::VERSION));
     if let Some(icon) = icon {
         builder = builder.with_icon(icon);
     }

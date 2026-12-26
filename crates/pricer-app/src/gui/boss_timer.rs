@@ -25,7 +25,7 @@ use super::panel::{BAD, MUTED, PRICE};
 
 /// The hourglass over the game.
 pub const BUTTON: Floating = Floating {
-    title: "poe2-pricer boss timer",
+    title: "Orbglass boss timer",
     id: "boss-timer",
     tip: "Boss timer: click when the boss can first be hurt, and again at the kill (drag to move)",
     tip_news: "",

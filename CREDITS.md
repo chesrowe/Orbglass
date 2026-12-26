@@ -1,6 +1,6 @@
 # Credits
 
-What this app takes from other projects, and on what terms. The full licence
+What Orbglass takes from other projects, and on what terms. The full licence
 texts, with those of every library inside the program, are in
 [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). The program carries both
 files inside it: Settings, "Credits and licences".
@@ -35,6 +35,11 @@ by SnosMe (MIT, Copyright (c) 2020 Alexander Drozdov)
 - Prices of valuable bases, read from the scan it publishes
   ([poe2-filtre-data](https://github.com/kadircelebi/poe2-filtre-data), which
   states no licence). Downloaded on your PC, never part of this project.
+
+**[python-fsb5](https://github.com/HearthSim/python-fsb5)** by Simon Pinfold (MIT)
+- How the game's sound banks are laid out, for playing the loot filter's own
+  sounds. The Vorbis setup in `data/vorbis/` was made with
+  [libvorbis](https://xiph.org/vorbis/) (BSD, Xiph.Org Foundation).
 
 **[NeverSink's filter for PoE2](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2)**
 (MIT, Copyright (c) 2026 NeverSink)

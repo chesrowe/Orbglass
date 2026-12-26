@@ -1,0 +1,20 @@
+{
+  "about": "The camera button on a price check copies a picture of the panel (to the run's own clipboard), its note saves it as a file, and there is nothing to cover on it.",
+  "steps": [
+    {"price": "../../fixtures/items/ee2_rare_item.txt"},
+    {"wait": "ready"},
+    {"click": "Copy a picture"},
+    {"wait_for": "Picture copied. Paste it with Ctrl+V."},
+    {"expect_state": {"path": "/picture/any_covered", "equals": false}},
+    {"expect_no_text": "Copy with names"},
+    {"picture": "share-panel.png"},
+    {"shot": "share-note.png"},
+    {"click": "Save as a file"},
+    {"wait_for": "Saved in your Pictures"},
+    {"expect_state": {"path": "/picture/saved", "equals": true}},
+    {"expect": "Open the folder"},
+    {"click": "Copy a picture"},
+    {"wait_for": "Picture copied. Paste it with Ctrl+V."},
+    {"expect_state": {"path": "/picture/saved", "equals": false}}
+  ]
+}

@@ -85,7 +85,7 @@ return {
 	config = {
 		{ after = "conditionInStealth", var = "multiplierKillstreak", type = "countAllowZero",
 			label = "Killstreak:", ifMult = "Killstreak",
-			tooltip = "Your Killstreak in this area (Soul Collector).\nMilestones counted: 25 (15% more Evasion and Energy Shield), 150 (30% increased Damage), 250 (8% increased Skill Speed), 450 (10% increased Movement Speed), 1000 (Culling Strike against Unique enemies).\nEmpty: 250, a map cleared at a normal pace (500 with Killjoy or Grip of Kulemak, 1000 with both).\n(Added by poe2-pricer: Path of Building doesn't model Killstreak yet.)",
+			tooltip = "Your Killstreak in this area (Soul Collector).\nMilestones counted: 25 (15% more Evasion and Energy Shield), 150 (30% increased Damage), 250 (8% increased Skill Speed), 450 (10% increased Movement Speed), 1000 (Culling Strike against Unique enemies).\nEmpty: 250, a map cleared at a normal pace (500 with Killjoy or Grip of Kulemak, 1000 with both).\n(Added by Orbglass: Path of Building doesn't model Killstreak yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Multiplier:Killstreak", "BASE", val, "Config")
 				modList:NewMod("Condition:KillstreakSet", "FLAG", true, "Config")

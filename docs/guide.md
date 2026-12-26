@@ -1,8 +1,13 @@
-# The full guide
+# The full guide to Orbglass
 
 How every part of the app works, in detail. The short version, with the
 download, is the [README](../README.md); who the borrowed parts come from is
 in [CREDITS](../CREDITS.md).
+
+Orbglass was called poe2-pricer until December 2026. Its folders still are
+(`%APPDATA%\poe2-pricer`, `%LOCALAPPDATA%\poe2-pricer`), so nothing had to move,
+and so is the command below. From a download, type `Orbglass.exe` (or whatever
+your copy's file is called) in its place.
 
 **Contents**
 
@@ -34,9 +39,9 @@ in [CREDITS](../CREDITS.md).
 
 ## Installing
 
-Unzip `poe2-pricer-<version>-windows-x64.zip` (from a release, or made with
+Unzip `Orbglass-<version>-windows-x64.zip` (from a release, or made with
 `pwsh scripts\package.ps1`, which builds it into `dist\`) anywhere and run
-`poe2-pricer.exe`. The first run opens Settings: set a contact email (both
+`Orbglass.exe`. The first run opens Settings: set a contact email (both
 sites ask every tool for one) and save. For the build windows and the DPS
 numbers, also press Sign in under "Character import": the app imports the
 character you're playing and makes their build. Nothing else needs
@@ -45,9 +50,9 @@ installing, Path of Building included: the app fetches its own copy.
 **Updates install themselves.** A minute after start, and then every 30
 minutes, the app asks GitHub for the newest release (once the contact email is
 set). If there is a newer one, it downloads that release's
-`poe2-pricer-<version>-windows-x64.exe`, checks its size and SHA-256 against
+`Orbglass-<version>-windows-x64.exe`, checks its size and SHA-256 against
 what GitHub publishes, and puts it in place of the running exe (the old one
-is kept as `poe2-pricer.exe.old` until the next start deletes it). It then
+is kept as `Orbglass.exe.old` until the next start deletes it). It then
 restarts into the new version as soon as no price panel, Settings or Market
 window is open and no live alert is running. When it starts again, a small panel
 says "Updated to version x.y.z." and lists what changed: the "What's
@@ -454,6 +459,20 @@ see both at once; closing that window (or its "Put back" button) puts the
 tab back. A search goes on while you look at another tab or close the
 window: its tab and the menu's row say "working", then "ready".
 
+### Share a picture
+
+Every window has a small camera in its title bar, and the price panel one
+beside its x. Press it and a picture of that window, as you see it, is on the
+clipboard: paste it into Discord or anywhere else with Ctrl+V. The note that
+comes up also saves it as a file (in your Pictures, in the folder Orbglass).
+
+Names are covered in the picture: account names (sellers' and your own), your
+characters, email addresses and your Windows user name. So is the code that
+adds a phone to the phone page. When a name was
+covered, the note has **Copy with names** for that one picture; the next one
+has them covered again. Words you wrote yourself, such as a build's notes, are
+only covered where they hold one of those names, so look before you send.
+
 ### Market at a glance
 
 "Market at a glance" in the menu button's list (or
@@ -700,6 +719,16 @@ app's written on top from poe.ninja's prices. The rules are ported from
   threshold with a look of its own (1 divine and up, say).
 - **Lists:** always show (plainly, never hidden) and chance bases (normal
   ones shown, for an Orb of Chance).
+- **Looks and sounds:** every kind of drop the app's rules mark, drawn as
+  the game draws its label. Pick one to change its colours, size, beam of
+  light (always there, or only as it drops), minimap icon, sound and volume;
+  what you don't change keeps its usual look. Each of your groups has a look
+  of its own there too ("10 divines and up" with a jackpot sound). The sound
+  is one of the game's own 16, or a file of yours: put an mp3 or wav in the
+  filter's folder (**Open the folder**) and pick it. **Play** lets you hear
+  either (the game's are read from your install). If the file goes missing, the game plays the usual sound instead.
+  "Back to its usual look" undoes one, "All back to the usual looks" all.
+  Drops left to NeverSink keep his looks and sounds.
 
 Each look is shown as the game would draw that drop's label. Tick **Write
 the filter** and it is written to `Documents\My Games\Path of Exile 2\
@@ -713,8 +742,7 @@ input the app sends the game besides the price check's copy keys; switch it
 off to reload by hand (pick the filter again in the Options).
 
 Unlike MrW Overlay's, currency and unique prices come only from poe.ninja
-(the app's own answers, kept an hour), and there are no colour or sound
-pickers yet. NeverSink's file is fetched from GitHub at most every 6
+(the app's own answers, kept an hour). NeverSink's file is fetched from GitHub at most every 6
 hours (an unchanged one costs a small "not modified" answer), and kept, so
 an update still works if GitHub doesn't answer. Before the file is written,
 every item and class name in the app's rules is checked against NeverSink's

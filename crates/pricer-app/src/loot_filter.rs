@@ -69,6 +69,23 @@ pub fn filter_dir() -> Option<PathBuf> {
     Some(docs.join("My Games").join("Path of Exile 2"))
 }
 
+/// The sound files in the filter's folder, by name: what a drop can play of
+/// the player's own. (The game looks for a plain name there.)
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn sound_files(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| pricer_core::loot_filter::looks::is_sound_file(n))
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
 /// What an update did.
 #[derive(Debug, Clone)]
 pub struct Written {
@@ -332,6 +349,17 @@ mod tests {
         std::fs::write(&path, "{ not json").unwrap();
         assert_eq!(load_settings(&path), Settings::default());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+    }
+
+    #[test]
+    fn sounds_are_listed_from_the_filters_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b.WAV", "Alarm.mp3", "mine.filter", "a;b.mp3"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        std::fs::create_dir(dir.path().join("folder.mp3")).unwrap();
+        assert_eq!(sound_files(dir.path()), ["Alarm.mp3", "b.WAV"]);
+        assert!(sound_files(&dir.path().join("none")).is_empty());
     }
 
     #[test]

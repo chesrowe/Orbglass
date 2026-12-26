@@ -73,6 +73,14 @@ enum Place {
     Run([i32; 2]),
 }
 
+/// What a window's bar says: how the screen in it is doing (`told`) while the
+/// window is folded up to that bar, the window's name otherwise. `told` can be
+/// no more than the screen's own name (`own`), which would hide what window
+/// it is a tab of.
+fn bar_name<'a>(folded: bool, told: Option<&'a str>, own: &str, window: &'a str) -> &'a str {
+    told.filter(|t| folded && *t != own).unwrap_or(window)
+}
+
 /// The window as Windows is asked for it. Apart from [`App::draw_window`] so
 /// that a test can look at it.
 fn builder(look: &Frame, fold: &mut title_bar::Fold) -> egui::ViewportBuilder {
@@ -620,11 +628,8 @@ impl App {
                 egui::ViewportId::from_hash_of(look.title),
                 builder,
                 |ui, _class| {
-                    let title = folded
-                        .as_deref()
-                        // Its bare name would hide which window it is.
-                        .filter(|f| fold.folded() && *f != frame(entry).title)
-                        .unwrap_or(look.title);
+                    let own = frame(entry).title;
+                    let title = bar_name(fold.folded(), folded.as_deref(), own, look.title);
                     let bar = title_bar::show(ui, title, fold);
                     if bar.closed {
                         self.window_asks.push((entry, Act::Close));
@@ -673,7 +678,7 @@ impl App {
                     });
                     title_bar::resize_edges(ui);
                     if let Some((_, shot)) = self.window_shot.as_ref().filter(|(w, _)| *w == at) {
-                        take_picture(ui, shot);
+                        read_painted(ui.ctx(), shot);
                     }
                     typing = ui.ctx().text_edit_focused();
                 },
@@ -811,6 +816,15 @@ impl App {
         Some(picture)
     }
 
+    /// The window with the tab `name`, as egui knows it: for a harness run
+    /// to press the camera in, whose clicks reach the panel's window alone.
+    pub(super) fn window_of_tab(name: &str) -> Option<egui::ViewportId> {
+        let (window, _) = menu::Entry::TABBED
+            .iter()
+            .find(|(_, tabs)| tabs.iter().any(|e| e.tab_label() == name))?;
+        Some(egui::ViewportId::from_hash_of(frame(*window).title))
+    }
+
     /// After every window of a frame: those closed since are forgotten, and
     /// one closed while a box in it was typed in gives the game the
     /// keyboard back.
@@ -830,10 +844,11 @@ impl App {
 /// Where a window's picture is put once it is painted.
 pub(super) type WindowShot = std::sync::Arc<std::sync::Mutex<Option<egui::ColorImage>>>;
 
-/// Reads this window's picture into `shot` when all of it is painted: eframe
+/// Reads the picture of the window being drawn into `shot` when all of it is
+/// painted (a harness run's, and the camera button's in `picture.rs`): eframe
 /// takes `ViewportCommand::Screenshot` for the panel's window alone, not for
 /// the ones shown from within it. So a paint of its own, over everything else.
-fn take_picture(ui: &egui::Ui, shot: &WindowShot) {
+pub(super) fn read_painted(ctx: &egui::Context, shot: &WindowShot) {
     let shot = shot.clone();
     let read = eframe::egui_glow::CallbackFn::new(move |info, painter| {
         let picture = painter.read_screen_rgba(info.screen_size_px);
@@ -842,8 +857,8 @@ fn take_picture(ui: &egui::Ui, shot: &WindowShot) {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(picture);
     });
     let top = egui::LayerId::new(egui::Order::Debug, egui::Id::unique("window shot"));
-    ui.ctx().layer_painter(top).add(egui::PaintCallback {
-        rect: ui.ctx().content_rect(),
+    ctx.layer_painter(top).add(egui::PaintCallback {
+        rect: ctx.content_rect(),
         callback: std::sync::Arc::new(read),
     });
 }
@@ -1188,6 +1203,30 @@ fn put_back(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The screens checked this themselves until they became tabs (PR 307),
+    /// which left it unchecked; the independent auditor noticed.
+    #[test]
+    fn only_a_folded_window_says_how_its_screen_is_doing() {
+        let told = Some("Passive tree: ready");
+        assert_eq!(
+            bar_name(true, told, "Passive tree", "My character"),
+            "Passive tree: ready"
+        );
+        assert_eq!(
+            bar_name(false, told, "Passive tree", "My character"),
+            "My character"
+        );
+        // Nothing to tell but its own name.
+        assert_eq!(
+            bar_name(true, Some("Passive tree"), "Passive tree", "My character"),
+            "My character"
+        );
+        assert_eq!(
+            bar_name(true, None, "Passive tree", "My character"),
+            "My character"
+        );
+    }
 
     /// The Settings once opened behind the game and took two clicks (PR 193).
     /// Their test went when they became a tab of this window (PR 307), with

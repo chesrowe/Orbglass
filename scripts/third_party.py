@@ -1,5 +1,5 @@
 """Writes THIRD-PARTY-LICENSES.txt: the licence texts of everything that is
-inside poe2-pricer.exe but wasn't written for it.
+inside the program (Orbglass.exe) but wasn't written for it.
 
     python scripts/third_party.py           # writes the file
     python scripts/third_party.py --check   # fails if it is out of date (CI)
@@ -37,6 +37,10 @@ VENDORED = [
      "https://github.com/kadircelebi/mrw-overlay-poe2", "data/licenses/mrw-overlay-poe2.txt"),
     ("NeverSink's filter for PoE2 (part of the loot filter the app writes)",
      "https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2", "fixtures/neversink/LICENSE"),
+    ("python-fsb5 (how the game's sound banks are laid out)",
+     "https://github.com/HearthSim/python-fsb5", "data/licenses/python-fsb5.txt"),
+    ("libvorbis (made the Vorbis setup the game's sounds are decoded with)",
+     "https://github.com/xiph/vorbis", "data/licenses/libvorbis.txt"),
     ("Rust's standard library", "https://github.com/rust-lang/rust", "data/licenses/rust.txt"),
     ("Microsoft's WebView2 loader (the login window)",
      "https://www.nuget.org/packages/Microsoft.Web.WebView2", "data/licenses/webview2-loader.txt"),

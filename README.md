@@ -1,13 +1,16 @@
-# poe2-pricer
+# Orbglass
 
 An all-in-one overlay for **Path of Exile 2** on Windows. It began as a price
 checker and now covers trading, your build, crafting, your loot filter and your
 progress, in windows drawn over the game.
 
+(Until December 2026 it was called poe2-pricer. Older copies update to this one by
+themselves and keep their settings.)
+
 > **Built with AI.** This app is almost entirely written by Claude, Anthropic's
-> AI, directed and tested in the game by one player. That goes for the code, the
-> tests and this page. If you'd rather not use software made that way, this
-> one isn't for you, and it's better you know before you download it.
+> AI, directed and tested in the game by a small group of players. That goes for
+> the code, the tests and this page. If you'd rather not use software made that
+> way, this one isn't for you, and it's better you know before you download it.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any
 way.
@@ -38,10 +41,13 @@ way.
 **Playing**
 - **Crafting simulator:** try orbs, essences and omens on an item before
   spending real ones.
-- **Loot filter:** NeverSink's filter, highlighted by current prices.
+- **Loot filter:** NeverSink's filter, highlighted by current prices, in your own
+  colours and with your own sounds if you like.
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
   a death journal and boss kill times.
+- **Share a picture:** the camera on every window copies a picture of it to
+  paste to a friend, with names covered.
 - **Phone page:** look in on your long search, shop and finds from your phone
   while you're away. Needs [Tailscale](https://tailscale.com/download), a
   separate free program.
@@ -52,7 +58,7 @@ way.
 
 1. Download the zip from the
    [latest release](https://github.com/chesrowe/Poe2-price-checker/releases/latest),
-   unzip it anywhere and run `poe2-pricer.exe`.
+   unzip it anywhere and run `Orbglass.exe`.
 2. In Settings, enter a contact email (the trade site and poe.ninja ask tools
    for one) and save.
 3. For the build features, press **Sign in** under "Character import".

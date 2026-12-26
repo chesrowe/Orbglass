@@ -58,7 +58,7 @@ return {
 	config = {
 		{ after = "conditionInStealth", var = "jaggedEdgeShards", type = "countAllowZero",
 			label = "# of Jagged Edge shards:", ifMult = "JaggedEdgeShard",
-			tooltip = "Jagged Edge's shards held (one per Impale extracted, 8 s each).\nEmpty: the maximum, if your build can Impale; else none.\n(Added by poe2-pricer: Path of Building doesn't model Jagged Edge yet.)",
+			tooltip = "Jagged Edge's shards held (one per Impale extracted, 8 s each).\nEmpty: the maximum, if your build can Impale; else none.\n(Added by Orbglass: Path of Building doesn't model Jagged Edge yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Multiplier:JaggedEdgeShard", "BASE", val, "Config")
 				modList:NewMod("Condition:JaggedEdgeShardsSet", "FLAG", true, "Config")
