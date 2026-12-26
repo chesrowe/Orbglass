@@ -2776,4 +2776,49 @@ mod tests {
         let back = to_tree(view, rect, p);
         assert!((back[0] - 1200.0).abs() < 0.01 && (back[1] + 300.0).abs() < 0.01);
     }
+
+    /// Audit (2026-12-26): a ranking that failed (the helper stopped, say)
+    /// said why and stayed so until the build changed: nothing on the window
+    /// asked again.
+    #[test]
+    fn a_failed_ranking_can_be_tried_again() {
+        fn find(shape: &egui::Shape, words: &str) -> Option<Rect> {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text() == words => Some(t.visual_bounding_rect()),
+                egui::Shape::Vec(all) => all.iter().find_map(|s| find(s, words)),
+                _ => None,
+            }
+        }
+        let failed = Err("it stopped".to_owned());
+        let ctx = egui::Context::default();
+        let mut nx = Tree::new().next_list;
+        let mut frame = |events: Vec<egui::Event>| {
+            let mut again = false;
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                again |= next_list(ui, &mut nx, Some(&failed), false).1;
+            });
+            // egui panics when a frame's textures are dropped unlooked at.
+            output.textures_delta.clear();
+            let button = output
+                .shapes
+                .iter()
+                .find_map(|s| find(&s.shape, "Try again"));
+            (again, button)
+        };
+        let (again, button) = frame(Vec::new());
+        assert!(!again, "not by itself");
+        let pos = button.expect("a button to try again").center();
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert!(!frame(vec![egui::Event::PointerMoved(pos), press(true)]).0);
+        assert!(frame(vec![press(false)]).0, "pressed: asked again");
+    }
 }

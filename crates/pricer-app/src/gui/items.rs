@@ -1765,4 +1765,45 @@ mod tests {
         w.build_changed(true);
         assert!(w.editor.is_none(), "an item of another build");
     }
+
+    /// Audit (2026-12-26): only the anoints followed an item retyped as
+    /// another base. The mods to add and what fits its sockets stayed those
+    /// of the base it was opened as.
+    #[test]
+    fn an_item_retyped_as_another_base_gets_that_bases_lists() {
+        let mut w = Items::new();
+        w.editor = Some(editing(3, "Rarity: RARE\nMine\nLeather Hood"));
+        w.editor.as_mut().unwrap().mods_shown = true;
+        // Every list asked for is answered; what was asked for, by its kind.
+        let settle = |w: &mut Items| {
+            let mut asked = Vec::new();
+            for _ in 0..4 {
+                for (id, ask) in w.take_asks() {
+                    let (kind, answer) = match ask {
+                        TraderAsk::ItemMods { .. } => {
+                            ("mods", TraderAnswer::ItemMods(Default::default()))
+                        }
+                        TraderAsk::ItemRunes { .. } => {
+                            ("runes", TraderAnswer::ItemRunes(Default::default()))
+                        }
+                        TraderAsk::ItemAnoints { .. } => {
+                            ("anoints", TraderAnswer::ItemAnoints(Default::default()))
+                        }
+                        _ => continue,
+                    };
+                    asked.push(kind);
+                    w.answered(id, Ok(answer));
+                }
+            }
+            asked.sort_unstable();
+            asked
+        };
+        assert_eq!(settle(&mut w), ["anoints", "mods", "runes"]);
+        assert!(settle(&mut w).is_empty(), "known: not asked again");
+        // Another line changed: the same base.
+        w.editor.as_mut().unwrap().text = "Rarity: RARE\nYours\nLeather Hood".into();
+        assert!(settle(&mut w).is_empty());
+        w.editor.as_mut().unwrap().text = "Rarity: RARE\nYours\nRuby Ring".into();
+        assert_eq!(settle(&mut w), ["anoints", "mods", "runes"]);
+    }
 }

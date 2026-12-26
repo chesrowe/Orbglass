@@ -975,4 +975,33 @@ mod tests {
         assert!(f.held.is_none());
         assert_eq!(f.watch.last, Some(ask.now), "the pace holds");
     }
+
+    /// Audit (2026-12-26): after a change of league the old league's rates
+    /// stayed on screen until the new ones came, and for as long as poe.ninja
+    /// had none.
+    #[test]
+    fn another_leagues_rates_are_not_shown() {
+        let mut f = tab();
+        f.may_look = true;
+        f.list = List::Currency;
+        let mut config = Config {
+            league: "Old League".into(),
+            ..Config::default()
+        };
+        assert!(f.next_currency(&config));
+        let quote = CurrencyQuote {
+            flips: Default::default(),
+            age: Duration::ZERO,
+        };
+        f.currency_came(&FlipsTab::currency_asked_with(&config), Ok(quote));
+        assert!(f.currency.got.is_some());
+        // Another limit: the same league's rates, good to look at meanwhile.
+        config.flip_spend = "9 divine".into();
+        assert!(f.next_currency(&config));
+        assert!(f.currency.got.is_some());
+        f.currency.asking = false;
+        config.league = "New League".into();
+        assert!(f.next_currency(&config));
+        assert!(f.currency.got.is_none());
+    }
 }
