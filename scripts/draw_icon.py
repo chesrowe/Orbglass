@@ -36,7 +36,11 @@ def render(size):
     name = "orbglass-small.svg" if size <= SMALL_UP_TO else "orbglass.svg"
     big = size * OVERSAMPLE
     png = resvg_py.svg_to_bytes(svg_path=str(LOGO / name), width=big, height=big)
-    return Image.open(io.BytesIO(bytes(png))).convert("RGBA").resize((size, size), Image.LANCZOS)
+    icon = Image.open(io.BytesIO(bytes(png))).convert("RGBA").resize((size, size), Image.LANCZOS)
+    # Lanczos rings beside an edge, which leaves solid pixels there a hair
+    # see-through (253 of 255) and empty ones a hair visible. Put both back.
+    icon.putalpha(icon.getchannel("A").point(lambda a: 255 if a >= 248 else 0 if a <= 7 else a))
+    return icon
 
 
 def png_bytes(icon):
