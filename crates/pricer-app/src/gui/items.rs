@@ -595,10 +595,10 @@ pub const MIN_SIZE: [f32; 2] = [440.0, 320.0];
 /// points. In less (the tab lifted into a small window) only the list is
 /// shown, which says the same in words.
 const INVENTORY_LEAST: f32 = 330.0;
-const LIST_LEAST: f32 = 550.0;
+const LIST_LEAST: f32 = 520.0;
 /// What a row of the list takes beside the item's name, in the game's font:
 /// the slot, "Wear...", "Take off" and "Edit", the gaps and the scroll bar.
-const ROW_BESIDE_NAME: f32 = 415.0;
+const ROW_BESIDE_NAME: f32 = 350.0;
 
 /// The inventory as the game shows it, left of the list of slots: hover for
 /// PoB's tooltip, click to light the slot's row and bring it into view.
@@ -796,7 +796,7 @@ fn list(
                                 // A long name is cut, not the buttons after
                                 // it: PoB's tooltip has it whole.
                                 let r = ui
-                                    .vertical(|ui| {
+                                    .horizontal(|ui| {
                                         ui.set_max_width(name_most);
                                         let name = RichText::new(&item.name)
                                             .color(rarity_colour(item.rarity.as_deref()));

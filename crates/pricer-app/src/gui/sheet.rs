@@ -402,7 +402,7 @@ pub fn contents(ui: &mut Ui, s: &mut Sheet, height: f32, beside: Beside) {
     }
     super::look::separator(ui);
     ui.label(
-        RichText::new("Hover a stat for Path of Building's breakdown of it.")
+        RichText::new("Hover a stat to see how it adds up.")
             .small()
             .color(MUTED),
     );

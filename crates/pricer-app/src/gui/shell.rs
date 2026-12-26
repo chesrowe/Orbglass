@@ -81,7 +81,7 @@ fn frame(entry: menu::Entry) -> Frame {
             title: menu::Entry::Character.label(),
             // The passive tree (900 wide in a window of its own) with the
             // character's sheet beside it.
-            size: [1240.0, 860.0],
+            size: [1280.0, 860.0],
             min: [560.0, 420.0],
             place: Place::Config(|c| {
                 [
@@ -254,7 +254,8 @@ fn frame(entry: menu::Entry) -> Frame {
         },
         menu::Entry::Progress => Frame {
             title: menu::Entry::Progress.label(),
-            size: [560.0, 700.0],
+            // Its five tabs in one row.
+            size: [640.0, 720.0],
             min: [400.0, 300.0],
             place: Place::Config(|c| {
                 [
@@ -731,7 +732,7 @@ impl App {
         let most = (ui.available_width() * 0.45).max(200.0);
         egui::Panel::left("sheet beside")
             .resizable(true)
-            .default_size(300.0)
+            .default_size(330.0)
             .size_range(200.0..=most)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
