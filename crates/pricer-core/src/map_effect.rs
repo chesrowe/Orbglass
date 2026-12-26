@@ -1004,6 +1004,45 @@ mod tests {
         assert!(!asked(&["Monsters are Armoured"], "").is_empty());
     }
 
+    /// A mod that says "less" takes and one that says "more" gives, for
+    /// every number of the player's it names; and each kind of extra damage
+    /// is of its own type. (Worked out from the words, not from the table.)
+    #[test]
+    fn a_line_goes_the_way_its_words_say() {
+        for (what, names) in [
+            ("Recovery Rate of Life and Energy Shield", 2),
+            ("Recovery Rate of Life, Mana and Energy Shield", 3),
+            ("maximum Life and Energy Shield", 2),
+            ("Armour, Evasion and Energy Shield", 3),
+            ("Cooldown Recovery Rate", 1),
+        ] {
+            for (word, value) in [("less", -30.0), ("more", 30.0)] {
+                let line = format!("Players have #% {word} {what}");
+                let got = read(&line, &[30.0]).knobs.mods;
+                // The game has no "more" of this one.
+                if got.is_empty() && line.contains("more Recovery Rate of Life and") {
+                    continue;
+                }
+                assert_eq!(got.len(), names, "{line}: {got:?}");
+                assert!(
+                    got.iter()
+                        .all(|m| !m.enemy && m.kind == "MORE" && m.value == value),
+                    "{line}: {got:?}"
+                );
+            }
+        }
+        for t in ["Fire", "Cold", "Lightning", "Chaos"] {
+            let line = format!("Monsters deal #% of Damage as Extra {t}");
+            let extra = read(&line, &[25.0]).knobs.extra;
+            assert_eq!(extra, BTreeMap::from([(t, 25.0)]), "{line}");
+        }
+        for t in ["Fire", "Cold", "Lightning"] {
+            let line = format!("Monster Damage penetrates #% of {t} Resistance");
+            let pen = read(&line, &[15.0]).knobs.pen;
+            assert_eq!(pen, BTreeMap::from([(t, 15.0)]), "{line}");
+        }
+    }
+
     /// Each line this reads is worded as the game writes it (the stat
     /// list's matchers), so a typo here can't leave a mod out unseen.
     #[test]

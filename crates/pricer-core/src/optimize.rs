@@ -1722,6 +1722,33 @@ pub(crate) fn gems_first(changes: Vec<Change>) -> Vec<Change> {
 mod tests {
     use super::*;
 
+    /// Anything that may be bought by a listing has the trade site at hand,
+    /// each by itself; crafted rares, gems and passives need none.
+    #[test]
+    fn whatever_is_bought_by_a_listing_asks_the_trade_site() {
+        let none = || OptimizeRequest {
+            items: false,
+            rares: false,
+            jewels: false,
+            flasks: false,
+            ..OptimizeRequest::default()
+        };
+        let asks = |set: fn(&mut OptimizeRequest)| {
+            let mut ask = none();
+            set(&mut ask);
+            ask.asks_the_trade_site()
+        };
+        assert!(!asks(|_| {}), "gems, anoints, socketables and passives");
+        assert!(asks(|a| a.items = true));
+        assert!(asks(|a| a.jewels = true));
+        assert!(asks(|a| a.flasks = true));
+        assert!(asks(|a| a.rares = true));
+        assert!(!asks(|a| {
+            a.rares = true;
+            a.rares_from = RareSource::Craft;
+        }));
+    }
+
     /// The deeper passive search is on unless turned off, and only being
     /// off is written: a long search's file is named by its set-up, and
     /// one kept from before the choice existed must still be found.
