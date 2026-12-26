@@ -445,6 +445,9 @@ scripts/          mock_sites.py: stand-in trade site and poe.ninja;
                   package.ps1: the release zip;
                   third_party.py: makes THIRD-PARTY-LICENSES.txt;
                   release_notes.py: a release's notes from its PRs;
+                  test_guard.py: which existing tests a change weakens, changes
+                  or removes, judged from the code alone; test_review.py: the
+                  fresh reviewer it can ask; test_guard_tests.py: its own tests;
                   tested_key.py: a key for the checked-out code, so a release
                   can skip tests its PR already passed
 ```
@@ -600,6 +603,14 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   changed" (`scripts/release_notes.py`), and the PR's title goes under
   "Technical changes". Code outside `gui/` that only the overlay calls needs
   `#[cfg_attr(not(windows), allow(dead_code))]` to keep a Linux build clean.
+- **Guarding the gauntlet** (Ches, 2026-12-26): new tests are free. An existing
+  test that is changed, removed or switched off goes to Ches with a reason, and
+  is judged by someone other than its author. So: fix the code, not the test;
+  if the test really must change, say which and why in the pull request's
+  `## Tests changed` section, in plain words. `.github/workflows/test-guard.yml`
+  finds them by itself from main's copy of `scripts/test_guard.py` (try it
+  first: `python -I scripts/test_guard.py --base origin/main --head HEAD`). It
+  reports and blocks nothing until Ches says how a yes is given.
 - **Tests sit beside what they test.**
   - Parser and query changes get fixture snapshots.
   - Network code is tested against wiremock, never live.
