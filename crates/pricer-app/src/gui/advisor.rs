@@ -115,9 +115,8 @@ pub fn contents(
                 right(ui, a, answer.as_ref(), icons, &mut act);
             }
             a.answer = answer;
-            if let Some(i) = act.show {
-                a.shown = i;
-                a.picking = None;
+            if let Some(craft) = act.show {
+                a.show(craft);
             }
             if let Some(i) = act.pick {
                 a.picking = i;
@@ -138,8 +137,8 @@ pub fn contents(
 struct Act {
     press: Option<Press>,
     another: bool,
-    /// Another craft's steps.
-    show: Option<usize>,
+    /// Another craft's steps, or back to selling (`Some(None)`).
+    show: Option<Option<usize>>,
     /// A result's list opened (or shut).
     pick: Option<Option<usize>>,
     /// What the player got.
@@ -378,8 +377,9 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
     };
     // The best craft loses money: that is said first, and the crafts are
     // still there to look at.
-    let selling = answer.sell.as_ref().filter(|_| a.shown == 0);
-    let craft = answer.crafts.get(a.shown);
+    let doing = answer.doing(a.shown);
+    let selling = answer.sell.as_ref().filter(|_| doing.is_none());
+    let craft = doing.and_then(|i| answer.crafts.get(i));
     boxed(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(caps(ui, "Do this", 22.0).color(HEADING));
@@ -428,7 +428,7 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
             result(ui, i, r, a, icons, act);
         }
     });
-    others(ui, a, answer, selling.is_some(), icons, act);
+    others(ui, a, answer, doing, icons, act);
     ui.add_space(6.0);
     secret_odds(ui);
 }
@@ -548,16 +548,18 @@ fn others(
     ui: &mut Ui,
     a: &Advisor,
     answer: &Answer,
-    selling: bool,
+    doing: Option<usize>,
     icons: &mut Icons,
     act: &mut Act,
 ) {
     let rest: Vec<usize> = (0..answer.crafts.len())
         // While it says to sell, the best craft is only another way.
-        .filter(|&i| selling || i != a.shown)
+        .filter(|&i| Some(i) != doing)
         .take(OTHERS)
         .collect();
-    if rest.is_empty() {
+    // A craft was opened though selling is better: the way back to that.
+    let sell = answer.sell.as_ref().filter(|_| doing.is_some());
+    if rest.is_empty() && sell.is_none() {
         return;
     }
     ui.add_space(6.0);
@@ -567,6 +569,17 @@ fn others(
             ui.label(RichText::new("click one to see its steps").color(MUTED));
         });
     });
+    if let Some(sell) = sell {
+        let row = way_row(ui, &sell.title, |ui| {
+            let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
+            look::paint_slot(ui, at);
+            picture(ui, &sell.picture, at.shrink(3.0), icons);
+            ui.add(egui::Label::new(caps(ui, &sell.title, 15.0).color(WHITE)).selectable(false));
+        });
+        if row.clicked() {
+            act.show = Some(None);
+        }
+    }
     for i in rest {
         let c = &answer.crafts[i];
         let response = way_row(ui, &c.name, |ui| {
@@ -594,7 +607,7 @@ fn others(
             });
         });
         if response.on_hover_text(c.uses.join("\n")).clicked() {
-            act.show = Some(i);
+            act.show = Some(Some(i));
         }
     }
 }

@@ -107,6 +107,14 @@ pub struct Answer {
     score: f64,
 }
 
+impl Answer {
+    /// Which craft's steps go under "Do this", when `opened` is the one the
+    /// player opened: `None` while the thing to do is to sell.
+    pub fn doing(&self, opened: Option<usize>) -> Option<usize> {
+        opened.or(self.sell.is_none().then_some(0))
+    }
+}
+
 /// What one answer is worked out from.
 struct Question {
     session: Session,
@@ -274,8 +282,9 @@ pub struct Advisor {
     stale: bool,
     working: Option<Working>,
     pub answer: Option<Answer>,
-    /// Which craft's steps are shown.
-    pub shown: usize,
+    /// The craft the player opened to see its steps; `None` for the best
+    /// thing to do, whatever that is ([`Answer::doing`]).
+    pub shown: Option<usize>,
     /// Which of its results is open, for the player to pick what came up.
     pub picking: Option<usize>,
 }
@@ -300,7 +309,7 @@ impl Advisor {
             stale: false,
             working: None,
             answer: None,
-            shown: 0,
+            shown: None,
             picking: None,
         }
     }
@@ -372,6 +381,15 @@ impl Advisor {
         }
     }
 
+    /// The player opens a craft's steps (`None`: back to the best thing to
+    /// do). The best craft isn't kept open when it is what the app would
+    /// show by itself: a better one found later takes its place.
+    pub fn show(&mut self, craft: Option<usize>) {
+        let best = self.answer.as_ref().and_then(|a| a.doing(None));
+        self.shown = craft.filter(|_| craft != best);
+        self.picking = None;
+    }
+
     /// The player says which result came up, instead of copying the item.
     pub fn got(&mut self, item: CraftItem) {
         if let Some(b) = &mut self.item {
@@ -379,7 +397,7 @@ impl Advisor {
             b.own_asked = false;
             b.by_hand = true;
         }
-        self.shown = 0;
+        self.shown = None;
         self.picking = None;
         self.answer = None;
         self.changed();
@@ -437,18 +455,13 @@ impl Advisor {
             self.working = None;
             if let Some(answer) = answer {
                 // The same craft stays open when the order changed under it.
-                let open = self.answer.as_ref().and_then(|a| {
-                    // The first is "the best", whatever that is.
-                    a.crafts.get(self.shown).filter(|_| self.shown > 0)
+                let open = self.answer.as_ref().and_then(|a| a.crafts.get(self.shown?));
+                self.shown = open.and_then(|c| {
+                    answer
+                        .crafts
+                        .iter()
+                        .position(|n| n.uses == c.uses && n.name == c.name)
                 });
-                self.shown = open
-                    .and_then(|c| {
-                        answer
-                            .crafts
-                            .iter()
-                            .position(|n| n.uses == c.uses && n.name == c.name)
-                    })
-                    .unwrap_or(0);
                 self.answer = Some(answer);
             }
         }
@@ -491,7 +504,7 @@ impl Advisor {
 
     fn open_item(&mut self, kit: &Kit, item: ParsedItem) {
         self.problem = None;
-        self.shown = 0;
+        self.shown = None;
         match kit.open(&item) {
             Ok((session, pool)) => {
                 // Copied again with nothing changed: nothing to work out.
@@ -693,7 +706,8 @@ impl Advisor {
                     })).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),
             })),
-            "shown": self.shown,
+            // Nothing while the thing to do is to sell.
+            "shown": self.answer.as_ref().and_then(|a| a.doing(self.shown)),
         })
     }
 }
@@ -846,6 +860,27 @@ pub(crate) mod tests {
         assert!(got.sell.is_none() && got.crafts[0].profit > 0.0);
         assert_eq!(got.crafts[0].uses, ["Exalted Orb"]);
         assert_eq!(a.state()["answer"]["crafts"][0]["name"], "Exalted Orb");
+    }
+
+    /// While it says to sell, the best craft is the first of the other ways:
+    /// clicking that row went on saying to sell.
+    #[test]
+    fn the_best_craft_can_be_looked_at_while_the_advice_is_to_sell() {
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        while let Some(Ask::Price(n, item)) = a.ask(&kit) {
+            // The ring as it is is worth more than anything made of it.
+            let alone = item.mods.len() == 1;
+            a.price_answered(n, Ok(Some(if alone { 200.0 } else { 2.0 })));
+            settle(&mut a, &kit);
+        }
+        let got = a.answer.clone().unwrap();
+        assert!(got.sell.is_some() && !got.crafts.is_empty());
+        assert_eq!(got.doing(a.shown), None, "it says to sell");
+        a.show(Some(0));
+        assert_eq!(got.doing(a.shown), Some(0));
+        a.show(None);
+        assert_eq!(got.doing(a.shown), None, "and back");
     }
 
     #[test]
