@@ -69,7 +69,10 @@
 //!   {"shot": "panel.png"},            // the window's rendered frame
 //!   {"window": "Items"},              // from now on the app's real windows, on the run's
 //!                                     // screen, with this tab up (not in the panel: to
-//!                                     // look at, the other steps don't reach it)
+//!                                     // look at, the other steps don't reach it; `wait
+//!                                     // ready` is about the panel, so wait for these with
+//!                                     // `wait_ms` or `expect_state`). "Market at a glance"
+//!                                     // for the Market's
 //!   {"window_shot": {"tab": "Items", "to": "items.png"}},  // that window as drawn (no screen needed)
 //!   {"tree": "widgets.json"},         // every labelled or clickable widget: role, label, value, bounds
 //!                                     // (`.txt`: one line a widget, easier to read)

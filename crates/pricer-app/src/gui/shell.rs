@@ -43,6 +43,30 @@ pub(super) struct Tab {
     pub keys: String,
 }
 
+impl Tab {
+    /// As it is drawn; `lift`: the current one has the arrow.
+    fn face(&self, lift: bool) -> Face {
+        let mut tip = if self.out {
+            "In a window of its own. Click to bring it back here".to_owned()
+        } else {
+            self.entry.tip().to_owned()
+        };
+        if !self.keys.is_empty() {
+            tip = format!("{tip} ({})", self.keys);
+        }
+        Face {
+            name: self.entry.tab_label(),
+            icon: self.entry.icon(),
+            tip,
+            current: self.current,
+            out: self.out,
+            lift,
+            news: self.news,
+            note: self.note,
+        }
+    }
+}
+
 /// An open window, from one frame to the next.
 #[derive(Default)]
 pub(super) struct Kept {
@@ -688,21 +712,8 @@ impl App {
                     // Across the whole window, over the character's sheet
                     // too: My character's nine tabs don't fit beside it.
                     if window.is_some() && !out {
-                        let ground =
-                            egui::Frame::new()
-                                .fill(look::TAB_GROUND)
-                                .inner_margin(egui::Margin {
-                                    left: 8,
-                                    right: 8,
-                                    top: 6,
-                                    bottom: 0,
-                                });
-                        let pressed = egui::Panel::top("tabs")
-                            .resizable(false)
-                            .show_separator_line(false)
-                            .frame(ground)
-                            .show(ui, |ui| strip(ui, &tabs, true));
-                        self.window_asks.extend(pressed.inner);
+                        let pressed = on_ground(ui, |ui| strip(ui, &tabs, true));
+                        self.window_asks.extend(pressed);
                     }
                     if at == menu::Entry::Character {
                         self.sheet_side(ui, entry);
@@ -831,6 +842,12 @@ impl App {
     /// A harness run's `window` step: from now on the app's real windows,
     /// `name`'s (a window or a tab of one) up. Whether there is such a one.
     pub(super) fn show_real_window(&mut self, name: &str) -> bool {
+        // It has tabs of its own kind and draws itself (`market::window`).
+        if name == menu::Entry::Market.label() {
+            self.real_windows = true;
+            self.market.open = true;
+            return true;
+        }
         let tabs = menu::Entry::TABBED.iter().flat_map(|(_, tabs)| *tabs);
         let Some(entry) = tabs.copied().find(|e| e.tab_label() == name) else {
             return false;
@@ -845,12 +862,16 @@ impl App {
     /// app paints, not from the screen, which is white while the monitors
     /// are asleep (so were the first pictures, on Ches's PC).
     pub(super) fn window_picture(&mut self, name: &str) -> Option<egui::ColorImage> {
-        let (window, _) = menu::Entry::TABBED
-            .iter()
-            .find(|(_, tabs)| tabs.iter().any(|e| e.tab_label() == name))?;
+        let window = if name == menu::Entry::Market.label() {
+            menu::Entry::Market
+        } else {
+            let mut all = menu::Entry::TABBED.iter();
+            all.find(|(_, tabs)| tabs.iter().any(|e| e.tab_label() == name))?
+                .0
+        };
         let (_, shot) = self
             .window_shot
-            .get_or_insert_with(|| (*window, WindowShot::default()));
+            .get_or_insert_with(|| (window, WindowShot::default()));
         let picture = shot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -920,27 +941,88 @@ const GAP: f32 = 6.0;
 /// The arrow that lifts a tab out, and its count's circle.
 const ARROW: f32 = 12.0;
 
+/// The dark band under a window's title bar that its tabs stand on.
+pub(super) fn on_ground<R>(ui: &mut egui::Ui, tabs: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let ground = egui::Frame::new()
+        .fill(look::TAB_GROUND)
+        .inner_margin(egui::Margin {
+            left: 8,
+            right: 8,
+            top: 6,
+            bottom: 0,
+        });
+    egui::Panel::top("tabs")
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(ground)
+        .show(ui, tabs)
+        .inner
+}
+
 /// What a window shows, in the game's heavy frame with its corners when its
 /// art is there.
-fn framed(panel: egui::CentralPanel, ui: &mut egui::Ui, draw: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn framed<R>(
+    panel: egui::CentralPanel,
+    ui: &mut egui::Ui,
+    draw: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
     /// From the frame's outer edge to what it holds: its side is 8 points
     /// thick, and its corners' ornaments reach over a little more.
     const IN: f32 = 14.0;
     if look::current(ui.ctx()).is_none() {
-        panel.show(ui, draw);
-        return;
+        return panel.show(ui, draw).inner;
     }
     let margin = egui::Frame::new().fill(look::GROUND).inner_margin(IN + 4.0);
-    panel.frame(margin).show(ui, |ui| {
+    let shown = panel.frame(margin).show(ui, |ui| {
         let edge = ui.max_rect().expand(IN);
         look::paint_piece(ui, "frame-ornate", "normal", edge, Color32::WHITE);
-        draw(ui);
+        draw(ui)
     });
+    shown.inner
 }
 
 /// The row of tabs across the top of a window. `lift`: the current one has
 /// the arrow that lifts it out (not in the panel, for a harness run).
 pub(super) fn strip(ui: &mut egui::Ui, tabs: &[Tab], lift: bool) -> Option<(menu::Entry, Act)> {
+    let faces: Vec<Face> = tabs.iter().map(|t| t.face(lift)).collect();
+    let (at, press) = row_of(ui, &faces)?;
+    let tab = &tabs[at];
+    let act = match press {
+        Press::Lift => Act::Lift,
+        Press::Tab if tab.out => Act::PutBack,
+        Press::Tab => Act::Show,
+    };
+    Some((tab.entry, act))
+}
+
+/// A tab as it is drawn, whatever it opens: a window's screens (`strip`), or
+/// the Market's own tabs, which can't be lifted out.
+#[derive(Default)]
+pub(super) struct Face {
+    pub name: &'static str,
+    /// The picture on it, by its name in `ui_art.txt`.
+    pub icon: &'static str,
+    pub tip: String,
+    /// It is what the window shows.
+    pub current: bool,
+    /// It is in a window of its own.
+    pub out: bool,
+    /// It has the arrow that lifts it out.
+    pub lift: bool,
+    pub news: usize,
+    /// What it is doing ("working").
+    pub note: Option<&'static str>,
+}
+
+/// What of a tab was pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Press {
+    Tab,
+    Lift,
+}
+
+/// Draws `tabs` in a row. Which was pressed, by its place in it, if any.
+pub(super) fn row_of(ui: &mut egui::Ui, tabs: &[Face]) -> Option<(usize, Press)> {
     let mut asked = None;
     let art = look::current(ui.ctx()).is_some();
     let row = ui.horizontal_wrapped(|ui| {
@@ -948,9 +1030,9 @@ pub(super) fn strip(ui: &mut egui::Ui, tabs: &[Tab], lift: bool) -> Option<(menu
         // stand as they do in the stash.
         let between = if art { -8.0 } else { 2.0 };
         ui.spacing_mut().item_spacing = egui::vec2(between, 2.0);
-        let size = TabSize::to_fit(ui, tabs, lift, art, between);
-        for tab in tabs {
-            asked = one_tab(ui, tab, lift, size).or(asked);
+        let size = TabSize::to_fit(ui, tabs, art, between);
+        for (at, tab) in tabs.iter().enumerate() {
+            asked = one_tab(ui, tab, size).map(|press| (at, press)).or(asked);
         }
     });
     if art {
@@ -996,7 +1078,7 @@ impl TabSize {
     /// As big as lets all of `tabs` stand in one row, down to words that
     /// still read well: My character's nine don't fit the window's usual
     /// width full size. In less room yet they take a second row.
-    fn to_fit(ui: &egui::Ui, tabs: &[Tab], lift: bool, art: bool, between: f32) -> Self {
+    fn to_fit(ui: &egui::Ui, tabs: &[Face], art: bool, between: f32) -> Self {
         if !art {
             return Self::PLAIN;
         }
@@ -1006,7 +1088,7 @@ impl TabSize {
             .rev()
             .map(|half| Self::art(half as f32 / 2.0))
             .find(|size| {
-                let wide = tabs.iter().map(|t| size.width(ui, t, lift) + between);
+                let wide = tabs.iter().map(|t| size.width(ui, t) + between);
                 wide.sum::<f32>() <= room
             })
             .unwrap_or(Self::art(12.5))
@@ -1020,14 +1102,14 @@ impl TabSize {
         }
     }
 
-    fn width(self, ui: &egui::Ui, tab: &Tab, lift: bool) -> f32 {
+    fn width(self, ui: &egui::Ui, tab: &Face) -> f32 {
         let wide = |text: &str, font| {
             ui.painter()
                 .layout_no_wrap(text.to_owned(), font, Color32::WHITE)
                 .size()
                 .x
         };
-        let mut width = 2.0 * self.pad + wide(tab.entry.tab_label(), self.font());
+        let mut width = 2.0 * self.pad + wide(tab.name, self.font());
         width += if self.icon > 0.0 {
             self.icon + GAP
         } else {
@@ -1037,11 +1119,7 @@ impl TabSize {
             width += GAP + wide(note, egui::FontId::proportional(NOTE_FONT));
         }
         width += if tab.news > 0 { GAP + ARROW } else { 0.0 };
-        width += if has_arrow(tab, lift) {
-            GAP + ARROW
-        } else {
-            0.0
-        };
+        width += if has_arrow(tab) { GAP + ARROW } else { 0.0 };
         width
     }
 }
@@ -1050,12 +1128,12 @@ impl TabSize {
 const NOTE_FONT: f32 = 11.0;
 
 /// Moves it out, or (muted, on one already out) says it is.
-fn has_arrow(tab: &Tab, lift: bool) -> bool {
-    tab.out || (lift && tab.current)
+fn has_arrow(tab: &Face) -> bool {
+    tab.out || (tab.lift && tab.current)
 }
 
-fn one_tab(ui: &mut egui::Ui, tab: &Tab, lift: bool, size: TabSize) -> Option<(menu::Entry, Act)> {
-    let name = tab.entry.tab_label();
+fn one_tab(ui: &mut egui::Ui, tab: &Face, size: TabSize) -> Option<Press> {
+    let name = tab.name;
     let art = look::current(ui.ctx()).is_some();
     // On the game's art, the colours it writes on its stash tabs: dark on
     // the open one, which is light.
@@ -1081,8 +1159,8 @@ fn one_tab(ui: &mut egui::Ui, tab: &Tab, lift: bool, size: TabSize) -> Option<(m
             panel::PRICE,
         )
     });
-    let arrow = has_arrow(tab, lift);
-    let width = size.width(ui, tab, lift);
+    let arrow = has_arrow(tab);
+    let width = size.width(ui, tab);
     let height = if art { ART_TAB_HEIGHT } else { TAB_HEIGHT };
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, tab.current, name));
@@ -1108,8 +1186,10 @@ fn one_tab(ui: &mut egui::Ui, tab: &Tab, lift: bool, size: TabSize) -> Option<(m
     let mut x = rect.left() + size.pad;
     let y = rect.center().y;
     if art {
-        // Dark on the light tab, as its words are.
-        let tint = if tab.current {
+        // Dark on the light tab, as its words are. Not the Market's
+        // coin, the one picture here with colours of its own (the rest are
+        // plain white): darkened, it was a brown blob.
+        let tint = if tab.current && tab.icon != "coin" {
             Color32::from_rgb(70, 54, 34)
         } else {
             Color32::WHITE
@@ -1118,7 +1198,7 @@ fn one_tab(ui: &mut egui::Ui, tab: &Tab, lift: bool, size: TabSize) -> Option<(m
             egui::pos2(x, y - size.icon / 2.0),
             egui::Vec2::splat(size.icon),
         );
-        look::paint_piece(ui, tab.entry.icon(), "normal", at, tint);
+        look::paint_piece(ui, tab.icon, "normal", at, tint);
         x += size.icon + GAP;
     }
     let mut put = |galley: std::sync::Arc<egui::Galley>| {
@@ -1167,21 +1247,12 @@ fn one_tab(ui: &mut egui::Ui, tab: &Tab, lift: bool, size: TabSize) -> Option<(m
             };
             out_arrow(ui, at, colour);
             if button.clicked() {
-                asked = Some((tab.entry, Act::Lift));
+                asked = Some(Press::Lift);
             }
         }
     }
-    let mut tip = if tab.out {
-        "In a window of its own. Click to bring it back here".to_owned()
-    } else {
-        tab.entry.tip().to_owned()
-    };
-    if !tab.keys.is_empty() {
-        tip = format!("{tip} ({})", tab.keys);
-    }
-    if response.on_hover_text(tip).clicked() && asked.is_none() && !tab.current {
-        let act = if tab.out { Act::PutBack } else { Act::Show };
-        asked = Some((tab.entry, act));
+    if response.on_hover_text(&tab.tip).clicked() && asked.is_none() && !tab.current {
+        asked = Some(Press::Tab);
     }
     asked
 }
