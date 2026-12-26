@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo/orbglass-header.svg" alt="Orbglass: a violet cut gem held in a worn gold blade" width="640"></p>
+
 # Orbglass
 
 An all-in-one overlay for **Path of Exile 2** on Windows. It began as a price
