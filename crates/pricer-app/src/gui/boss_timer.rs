@@ -379,7 +379,7 @@ impl BossTimer {
             "kills": k.times.kills,
             "averages": k.times.averages(k.playing.as_deref()),
             "by_itself": k.watching.is_some(),
-            "key_problem": self.key_problem,
+            "key_problem": crate::boss_times::key_trouble(&self.key, self.key_problem.as_deref()),
         })
     }
 
@@ -631,7 +631,7 @@ fn clock(ui: &mut Ui, b: &mut BossTimer) {
         };
         ui.add(egui::Label::new(RichText::new(how).color(MUTED)).wrap());
     });
-    if let Some(problem) = &b.key_problem {
+    if let Some(problem) = crate::boss_times::key_trouble(&b.key, b.key_problem.as_deref()) {
         let text = format!("{problem}. Pick another in Settings.");
         ui.add(egui::Label::new(RichText::new(text).color(BAD)).wrap());
     }

@@ -1189,7 +1189,7 @@ impl Optimizer {
                 };
                 self.run = Some(Run::Done(match (result, found) {
                     (Err(e), Some(mut best)) => {
-                        best.stopped = true;
+                        best.broke_off();
                         self.failed = Some(format!(
                             "{e} (the search stopped there: its best so far is shown)"
                         ));
@@ -3453,6 +3453,15 @@ fn ending_banner(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, keep: Opti
             WARN_FILL,
             ON_EDGE,
             "Stopped by you: this is the best found so far; searching longer might find more."
+                .to_owned(),
+            PRICE,
+        ),
+        // What the fault was is said above.
+        Ending::CutShort => (
+            WARN_FILL,
+            ON_EDGE,
+            "It stopped by itself before it was done: this is the best found so far; \
+             searching longer might find more."
                 .to_owned(),
             PRICE,
         ),

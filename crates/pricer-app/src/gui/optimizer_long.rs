@@ -1217,7 +1217,7 @@ fn setup_line(ask: &OptimizeRequest) -> String {
         let mut b: Vec<String> = by_budget
             .iter()
             .map(|(v, slots)| {
-                let v = pricer_core::pob::thousands(*v);
+                let v = ask.budget_text(*v);
                 if slots.len() > 3 {
                     format!("{v} each for {} slots", slots.len())
                 } else {
@@ -1226,10 +1226,7 @@ fn setup_line(ask: &OptimizeRequest) -> String {
             })
             .collect();
         if ask.budget > 0.0 {
-            b.push(format!(
-                "others {}",
-                pricer_core::pob::thousands(ask.budget)
-            ));
+            b.push(format!("others {}", ask.budget_text(ask.budget)));
         }
         b.join(", ")
     };
