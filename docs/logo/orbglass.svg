@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Orbglass</title>
+  <!-- A cut gem held in a worn gold blade; the two make the letter O. Original art, drawn for
+       this project; nothing in it is taken or traced from the game, so it may live in a public
+       repo. The blade's mouth is wide open and nothing rings the gem, because the first version,
+       a round orb in a closed ring, looked like a camera lens (Ches, 2026-12-26).
+       scripts/draw_icon.py makes the exe's icon from this file (28 px and up) and from
+       orbglass-small.svg (below that). -->
+  <defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ecd193"/><stop offset=".4" stop-color="#b9843a"/><stop offset="1" stop-color="#4f2c10"/></linearGradient><linearGradient id="lit" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7ebc4"/><stop offset=".5" stop-color="#d9a659"/><stop offset="1" stop-color="#8f5520"/></linearGradient><linearGradient id="tab" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9c2ff"/><stop offset=".5" stop-color="#7c50e8"/><stop offset="1" stop-color="#3a1f8c"/></linearGradient></defs>
+  <!-- The blade: a circle with a smaller one cut out of it, its inner bevel catching the light. -->
+  <g>
+    <path d="M121.4 6.2A122 122 0 1 0 249.8 134.6A100 100 0 1 1 121.4 6.2Z" fill="url(#gold)" stroke="#0d0b0b" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M121.4 6.2A109 109 0 1 0 249.8 134.6A100 100 0 1 1 121.4 6.2Z" fill="url(#lit)"/>
+  </g>
+  <!-- Its wear: pits, scratches, and nicks in the edge. -->
+  <g>
+    <path d="M40.9 179.3L40.1 181.2L37.4 180.1L38 178.5L39.7 177.5ZM52.7 205.6L50.6 206.7L48.2 206.4L48.2 204.8L50.6 204.1ZM44.2 110.3L43.5 111L42.2 110.7L42.3 109.6L43.4 109.3ZM63.8 179.4L62.6 181.2L60.4 180.3L59.3 177.9L62.7 177ZM104.8 215.9L102.9 217.6L99.9 217.4L99.8 214.8L102.4 214.4ZM48.4 153.9L47.2 155.6L44.3 155.2L44.9 153.1L47.2 151.8ZM99.5 205.3L97.1 207.7L93.9 206.4L94.7 204.4L97.2 203.7ZM44.6 127L42.4 129.3L40.2 128L39.5 125.4L42.7 125.2ZM148.1 212.7L147.3 214.3L145.6 213.5L144.7 211.5L147.5 211ZM50.9 152.3L50.5 153.5L49.5 152.9L49.1 151.7L50.4 151.1ZM137.6 225.6L135.2 227.9L131.6 226.7L132 224.1L135.4 223.8ZM23 102L21.3 103.8L19.3 103.2L18.1 100.7L21.4 100.5ZM31.6 118.9L29.9 119.9L27.5 119.8L27.9 117.9L29.8 117.3ZM150.2 213.7L149.2 215.7L146.4 215.1L146.6 212.4L148.9 211.9ZM22.3 97.2L20.5 98.8L17.5 98.7L16.9 95.7L20.9 95.4ZM112.4 220.5L111.6 221.7L109.9 221.4L109.3 219.7L111.4 219.6ZM31.3 125.8L29.6 127L28.3 126.7L28.1 125.1L29.6 124.4ZM51.2 190.3L49.1 191.8L46.4 191.2L47.1 189.2L49.2 188.9ZM91.3 208.8L89.7 210.6L86.4 210.3L87.5 207.3L89.8 207.5ZM49.9 188.8L48.4 191.3L44.2 190L44.7 187.7L48.4 186.2ZM26.5 143.9L25.2 145.1L23 144.6L22.9 143L25 143.1ZM54.3 189.5L52.7 190.9L49.1 190.4L49.9 188L52.3 188ZM38.1 176.5L35.8 179.2L33.4 177.5L32.7 175.4L36 174.3ZM31.8 177.1L30.7 179.2L28.4 178.4L27.5 176.1L30.6 175.8ZM42.1 168L41.3 169.6L38.3 169.1L38.8 166.8L41.1 166.3ZM46.7 205.8L45 207.9L41.4 207.5L42.1 204.6L45.1 203.5Z" fill="#3b200b" opacity=".55"/>
+    <path d="M102.2 211.4L86 210M64.2 204.8L59 197.1M115.9 223.6L105.3 226.2M43.4 168.8L36.8 158.2M51.4 165.2L48.4 155.2M32.7 145.9L31.8 127.7M86.8 222.7L75.7 223.6M38.4 101.4L35.4 84.2M54.2 198.3L46.8 194.8M37 178.9L33.1 165.4M104.7 206.9L95.8 209.4M39 165.3L28.1 155.3M104.4 211.2L92.8 197.4" stroke="#3b200b" stroke-opacity=".5" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M102.2 211.4L86 210M64.2 204.8L59 197.1M115.9 223.6L105.3 226.2M43.4 168.8L36.8 158.2M51.4 165.2L48.4 155.2M32.7 145.9L31.8 127.7M86.8 222.7L75.7 223.6M38.4 101.4L35.4 84.2M54.2 198.3L46.8 194.8M37 178.9L33.1 165.4M104.7 206.9L95.8 209.4M39 165.3L28.1 155.3M104.4 211.2L92.8 197.4" stroke="#fff0c8" stroke-opacity=".35" stroke-width="1.1" stroke-linecap="round" transform="translate(1.2 1.6)"/>
+    <path d="M179.5 239.7L170.9 231.9L170.1 243.6ZM118 250.6L113.7 243.2L107.7 249.3ZM67.8 235.2L66.9 227.2L57.9 229.1ZM44.1 218L48 208.5L35.9 209.6ZM8.2 155.9L16 147.6L6 143.4ZM6.4 109.5L15.2 109.4L7.6 102.7ZM21 67.3L28.3 67L25.4 60.2ZM53.5 30.1L63.7 33.4L63.4 23.3Z" fill="#0d0b0b"/>
+  </g>
+    <path d="M121.4 6.2A122 122 0 1 0 249.8 134.6A100 100 0 1 1 121.4 6.2Z" fill="none" stroke="#0d0b0b" stroke-width="5" stroke-linejoin="round"/>
+  <!-- The gem: a dark setting, sixteen facets, the flat table on top, their edges, a sparkle. -->
+  <g>
+    <path d="M220.1 139.8L177.8 182.1L118.2 182.1L75.9 139.8L75.9 80.2L118.2 37.9L177.8 37.9L220.1 80.2Z" fill="#0d0820"/>
+    <path d="M216.4 81.7L216.4 138.3L186.5 110Z" fill="#351c80" stroke="#351c80" stroke-width=".8"/>
+    <path d="M186.5 110L216.4 138.3L175.2 137.2Z" fill="#3e2293"/>
+    <path d="M216.4 138.3L176.3 178.4L175.2 137.2Z" fill="#1f0f4b" stroke="#1f0f4b" stroke-width=".8"/>
+    <path d="M175.2 137.2L176.3 178.4L148 148.5Z" fill="#391e8a"/>
+    <path d="M176.3 178.4L119.7 178.4L148 148.5Z" fill="#281460" stroke="#281460" stroke-width=".8"/>
+    <path d="M148 148.5L119.7 178.4L120.8 137.2Z" fill="#9e76fb"/>
+    <path d="M119.7 178.4L79.6 138.3L120.8 137.2Z" fill="#5231b2" stroke="#5231b2" stroke-width=".8"/>
+    <path d="M120.8 137.2L79.6 138.3L109.5 110Z" fill="#8b64ed"/>
+    <path d="M79.6 138.3L79.6 81.7L109.5 110Z" fill="#966ff5" stroke="#966ff5" stroke-width=".8"/>
+    <path d="M109.5 110L79.6 81.7L120.8 82.8Z" fill="#c3a6ff"/>
+    <path d="M79.6 81.7L119.7 41.6L120.8 82.8Z" fill="#c2a5ff" stroke="#c2a5ff" stroke-width=".8"/>
+    <path d="M120.8 82.8L119.7 41.6L148 71.5Z" fill="#cbb1ff"/>
+    <path d="M119.7 41.6L176.3 41.6L148 71.5Z" fill="#b08cff" stroke="#b08cff" stroke-width=".8"/>
+    <path d="M148 71.5L176.3 41.6L175.2 82.8Z" fill="#5a37bd"/>
+    <path d="M176.3 41.6L216.4 81.7L175.2 82.8Z" fill="#6f48da" stroke="#6f48da" stroke-width=".8"/>
+    <path d="M175.2 82.8L216.4 81.7L186.5 110Z" fill="#6943d5"/>
+    <path d="M186.5 110L175.2 137.2L148 148.5L120.8 137.2L109.5 110L120.8 82.8L148 71.5L175.2 82.8Z" fill="url(#tab)"/>
+    <path d="M109.5 110L120.8 82.8L148 71.5L152 108Z" fill="#ffffff" opacity=".28"/>
+    <path d="M186.5 110L175.2 137.2L148 148.5L150 116Z" fill="#e6d6ff" opacity=".30"/>
+    <path d="M186.5 110L216.4 81.7M186.5 110L216.4 138.3M175.2 137.2L216.4 138.3M175.2 137.2L176.3 178.4M148 148.5L176.3 178.4M148 148.5L119.7 178.4M120.8 137.2L119.7 178.4M120.8 137.2L79.6 138.3M109.5 110L79.6 138.3M109.5 110L79.6 81.7M120.8 82.8L79.6 81.7M120.8 82.8L119.7 41.6M148 71.5L119.7 41.6M148 71.5L176.3 41.6M175.2 82.8L176.3 41.6M175.2 82.8L216.4 81.7" stroke="#e6d6ff" stroke-opacity=".45" stroke-width="1.8"/>
+    <path d="M186.5 110L175.2 137.2L148 148.5L120.8 137.2L109.5 110L120.8 82.8L148 71.5L175.2 82.8Z" fill="none" stroke="#efe4ff" stroke-opacity=".7" stroke-width="2.5"/>
+    <path d="M119.8 56.8L123.3 70.3L136.8 73.8L123.3 77.3L119.8 90.8L116.3 77.3L102.8 73.8L116.3 70.3Z" fill="#fff"/>
+  </g>
+</svg>
