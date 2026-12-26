@@ -15,6 +15,12 @@ name: Guarding the gauntlet
 # fetched and read as data, never checked out, built or imported. Don't add a
 # step that does.
 #
+# GitHub blocks this trigger in public repositories since 2026-12-02: every run
+# ends as "startup failure", with no job, until the owner allows it for this one
+# file (Settings, Actions, Policies: this file's path, "Restrict events",
+# pull_request_target). `pull_request` would start without that, but runs the
+# pull request's own copy of this file, which its author can edit.
+#
 # Where to read it: the run's own summary page. Only the run can write it. The
 # comment on the pull request is a copy for convenience: anyone with the
 # owner's login could edit that.
@@ -26,6 +32,8 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  # To read back the answers earlier runs kept.
+  actions: read
 
 concurrency:
   group: test-guard-${{ github.event.pull_request.number }}
@@ -54,13 +62,25 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The auditor's answers for this pull request, so that the same question
-      # isn't paid for twice. Only runs for main can write a cache this reads:
-      # a pull request's own workflows can't put answers in its mouth.
-      - uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/answers
-          key: gauntlet-${{ github.event.pull_request.number }}-${{ github.run_id }}
-          restore-keys: gauntlet-${{ github.event.pull_request.number }}-
+      # isn't paid for twice. Kept as an artifact: GitHub gives this trigger a
+      # cache it can only read. Any workflow can upload an artifact of this
+      # name, so only one from a run of this very file on this very trigger
+      # (main's copy) is taken, or a pull request could bring its own answers.
+      # Going without them only costs asking again, so nothing here may fail.
+      - name: The answers from before
+        env:
+          NAME: gauntlet-answers-${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/answers"
+          gh api "repos/$REPO/actions/artifacts?name=$NAME&per_page=30" \
+            --jq '.artifacts[] | select(.expired | not) | "\(.id) \(.workflow_run.id)"' > "$RUNNER_TEMP/kept" || exit 0
+          while read -r artifact run; do
+            from="$(gh api "repos/$REPO/actions/runs/$run" --jq '.path + " " + .event')" || continue
+            [ "$from" = ".github/workflows/test-guard.yml pull_request_target" ] || continue
+            gh api "repos/$REPO/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/kept.zip" || continue
+            unzip -qo "$RUNNER_TEMP/kept.zip" -d "$RUNNER_TEMP/answers" && break
+          done < "$RUNNER_TEMP/kept"
+          exit 0
       # The independent auditor (scripts/test_review.py) needs a key of Ches's.
       # Without one the report comes without verdicts.
       - name: Compare the tests
@@ -90,11 +110,12 @@ jobs:
             "${review[@]}" --out "$RUNNER_TEMP/report.md" --json "$RUNNER_TEMP/report.json"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           if ls "$RUNNER_TEMP"/answers/*.json > /dev/null 2>&1; then echo "answers=yes" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/cache/save@v4
+      - uses: actions/upload-artifact@v4
         if: steps.compare.outputs.answers == 'yes'
         with:
-          path: ${{ runner.temp }}/answers
-          key: gauntlet-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          name: gauntlet-answers-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/answers/*.json
+          retention-days: 30
       # A message only for what the auditor didn't approve. Without the
       # auditor: a test gone or switched off, a check lost, the runner edited.
       # Of the last 50 pull requests 7 had one of those and 32 some edit of an
