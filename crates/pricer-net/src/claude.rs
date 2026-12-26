@@ -657,7 +657,7 @@ mod tests {
             request.headers["user-agent"]
                 .to_str()
                 .unwrap()
-                .starts_with("poe2-pricer/")
+                .starts_with("Orbglass/")
         );
         assert!(!String::from_utf8_lossy(&request.body).contains("sk-ant"));
         assert_eq!(sent(&server).await[0]["model"], "claude-sonnet-5-6");

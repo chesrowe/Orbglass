@@ -58,7 +58,7 @@ async fn a_search_names_the_app_and_is_reused_for_five_minutes() {
         .and(path(SEARCH))
         .and(header(
             "user-agent",
-            format!("poe2-pricer/{VERSION} (contact: {CONTACT})").as_str(),
+            format!("Orbglass/{VERSION} (contact: {CONTACT})").as_str(),
         ))
         .and(header("content-type", "application/json"))
         .and(body_partial_json(

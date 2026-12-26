@@ -27,7 +27,7 @@ async fn page(server: &MockServer, body: &str, times: u64) {
         .and(header(
             "user-agent",
             format!(
-                "poe2-pricer/{} (contact: tester@example.com)",
+                "Orbglass/{} (contact: tester@example.com)",
                 pricer_net::VERSION
             )
             .as_str(),

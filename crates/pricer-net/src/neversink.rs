@@ -234,7 +234,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path(AT))
-            .and(header_regex("user-agent", "^poe2-pricer/"))
+            .and(header_regex("user-agent", "^Orbglass/"))
             .respond_with(
                 ResponseTemplate::new(200)
                     .set_body_string(body())

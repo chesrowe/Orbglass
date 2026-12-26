@@ -581,7 +581,7 @@ fn plain_title(
             let picture = item_picture(ui, &texture, PICTURE);
             drag_handle(ui, picture);
         }
-        let title = item.map_or_else(|| "poe2-pricer".to_owned(), title);
+        let title = item.map_or_else(|| "Orbglass".to_owned(), title);
         drag_title(ui, RichText::new(title).strong().size(15.0));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let action = links_and_close(ui, item);

@@ -192,11 +192,11 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Result<String, account::
         return None;
     }
     let text = match &result {
-        Ok(_) => "Signed in. poe2-pricer can now import your character and search the trade site for the Trader; you can close this tab.".to_owned(),
+        Ok(_) => "Signed in. Orbglass can now import your character and search the trade site for the Trader; you can close this tab.".to_owned(),
         Err(e) => format!("The sign-in didn't work: {e}"),
     };
     let body = format!(
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>poe2-pricer</title></head>\
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Orbglass</title></head>\
          <body style=\"font-family:sans-serif;background:#121212;color:#eee;padding:3em\"><p>{}</p></body></html>",
         text.replace('&', "&amp;").replace('<', "&lt;")
     );

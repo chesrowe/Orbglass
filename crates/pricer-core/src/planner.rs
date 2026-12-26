@@ -33,12 +33,19 @@ pub const EXTENSION: &str = "build";
 /// a file that says this (a build from poe.ninja, or one the player put
 /// there, is never touched). Set when writing, so no file goes out without
 /// it.
-pub const AUTHOR: &str = "poe2-pricer";
+pub const AUTHOR: &str = "Orbglass";
+
+/// The [`AUTHOR`] of files written before the app was renamed (2026-12-26):
+/// still its own, or "Remove" would leave them in the game's list for good.
+const OLD_AUTHOR: &str = "poe2-pricer";
 
 /// Whether a planner file's text is one the app wrote ([`AUTHOR`]). A file
 /// that doesn't read as a build at all isn't the app's either.
 pub fn written_by_app(text: &str) -> bool {
-    serde_json::from_str::<Build>(text).is_ok_and(|b| b.author.as_deref() == Some(AUTHOR))
+    serde_json::from_str::<Build>(text).is_ok_and(|b| {
+        b.author
+            .is_some_and(|author| author == AUTHOR || author == OLD_AUTHOR)
+    })
 }
 
 /// The docs' weapon-set index runs 0 to 2 inclusive.
@@ -279,6 +286,9 @@ mod tests {
     fn only_the_apps_own_files_are_its_own() {
         let mut b = made().build;
         b.author = Some(AUTHOR.into());
+        assert!(written_by_app(&b.to_json()));
+        // One sent to the game before the app was renamed.
+        b.author = Some("poe2-pricer".into());
         assert!(written_by_app(&b.to_json()));
         b.author = Some("poe.ninja".into());
         assert!(!written_by_app(&b.to_json()));

@@ -24,7 +24,7 @@ pub struct Floating {
 
 /// The menu button.
 pub const MENU_BUTTON: Floating = Floating {
-    title: "poe2-pricer menu button",
+    title: "Orbglass menu button",
     id: "menu-button",
     tip: "Market, Campaign, Trader, Settings... (drag to move)",
     tip_news: "Market at a glance: favourites moved (drag to move)",
@@ -35,7 +35,7 @@ pub const BUTTON_SIZE: [f32; 2] = [61.0, 34.0];
 
 /// The list's window title (found by it, to keep it from taking the
 /// keyboard and to tell a click on it from one outside).
-pub const LIST_TITLE: &str = "poe2-pricer menu";
+pub const LIST_TITLE: &str = "Orbglass menu";
 /// The list's narrowest width, and each row's height, in points.
 ///
 /// The width is only a floor: the list is as wide as its longest row in the
