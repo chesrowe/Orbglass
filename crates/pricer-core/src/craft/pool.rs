@@ -6,7 +6,6 @@
 //! is Craft of Exile's, by the game's mod ids, and each mod's tiers,
 //! ranges and families are the game's.
 
-
 use super::coe::{CoeData, ModKind};
 use super::{Affix, BaseDef, CraftData, ModDef};
 

@@ -231,6 +231,15 @@ fn left(
         )
         .on_hover_text(a.unpriced.join("\n"));
     }
+    if let Some(what) = answer.and_then(|a| a.left_out) {
+        ui.label(
+            RichText::new(format!(
+                "{what} weren't tried: with this many modifiers there is too much to work out."
+            ))
+            .small()
+            .color(MUTED),
+        );
+    }
 }
 
 /// Buy or make, in a line. Close calls go to buying: making one can take

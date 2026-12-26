@@ -69,6 +69,8 @@ mod buys;
 // The build history has its table of stats too.
 #[path = "optimizer_compare.rs"]
 pub(super) mod compare;
+#[path = "optimizer_evolution.rs"]
+mod evolution;
 #[path = "optimizer_long.rs"]
 pub mod long;
 
@@ -138,6 +140,12 @@ pub struct Kept {
     /// the build file's path (its skill is the build's own). Per build,
     /// unlike the slots: a skill is a build's.
     pub weapon_sets: BTreeMap<String, pricer_core::optimize::WeaponSets>,
+    /// What there is to spend on upgrades in all, in `budget_currency`
+    /// (none: not said). Typed in: the game tells no app what's in a stash.
+    pub purse: Option<f64>,
+    /// When each long search's family tree was last looked at, by its
+    /// file's name.
+    pub looked: BTreeMap<String, pricer_core::evolution::Looked>,
 }
 
 impl Kept {
@@ -376,6 +384,8 @@ pub struct Optimizer {
     pub averages: pricer_core::boss_times::Averages,
     /// The long searches.
     pub long: long::LongPage,
+    /// The family tree of the one shown.
+    evolution: evolution::Evolution,
     /// The set-up's last step: keep searching (a long search) rather than
     /// one quick answer. Not kept between runs: it opens on Quick, which
     /// can't leave a search running for days by a wrong click.
@@ -479,6 +489,7 @@ impl Optimizer {
             fight_set: None,
             averages: Default::default(),
             long: long::LongPage::default(),
+            evolution: evolution::Evolution::default(),
             keep_searching: false,
             view: None,
             row: None,
@@ -720,6 +731,7 @@ impl Optimizer {
             .map(|(slot, b)| (slot.clone(), convert(*b)))
             .collect();
         let every = convert(self.every_budget);
+        self.kept.purse = self.kept.purse.map(convert);
         self.kept.slot_budgets = budgets;
         self.every_budget = every;
         self.kept.budget_currency = Some(to.to_owned());
@@ -1464,6 +1476,7 @@ impl Optimizer {
         }));
         v["rows_closed"] = json!(self.rows_closed);
         v["next_buys"] = self.buying.state();
+        v["evolution"] = self.evolution.state(self.kept.purse);
         // Only while it's ticked, as a harness check can ask whether it's
         // there, not whether it's null.
         if let Some(seconds) = self.recovery() {
@@ -1553,8 +1566,8 @@ impl Optimizer {
 /// panel's price gold, so "on" reads the same everywhere in the app.
 const ON_EDGE: Color32 = Color32::from_rgb(184, 149, 74);
 const ON_FILL: Color32 = Color32::from_rgb(45, 42, 32);
-const OFF_FILL: Color32 = Color32::from_rgb(36, 37, 46);
-const CARD_FILL: Color32 = Color32::from_rgb(31, 32, 40);
+const OFF_FILL: Color32 = Color32::from_rgb(38, 33, 26);
+const CARD_FILL: Color32 = Color32::from_rgb(32, 28, 22);
 const DONE_FILL: Color32 = Color32::from_rgb(30, 42, 30);
 const WARN_FILL: Color32 = Color32::from_rgb(46, 36, 26);
 
@@ -3019,7 +3032,7 @@ fn setup(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, unsaved: bool, he
             } else {
                 not_ready(o)
             };
-            let r = ui.add_enabled(why.is_none(), gold_button("Find improvements"));
+            let r = gold_button(ui, why.is_none(), "Find improvements");
             let r = match why {
                 Some(w) => r.on_disabled_hover_text(w),
                 None => r.on_hover_text(
@@ -3046,16 +3059,18 @@ fn setup(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, unsaved: bool, he
     });
 }
 
-/// The window's main button.
-fn gold_button(label: &str) -> egui::Button<'static> {
-    egui::Button::new(
+/// The window's main button: the game's green one, or a gold one without
+/// its art.
+fn gold_button(ui: &mut Ui, enabled: bool, label: &str) -> egui::Response {
+    let plain = egui::Button::new(
         RichText::new(label)
             .size(15.0)
             .strong()
             .color(Color32::from_rgb(26, 20, 8)),
     )
     .fill(Color32::from_rgb(201, 161, 74))
-    .min_size(egui::vec2(0.0, 32.0))
+    .min_size(egui::vec2(0.0, 32.0));
+    super::look::main_button(ui, enabled, label, plain)
 }
 
 /// A set-up in words: the goal with the slider's place, whose skill (or
@@ -3480,8 +3495,7 @@ fn ending_banner(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, keep: Opti
             return;
         };
         ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(can, gold_button("Keep searching from here"))
+            if gold_button(ui, can, "Keep searching from here")
                 .on_hover_text(
                     "Start a long search with this set-up. It runs in the background, with the \
                      app closed too, until you stop it",
@@ -3884,6 +3898,9 @@ fn results(
         .max_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
+            if let Some((file, state)) = &shown.long {
+                evolution::show(ui, o, file, state);
+            }
             if shown.quick || shown.long.is_some() {
                 list(ui, o, facts, &shown, unsaved);
             }
@@ -3912,6 +3929,19 @@ fn rows(o: &Optimizer, shown: &Shown) -> Vec<RowId> {
     if let Some((file, state)) = &shown.long {
         for f in &state.top {
             all.push((RowId::Find(long::find_id(file, f)), f.score));
+        }
+        // One opened from the family tree that isn't among the best ten: a
+        // cheaper build kept for its price. Listed while it's open.
+        if let Some(row @ RowId::Find((of, found_at, score))) = &o.row
+            && of == file
+            && !o.rows_closed
+            && state
+                .priced
+                .iter()
+                .any(|p| p.find.found_at == *found_at && p.find.score.to_bits() == *score)
+            && all.iter().all(|(id, _)| id != row)
+        {
+            all.push((row.clone(), f64::from_bits(*score)));
         }
     }
     match o.best().filter(|b| shown.quick && !b.moves.is_empty()) {
@@ -3990,6 +4020,9 @@ fn list(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, shown: &Shown, uns
             (CARD_FILL, edge(ui))
         };
         ui.add_space(4.0);
+        if open && std::mem::take(&mut o.evolution.bring) {
+            ui.scroll_to_cursor(Some(egui::Align::Min));
+        }
         card(ui, fill, line, |ui| {
             let pressed = match (id, &quick, &shown.long) {
                 (RowId::Quick, Some(best), _) => {

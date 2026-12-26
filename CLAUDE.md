@@ -181,6 +181,8 @@ crates/
     optimize.rs                        the build optimizer: what's asked, its answer, its numbers
     long_search.rs                     the long search's state: best ten finds, the tally of
                                        new bests, workers' cursors (resume)
+    evolution.rs                       build evolution: every idea of a long search in short, as a family
+                                       tree; the best build kept for each price; what's new since a look
     next_buys.rs                       "Next five buys": a search's result in the order to buy it,
                                        nothing broken after any step (PoB behind the Bench trait)
     steps.rs                           the optimizer's steps in order and by name, and the groups
@@ -352,6 +354,10 @@ crates/
                                        unless `long_search_while_playing`, waiting while
                                        the PC is short of memory, kept
                                        in cache pob-calc/long/), `--status`, `--stop`
+    long_control.rs                    `long-search`: a kept search seen, paused, resumed, stopped,
+                                       continued or restarted by an agent (`--json`), dead ones too
+    long_start.rs                      a long search started as its own program, out of the job
+                                       of whatever started it (the window's Start too)
     shop.rs                            `shop`: an account's items for sale from the command line
     flips.rs                           `flips`: the flip finder's looks from the command line
     checkup.rs                         `checkup`: the Check-up from the command line; what's hidden
@@ -391,7 +397,8 @@ crates/
                                        optimizer_long.rs: its long searches (the strip, their finds'
                                        rows, the others kept);
                                        optimizer_compare.rs: "Compare with my build";
-                                       optimizer_buys.rs: "Next five buys");
+                                       optimizer_buys.rs: "Next five buys";
+                                       optimizer_evolution.rs: "How your build could evolve");
                                        no_build.rs: what a build window shows with no build;
                                        rotation.rs: the Skill rotation window
                                        (pack_grid.rs: its layout picker and grid picture);
@@ -424,6 +431,7 @@ crates/
                                        Windows asks for; the tray and windows
                                        load it from the exe (icon-32.png if not)
 data/en/          EE2's stats.ndjson and items.ndjson (MIT; see data/SOURCE.md)
+data/licenses/    licence texts of what the program has inside it and no crate brings
 data/pob/         augment_limits.json: socketables' "Limited to" (from PoB's ModRunes.lua,
                   MIT; scripts/augment_limits.py)
 fixtures/items/   item texts copied from the game (EE2's, plus a few hand-written)
@@ -434,7 +442,7 @@ fixtures/boss_watch/ a boss's bar and the "Map Completed" notice (drawn)
 fixtures/recap/   the game's Death Summary, cut from Ches's screenshot (recorded)
 fixtures/pob/     a Path of Building build and a GGG character answer (hand-written),
                   PoB 0.26.0's manifest.xml (recorded)
-docs/             spec.md, manual-checks.md; coverage.md: the running list of passives and
+docs/             guide.md (how everything works, for users); spec.md, manual-checks.md; coverage.md: the running list of passives and
                   uniques the app counts, partly counts or misses (made by
                   scripts/coverage.py), coverage-notes.toml: what a person adds to it;
                   ui-art.md: the game's art for windows: how to use it, its colours
@@ -453,6 +461,7 @@ scripts/          mock_sites.py: stand-in trade site and poe.ninja;
                   coverage.py: makes docs/coverage.md, and its page
                   (coverage_page.html);
                   package.ps1: the release zip;
+                  third_party.py: makes THIRD-PARTY-LICENSES.txt;
                   release_notes.py: a release's notes from its PRs;
                   tested_key.py: a key for the checked-out code, so a release
                   can skip tests its PR already passed
@@ -506,6 +515,8 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   script.json`. Start a new screen with a `tree` step to see what can be
   targeted. Check what holds with `expect_*` steps, `expect_state` (a JSON
   pointer into the `state` dump) above all, not by reading pictures;
+  `window` and `window_shot` show and picture the app's real windows, frame
+  and all (the other steps draw their screens in the panel);
   `expect_log`, `config` (settings changed in the running app), `pob_plan`
   (a change to the PoB build's plan, as the editing windows will), `mock`
   (the stand-in answers 429s, challenge pages, errors, delays, no results)
@@ -632,5 +643,12 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
     runs), and anything left unchecked.
   - Push only when the user asks; the user owns the repo
     (github.com/chesrowe/Poe2-price-checker).
-- **The README and `docs/manual-checks.md`** are kept up to date with what a
-  user can do and what needs checking by hand.
+- **The README is short on purpose** (Ches, 2026-12-26): what the app is and a
+  plain list of what it does. The detail goes in `docs/guide.md`. Both, and
+  `docs/manual-checks.md`, are kept up to date with what a user can do and what
+  needs checking by hand.
+- **Credit what is borrowed.** Code, data or rules taken from another project
+  get a line in `CREDITS.md` (what, from where, its licence), checked against
+  that project's own licence file. After a change to `Cargo.lock`, run
+  `python scripts/third_party.py`: it rewrites `THIRD-PARTY-LICENSES.txt`,
+  which is inside the exe, and CI refuses an old one.

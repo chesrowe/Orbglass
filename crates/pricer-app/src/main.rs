@@ -19,6 +19,7 @@ mod craft_advisor;
 mod craft_data;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod craft_maker;
+mod credits;
 mod deaths;
 mod exceptional_scan;
 mod flips;
@@ -33,7 +34,9 @@ mod gui;
 mod icons;
 mod log_capture;
 mod logging;
+mod long_control;
 mod long_search;
+mod long_start;
 mod loot_filter;
 mod maps;
 mod optimize;
@@ -143,6 +146,8 @@ enum BacktestAction {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Print whose work the app is built on, and the licences it comes under.
+    Credits,
     /// Parse an item's clipboard text and print it as JSON.
     Parse {
         /// A file holding the item text the game copied (`-` for standard input).
@@ -831,6 +836,43 @@ enum Command {
         /// (the window starts long searches this way).
         #[arg(long, value_name = "PATH")]
         ask_file: Option<PathBuf>,
+        /// Print to this file (Windows; how a search started apart from
+        /// everything has a log: long_start.rs).
+        #[arg(long, value_name = "PATH", hide = true)]
+        log: Option<PathBuf>,
+    },
+    /// The long searches (`optimize --long`) seen and steered from
+    /// anywhere, also ones the optimizer window started or that died. For
+    /// agents: add --json. Each waits until what it asked for has happened,
+    /// and fails if it hasn't. Without --search: the one it can only mean,
+    /// else it lists them.
+    LongSearch {
+        /// status: every search kept, or --search's. stop: keeps what it
+        /// found, gives its memory back. pause: holds it until resume, its
+        /// memory kept (about 1 GB a worker). resume: lets a paused one go
+        /// on. continue: starts a stopped or dead one again from where it
+        /// was, as its own program that outlives this one and whatever ran
+        /// it (without --search: the one heard from last). restart: stop,
+        /// then continue; also moves a search to this version of the app.
+        #[arg(value_enum)]
+        what: long_control::What,
+        /// Which search: its id in status, or the start of it.
+        #[arg(long, value_name = "ID")]
+        search: Option<String>,
+        /// With restart: from nothing, with the same set-up. What it had
+        /// found is kept beside it, in a file ending in .before.
+        #[arg(long)]
+        fresh: bool,
+        /// With continue and restart: workers at once (default: as many as
+        /// it had; another number starts its stages again).
+        #[arg(long, value_name = "N")]
+        workers: Option<u32>,
+        /// How many seconds to wait for it (a step can take minutes).
+        #[arg(long, value_name = "SECONDS", default_value_t = 300)]
+        wait: u64,
+        /// Print the searches as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// The skill rotation's damage: Path of Building works out each step's
     /// skill under the step's own settings (Ambushing, the enemy Poisoned),
@@ -1347,6 +1389,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let updated_from = cli.updated_from;
     logging::init(LOG_VAR, cli.command.is_none().then_some(&paths.log_dir));
     match cli.command {
+        Some(Command::Credits) => {
+            // Not `println!`, which panics when `| head` stops reading.
+            use std::io::Write as _;
+            let _ = std::io::stdout().write_all(credits::TEXT.as_bytes());
+            Ok(ExitCode::SUCCESS)
+        }
         Some(Command::Parse { file }) => {
             let item = parse_file(&file)?;
             println!("{}", serde_json::to_string_pretty(&item)?);
@@ -1923,7 +1971,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             status,
             stop,
             ask_file,
+            log,
         }) => {
+            if let Some(log) = &log {
+                long_start::print_to(log)?;
+            }
             if long && status {
                 long_search::status(&paths.cache_dir);
                 return Ok(ExitCode::SUCCESS);
@@ -2014,6 +2066,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 optimize::run(request)?;
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::LongSearch {
+            what,
+            search,
+            fresh,
+            workers,
+            wait,
+            json,
+        }) => {
+            long_control::run(&long_control::Request {
+                config_file: paths.config_file.clone(),
+                cache_dir: paths.cache_dir.clone(),
+                what,
+                search,
+                fresh,
+                workers,
+                wait: std::time::Duration::from_secs(wait),
+                json,
+            })?;
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Rotation {

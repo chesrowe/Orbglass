@@ -53,6 +53,8 @@ pub struct Answer {
     /// The cheapest first.
     pub ways: Vec<Row>,
     pub unpriced: Vec<String>,
+    /// What wasn't tried, there being too much to work out.
+    pub left_out: Option<&'static str>,
     /// Why there is no way.
     pub cannot: Option<String>,
 }
@@ -135,6 +137,11 @@ fn work_out(kit: &Kit, q: &Question, stop: &(dyn Fn() -> bool + Sync)) -> Done {
     let answer = Answer {
         ways,
         unpriced: plans.unpriced.clone(),
+        left_out: match (plans.no_fixing, plans.no_bones) {
+            (_, true) => Some("Fracturing Orbs, Forgemarks and desecration"),
+            (true, false) => Some("Fracturing Orbs and Forgemarks"),
+            _ => None,
+        },
         cannot: None,
     };
     Some((answer, Some(plans)))
