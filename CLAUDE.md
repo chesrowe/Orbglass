@@ -223,6 +223,8 @@ crates/
     build_history.rs                   the build history: what a build file says of the character
                                        (Facts), what changed between two, which entry's numbers
                                        are worked out next (Ruler)
+    patch_report.rs                    the patch day report: what a build says of itself in two versions
+                                       of PoB, which support or passive the change came from
     boss_watch.rs                      the boss timer by itself: where the boss's bar and "Map
                                        Completed" are on any screen, the life left read off a
                                        picture, a fight followed from look to look
@@ -296,6 +298,8 @@ crates/
                                        each import that changed something, whole) and the numbers
                                        for them, worked out on a helper of its own while the
                                        History tab is open; `build-history`
+    patch_report.rs                    the build worked out in the PoB of before an update and the one of
+                                       after, one at a time (cache patch-reports.json); `patch-report`
     build_asks.rs                      a build window's asks to PoB and which answers it
                                        takes: one from before the build changed is dropped
                                        (`About`, `Hovers`); a new build window uses it
@@ -420,7 +424,8 @@ crates/
                                        the passive tree window (a painted canvas); build.rs:
                                        the Build window (notes, build code, share);
                                        build_history.rs: My character's History tab (charts, two dates
-                                       compared);
+                                       compared); patch_report.rs: the patch day report at its top, and
+                                       the notes that ask and tell;
                                        optimizer.rs: the build optimizer (its search on
                                        a helper of its own: pob_calc::OptimizeRun;
                                        optimizer_long.rs: its long searches (the strip, their finds'
@@ -601,7 +606,8 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   points the "Updated to" notice's release notes and the loot filter's MrW
   scan (`/repos/kadircelebi/poe2-filtre-data/...`) at a stand-in GitHub API.
   `POE2_PRICER_POB_DIR` names a PoB to run instead of the app's own copy
-  (a clone; not a setting), `POE2_PRICER_POB_BUILD` a build file or folder
+  (a clone; not a setting), `POE2_PRICER_POB_BEFORE_DIR` with it the one of
+  before an update (the patch day report's), `POE2_PRICER_POB_BUILD` a build file or folder
   to use instead of the played character's. `POE2_PRICER_POB_RAW_URL` points the app's PoB copy at a stand-in
   raw.githubusercontent.com; `POE2_PRICER_LOGIN_URL` points a "live" harness
   run's login window at a stand-in login page (ignored outside one);

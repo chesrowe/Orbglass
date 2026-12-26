@@ -1,0 +1,39 @@
+{
+  "about": "After an update of the build calculations: the note asks whether to compare the character before and after, never starting by itself, and waits for the hideout. \"Compare\" works it out in the background, and the note comes back with what it did and what from: here a made-up older version whose Rapid Attacks I had twice the speed. \"See what changed\" opens the report in My character's History tab, with that support's words of before and after. It isn't asked about again.",
+  "needs": ["pob"],
+  "build_history": [
+    {"at": 1766500000, "change": [["variantId=\"FragmentationRounds\" level=\"20\" quality=\"0\" enabled=\"true\" enableGlobal1=\"true\" enableGlobal2=\"false\" count=\"1\"/>", "variantId=\"FragmentationRounds\" level=\"20\" quality=\"0\" enabled=\"true\" enableGlobal1=\"true\" enableGlobal2=\"false\" count=\"1\"/><Gem nameSpec=\"Rapid Attacks I\" skillId=\"SupportRapidAttacksPlayer\" gemId=\"Metadata/Items/Gems/SkillGemRapidAttacksSupport\" variantId=\"RapidAttacksSupport\" level=\"1\" quality=\"0\" enabled=\"true\" enableGlobal1=\"true\" enableGlobal2=\"false\" count=\"1\"/>"]]}
+  ],
+  "pob_before": {
+    "version": "0.1.0",
+    "change": [["Data/Skills/sup_dex.lua", "label = \"Rapid Attacks I\",", "{ \"attack_speed_+%\", 15 }", "{ \"attack_speed_+%\", 30 }"]]
+  },
+  "steps": [
+    {"wait_for": "Build numbers updated to"},
+    {"expect_state": {"path": "/panel/content/kind", "equals": "patch_note"}},
+    {"expect_state": {"path": "/patch/waiting/0", "equals": "0.1.0"}},
+    {"expect_state": {"path": "/patch/making", "equals": null}},
+    {"tree": "ask.txt"},
+    {"shot": "ask.png"},
+    {"click": "Compare"},
+    {"wait_for": "Your character after"},
+    {"expect_state": {"path": "/patch/failed", "equals": null}},
+    {"expect_state": {"path": "/patch/waiting", "equals": null}},
+    {"expect_text": "Rapid Attacks I (Fragmentation Rounds)"},
+    {"shot": "note.png"},
+    {"click": "See what changed"},
+    {"wait": "ready"},
+    {"expect_text": "Where the damage changed"},
+    {"expect_text": "- Supported Skills have 30% increased Attack Speed"},
+    {"expect_text": "+ Supported Skills have 15% increased Attack Speed"},
+    {"expect_no_text": "Everything else"},
+    {"expect_state": {"path": "/patch/reports/0/from", "equals": "0.1.0"}},
+    {"expect_state": {"path": "/patch/unseen", "equals": false}},
+    {"expect_state": {"path": "/build_window/history/entries/0/at", "equals": 1766500000}},
+    {"tree": "report.txt"},
+    {"shot": "report.png"},
+    "close_window",
+    {"wait_ms": 1000},
+    {"expect_no_text": "Build numbers updated to"}
+  ]
+}

@@ -1838,6 +1838,15 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] In game: with the tab open while numbers are being worked out, the
       game stays smooth; closing the tab stops it.
 
+### After a patch (the patch day report)
+
+- [ ] (Harness, `patch_report`) After an update the note asks; Compare works
+      it out, and the note and the History tab name the support that changed,
+      with its words before and after. Needs PoB.
+- [ ] In game, after the next update of the build calculations: the note
+      comes up in town only, once; the game stays smooth while it compares;
+      the damage after is what the Skill rotation window says.
+
 ### Build optimizer
 
 - [ ] (Harness, `optimizer`) On the fixture build: goals and PoB's count

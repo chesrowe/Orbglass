@@ -2423,7 +2423,7 @@ fn ready(app: &App) -> bool {
             app.road.settled() && app.deaths.settled() && app.maps.settled() && app.story.settled()
         }
         Content::DeathNote => app.deaths.settled(),
-        Content::UpgradeNote | Content::FlipNote => true,
+        Content::UpgradeNote | Content::FlipNote | Content::PatchNote => true,
         Content::LootFilter => app.loot_filter.settled(),
         Content::Trader => app.trader.settled(),
         Content::Menu => true,
@@ -2508,6 +2508,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             Content::DeathNote => json!({ "kind": "death_note" }),
             Content::UpgradeNote => json!({ "kind": "upgrade_note" }),
             Content::FlipNote => json!({ "kind": "flip_note" }),
+            Content::PatchNote => json!({ "kind": "patch_note" }),
             Content::LootFilter => json!({ "kind": "loot_filter" }),
             Content::Trader => json!({ "kind": "trader" }),
             Content::Menu => json!({ "kind": "menu" }),
@@ -2688,6 +2689,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "trader": app.trader.state(),
         // The upgrade watch: its strip in the Trader, and its note.
         "upgrades": app.upgrades.state(),
+        "patch": app.build_win.history.patch.state(),
         // Each listing's "Travel to Hideout", by the trade site's id.
         "travel": app.travels.lock().unwrap_or_else(std::sync::PoisonError::into_inner).state(),
         // The login window that renews the POESESSID (`gui/login.rs`).

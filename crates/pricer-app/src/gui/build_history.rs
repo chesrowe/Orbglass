@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use super::gem_icons::skill_label;
 use super::optimizer::compare::sides_table;
 use super::panel::{BAD, MUTED, RISING};
+use super::patch_report::{self, PatchDay};
 use crate::build_history::{Ask, Compared, MAIN_SKILL, Shown, Worker, local};
 
 /// Entries listed before "Show older ones": some days' worth.
@@ -52,11 +53,17 @@ pub struct HistoryTab {
     hovered: Option<u64>,
     /// Another rotation picked for the damage, for the app to keep.
     keep_damage: Option<String>,
+    /// What an update of the build calculations did, above the charts.
+    pub patch: PatchDay,
+    /// The build in use, as the reports name it.
+    build: String,
 }
 
 impl HistoryTab {
     pub fn new(cache_dir: PathBuf, keep: bool) -> HistoryTab {
         HistoryTab {
+            patch: PatchDay::new(cache_dir.clone(), keep),
+            build: String::new(),
             cache_dir,
             keep,
             worker: None,
@@ -70,15 +77,18 @@ impl HistoryTab {
     }
 
     /// The tab shows the character `whose` (PoB's hash, and the build file
-    /// in use); `None`: a build of no character's.
+    /// in use); `None`: a build of no character's, which `build` (the file
+    /// in use whoever's it is) can still have a patch day report of.
     pub fn follow(
         &mut self,
         ctx: &egui::Context,
         whose: Option<(String, PathBuf)>,
+        build: Option<&std::path::Path>,
         skill: &str,
         damage_of: &str,
     ) {
         self.nobody = whose.is_none();
+        self.build = build.map(crate::rotation::build_key).unwrap_or_default();
         let ask = whose.map(|(character, build)| Ask {
             cache_dir: self.cache_dir.clone(),
             character,
@@ -144,7 +154,10 @@ impl HistoryTab {
     }
 
     pub fn settled(&self) -> bool {
-        self.nobody || self.ask.is_some() && self.worker.as_ref().is_some_and(Worker::settled)
+        // A patch day report being made is as much the tab's as the charts.
+        !self.patch.busy()
+            && (self.nobody
+                || self.ask.is_some() && self.worker.as_ref().is_some_and(Worker::settled))
     }
 
     /// The tab's state, for the harness.
@@ -221,6 +234,20 @@ fn damage_name(of: &str) -> &str {
 }
 
 pub fn contents(ui: &mut Ui, h: &mut HistoryTab, height: f32) {
+    egui::ScrollArea::vertical()
+        .id_salt("build-history")
+        .max_height(height)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            let build = std::mem::take(&mut h.build);
+            patch_report::section(ui, &mut h.patch, &build);
+            h.build = build;
+            history(ui, h);
+        });
+}
+
+/// The charts and the list of imports.
+fn history(ui: &mut Ui, h: &mut HistoryTab) {
     if h.nobody {
         ui.label("The history starts with your next import: this build isn't from a character.");
         return;
@@ -241,70 +268,64 @@ pub fn contents(ui: &mut Ui, h: &mut HistoryTab, height: f32) {
         );
         return;
     }
-    egui::ScrollArea::vertical()
-        .id_salt("build-history")
-        .max_height(height)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            top(ui, h, &shown);
-            let was = h.hovered.take();
-            let points = |of: fn(&Numbers) -> Option<f64>| -> Vec<Point> {
-                entries
-                    .iter()
-                    .filter_map(|e| {
-                        let n = Numbers::of(e, &shown.ruler);
-                        Some(Point {
-                            at: e.at,
-                            value: of(&n)?,
-                            todays: n.todays,
-                        })
-                    })
-                    .collect()
-            };
-            let of = damage_name(&shown.ruler.damage_of);
-            chart(
-                ui,
-                h,
-                &shown,
-                was,
-                &format!("Damage per second ({of})"),
-                DAMAGE,
-                &points(|n| n.damage),
+    top(ui, h, &shown);
+    let was = h.hovered.take();
+    let points = |of: fn(&Numbers) -> Option<f64>| -> Vec<Point> {
+        entries
+            .iter()
+            .filter_map(|e| {
+                let n = Numbers::of(e, &shown.ruler);
+                Some(Point {
+                    at: e.at,
+                    value: of(&n)?,
+                    todays: n.todays,
+                })
+            })
+            .collect()
+    };
+    let of = damage_name(&shown.ruler.damage_of);
+    chart(
+        ui,
+        h,
+        &shown,
+        was,
+        &format!("Damage per second ({of})"),
+        DAMAGE,
+        &points(|n| n.damage),
+    );
+    chart(
+        ui,
+        h,
+        &shown,
+        was,
+        "Toughness (effective hit pool)",
+        TOUGHNESS,
+        &points(|n| n.toughness),
+    );
+    super::look::separator(ui);
+    match h.pair() {
+        Some(pair) => compared(ui, h, &shown, pair),
+        None if entries.len() < 2 => {
+            ui.label(
+                RichText::new("Once a second date is here, click two to see what changed.")
+                    .color(MUTED),
             );
-            chart(
-                ui,
-                h,
-                &shown,
-                was,
-                "Toughness (effective hit pool)",
-                TOUGHNESS,
-                &points(|n| n.toughness),
+        }
+        None if h.picked.is_empty() => {
+            ui.label(RichText::new("Click two dates to see what changed.").color(MUTED));
+        }
+        None => {
+            ui.label(
+                RichText::new(format!(
+                    "{} picked: click another date to see what changed.",
+                    when(h.picked[0])
+                ))
+                .color(MUTED),
             );
-            super::look::separator(ui);
-            match h.pair() {
-                Some(pair) => compared(ui, h, &shown, pair),
-                None if entries.len() < 2 => {
-                    ui.label(
-                        RichText::new("Once a second date is here, click two to see what changed.")
-                            .color(MUTED),
-                    );
-                }
-                None if h.picked.is_empty() => {
-                    ui.label(RichText::new("Click two dates to see what changed.").color(MUTED));
-                }
-                None => {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} picked: click another date to see what changed.",
-                            when(h.picked[0])
-                        ))
-                        .color(MUTED),
-                    );
-                }
-            }
-            super::look::separator(ui);
-            list(ui, h, &shown);
-        });
+        }
+    }
+    super::look::separator(ui);
+    list(ui, h, &shown);
 }
 
 /// What the damage is of, and how far the numbers are.

@@ -41,6 +41,7 @@ mod loot_filter;
 mod maps;
 mod optimize;
 mod passives;
+mod patch_report;
 mod paths;
 mod phone;
 mod planner;
@@ -573,6 +574,25 @@ enum Command {
         /// changed on the character.
         #[arg(long, num_args = 2, value_names = ["FROM", "TO"], conflicts_with = "work")]
         compare: Option<Vec<u64>>,
+    },
+    /// What an update of the build calculations did to the build, as JSON:
+    /// its damage, toughness and rotations in the version before and the one
+    /// after, and the gems and passives it came from. A minute or more.
+    PatchReport {
+        /// The build file (default: your character's, else the newest).
+        #[arg(long, value_name = "PATH")]
+        file: Option<PathBuf>,
+        /// The Path of Building folder from before (default: the version
+        /// kept for a report not made yet).
+        #[arg(long, value_name = "FOLDER")]
+        from: Option<PathBuf>,
+        /// The folder after (default: the version in use).
+        #[arg(long, value_name = "FOLDER")]
+        to: Option<PathBuf>,
+        /// The skill rotation the damage is of, by name, or "main skill"
+        /// (default: as `build-history` has it).
+        #[arg(long, value_name = "NAME")]
+        rotation: Option<String>,
     },
     /// The next passive points (Windows): each passive the PoB build's
     /// tree reaches within a few points, with what Path of Building says
@@ -1909,6 +1929,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 work,
                 compare: compare.map(|c| (c[0], c[1])),
                 config,
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::PatchReport {
+            file,
+            from,
+            to,
+            rotation,
+        }) => {
+            patch_report::run(patch_report::Request {
+                config: load_config(&config_path)?.config,
+                cache_dir: paths.cache_dir.clone(),
+                file,
+                from,
+                to,
+                rotation,
             })?;
             Ok(ExitCode::SUCCESS)
         }

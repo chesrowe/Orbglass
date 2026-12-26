@@ -308,12 +308,12 @@ pub fn start_again(
     // it once PoB has loaded.
     let _ = std::fs::remove_file(crate::long_search::stop_path(file));
     let options = long_start::Options {
-        // Before the number was kept: as many as had begun. One may only
-        // mean the others were still waiting for its first answer.
+        // Before the number was kept: as many as had begun. One without a
+        // first answer only means the others were still waiting for it.
         workers: workers.or(state.worker_count).or_else(|| {
             u32::try_from(state.workers.len())
                 .ok()
-                .filter(|n| *n > 1 && state.focus.is_none())
+                .filter(|n| (*n > 1 || state.seed.is_some()) && state.focus.is_none())
         }),
         no_pause: state.never_pauses,
     };
