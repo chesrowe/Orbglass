@@ -15,11 +15,15 @@
 //! one by the estimated weights.
 
 pub mod abyss;
+pub mod advisor;
+pub mod advisor_words;
 pub mod coe;
 pub mod desc;
 pub mod forge;
 pub mod item;
 pub mod kit;
+pub mod making;
+pub mod making_words;
 pub mod omens;
 pub mod orbs;
 pub mod pool;

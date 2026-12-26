@@ -6,8 +6,6 @@
 //! is Craft of Exile's, by the game's mod ids, and each mod's tiers,
 //! ranges and families are the game's.
 
-use std::collections::{HashMap, HashSet};
-
 use super::coe::{CoeData, ModKind};
 use super::{Affix, BaseDef, CraftData, ModDef};
 
@@ -100,15 +98,26 @@ pub fn at_least<'a>(entries: Vec<Entry<'a>>, min_level: u32) -> Vec<Entry<'a>> {
     if min_level == 0 {
         return entries;
     }
-    // The highest level of each type.
-    let mut top: HashMap<Kind, u32> = HashMap::new();
+    // The highest level of each type. Looked for from the last one found: a
+    // pool has a type's tiers one after another, and the crafting planner
+    // asks this hundreds of thousands of times, where hashing the types'
+    // words took most of its time.
+    let mut top: Vec<(&ModDef, u32)> = Vec::new();
+    let mut of = Vec::with_capacity(entries.len());
     for e in &entries {
-        let level = top.entry(kind(e.m)).or_default();
-        *level = (*level).max(e.m.level);
+        let at = top.iter().rposition(|(m, _)| same_kind(m, e.m));
+        let at = at.unwrap_or_else(|| {
+            top.push((e.m, 0));
+            top.len() - 1
+        });
+        top[at].1 = top[at].1.max(e.m.level);
+        of.push(at);
     }
     entries
         .into_iter()
-        .filter(|e| e.m.level >= min_level.min(top[&kind(e.m)]))
+        .zip(of)
+        .filter(|(e, at)| e.m.level >= min_level.min(top[*at].1))
+        .map(|(e, _)| e)
         .collect()
 }
 
@@ -122,6 +131,15 @@ pub fn kind(m: &ModDef) -> Kind<'_> {
     (m.affix, &m.families, stats)
 }
 
+/// Whether two modifiers are tiers of one type: [`kind`], compared.
+fn same_kind(a: &ModDef, b: &ModDef) -> bool {
+    std::ptr::eq(a, b)
+        || (a.affix == b.affix
+            && a.families == b.families
+            && a.stats.len() == b.stats.len()
+            && a.stats.iter().zip(&b.stats).all(|(x, y)| x.id == y.id))
+}
+
 /// The entries of `pool` that could be added to an item with `mods`: at
 /// most `item_level`, at least `min_level` (as [`at_least`] has it), with a
 /// free slot of their affix, and of no family the item already has.
@@ -132,18 +150,18 @@ pub fn addable<'a>(
     rare: bool,
     mods: &[ItemMod],
 ) -> Vec<Entry<'a>> {
-    let taken: HashSet<&str> = mods
-        .iter()
-        .flat_map(|m| m.families.iter().map(String::as_str))
-        .collect();
     let free = |a: Affix| mods.iter().filter(|m| m.affix == a).count() < slots(rare);
+    let (prefix, suffix) = (free(Affix::Prefix), free(Affix::Suffix));
     let fit = pool
         .iter()
         .filter(|e| {
             let m = e.m;
             m.level <= item_level
-                && free(m.affix)
-                && !m.families.iter().any(|f| taken.contains(f.as_str()))
+                && (if m.affix == Affix::Prefix { prefix } else { suffix })
+                // Six modifiers at most: looked through quicker than hashed.
+                && !mods
+                    .iter()
+                    .any(|on| m.families.iter().any(|f| on.families.contains(f)))
         })
         .copied()
         .collect();

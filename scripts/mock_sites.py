@@ -238,6 +238,41 @@ EXCHANGE = {
     "SoulCores": "exchange_soul_cores.json",
 }
 
+# Hand-written: the cheap orbs the recorded Currency list happens to lack,
+# without which nothing can be made of a Normal item ("Make an item"). Id:
+# (name, divines each); hardly traded, so no flip is made of them.
+CHEAP_ORBS = {
+    "transmute": ("Orb of Transmutation", 0.00001),
+    "aug": ("Orb of Augmentation", 0.00002),
+    "alch": ("Orb of Alchemy", 0.0001),
+}
+
+
+def exchange_board(kind):
+    """poe.ninja's exchange overview of a category, as its JSON bytes."""
+    body = (ROOT / "ninja" / EXCHANGE.get(kind, "exchange_currency_empty.json")).read_bytes()
+    if kind != "Currency":
+        return body
+    board = json.loads(body)
+    for orb, (name, worth) in CHEAP_ORBS.items():
+        board["lines"].append({
+            "id": orb,
+            "primaryValue": worth,
+            "volumePrimaryValue": 0.05,
+            "maxVolumeCurrency": "exalted",
+            "maxVolumeRate": round(3939 * worth, 5),
+            "sparkline": {"totalChange": 0, "data": [0] * 7},
+        })
+        board["items"].append({
+            "id": orb,
+            "name": name,
+            "image": "",
+            "category": "Currency",
+            "detailsId": name.lower().replace(" ", "-"),
+        })
+    return json.dumps(board).encode()
+
+
 # poe.ninja's unique overviews, hand-written: two of the Gold Ring's uniques,
 # for an unidentified one's "could be" list. Others are empty.
 UNIQUES = {
@@ -970,7 +1005,7 @@ class Mock:
                 if details_id not in EXCHANGE_ITEMS:
                     return self.send({"item": {}, "pairs": []}, trade=False)
                 id_, markets = EXCHANGE_ITEMS[details_id]
-                board = json.loads((ROOT / "ninja" / EXCHANGE["Currency"]).read_bytes())
+                board = json.loads(exchange_board("Currency"))
                 worth = {l["id"]: l["primaryValue"] for l in board["lines"]}
                 item = next(i for i in board["items"] if i["id"] == id_)
                 pairs = []
@@ -997,8 +1032,7 @@ class Mock:
                 if p.endswith("/exchange/current/details"):
                     return self.ninja_item(self.query().get("id", ""))
                 if "/exchange/" in p:
-                    name = EXCHANGE.get(kind, "exchange_currency_empty.json")
-                    return self.send((ROOT / "ninja" / name).read_bytes(), trade=False)
+                    return self.send(exchange_board(kind), trade=False)
                 return self.send(UNIQUES.get(kind, {"lines": []}), trade=False)
 
             def do_POST(self):

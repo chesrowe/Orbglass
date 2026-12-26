@@ -57,6 +57,29 @@ pub enum ToUi {
         anchor: Anchor,
         message: String,
     },
+    /// An item copied in the game that is for a tab of the Crafting window:
+    /// no price check was made of it.
+    Crafting {
+        tab: super::menu::Entry,
+        item: Box<ParsedItem>,
+    },
+    /// What the currencies `tab` asked about cost, in Exalted Orbs.
+    CraftCosts {
+        tab: super::menu::Entry,
+        result: Result<
+            (
+                pricer_core::craft::advisor::Costs,
+                pricer_core::price::Rates,
+            ),
+            NetError,
+        >,
+    },
+    /// What the item `tab` asked about as `n` sells for.
+    CraftWorth {
+        tab: super::menu::Entry,
+        n: u64,
+        result: Result<Option<pricer_core::shop::Worth>, NetError>,
+    },
     /// The crafting simulator's item, priced (`n`: which state of it).
     CraftPrice {
         n: u64,
@@ -180,6 +203,8 @@ pub struct Worker {
     /// The crafting simulator's price check: beside the panel's, each
     /// stopping the one before it.
     craft_task: Mutex<Option<JoinHandle<()>>>,
+    /// Which copied items are for which tab of the Crafting window.
+    follow: Mutex<Vec<(super::menu::Entry, crate::craft_advisor::Follow)>>,
     next_id: AtomicU64,
     tx: Sender<ToUi>,
     ctx: egui::Context,
@@ -217,6 +242,7 @@ impl Worker {
             pricer: Mutex::new(Err(String::new())),
             task: Mutex::new(None),
             craft_task: Mutex::new(None),
+            follow: Mutex::new(Vec::new()),
             next_id: AtomicU64::new(1),
             tx,
             ctx,
@@ -368,6 +394,25 @@ impl Worker {
         });
     }
 
+    /// An item copied in the game (by the hotkey or by the player): the
+    /// crafting advisor's, when it is the one being crafted, or a price
+    /// check.
+    pub fn copied(self: &Arc<Self>, item: ParsedItem, anchor: Anchor) {
+        let follow = self.follow.lock().unwrap().clone();
+        // The first that takes it: with both tabs on screen (one lifted
+        // out), an item can only be on its way in one of them.
+        if let Some((tab, _)) = follow.into_iter().find(|(_, f)| f.takes(&item)) {
+            let item = Box::new(item);
+            return self.send(ToUi::Crafting { tab, item });
+        }
+        self.check(item, anchor);
+    }
+
+    /// Which copied items are for a crafting tab from now on.
+    pub fn follow(&self, follow: Vec<(super::menu::Entry, crate::craft_advisor::Follow)>) {
+        *self.follow.lock().unwrap() = follow;
+    }
+
     /// Prices an item, cancelling the check before it if it is still running.
     pub fn check(self: &Arc<Self>, item: ParsedItem, anchor: Anchor) {
         self.check_with(item, anchor, false);
@@ -457,6 +502,41 @@ impl Worker {
             let names = [pricer_core::road::OMEN.to_owned()];
             let price = pricer.socketable_prices(&names).await.pop().flatten();
             worker.send(ToUi::OmenPrice(price));
+        });
+    }
+
+    /// A question of the crafting advisor's or of "Make an item" (`tab`: which
+    /// the answer is for), beside any check.
+    pub fn craft_ask(self: &Arc<Self>, tab: super::menu::Entry, ask: crate::craft_advisor::Ask) {
+        use crate::craft_advisor::Ask;
+        let pricer = self.pricer().map_err(NetError::NotReady);
+        let worker = Arc::clone(self);
+        self.runtime.spawn(async move {
+            worker.send(match ask {
+                Ask::Costs(names) => ToUi::CraftCosts {
+                    tab,
+                    result: match pricer {
+                        Ok(p) => p.exalted_prices(&names).await,
+                        Err(e) => Err(e),
+                    },
+                },
+                Ask::Buy(n, item) => ToUi::CraftWorth {
+                    tab,
+                    n,
+                    result: match pricer {
+                        Ok(p) => p.buy_worth(&item).await,
+                        Err(e) => Err(e),
+                    },
+                },
+                Ask::Price(n, item) => ToUi::CraftWorth {
+                    tab,
+                    n,
+                    result: match pricer {
+                        Ok(p) => p.craft_worth(&item).await,
+                        Err(e) => Err(e),
+                    },
+                },
+            });
         });
     }
 
@@ -1250,7 +1330,7 @@ async fn load_craft(
     .await
     .map_err(|e| e.to_string())?;
     Ok(Arc::new(super::craft::Loaded {
-        kit,
+        kit: Arc::new(kit),
         checked: fetched.checked_at,
         stale: fetched.stale,
     }))

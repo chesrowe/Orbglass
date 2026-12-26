@@ -14,7 +14,11 @@ mod checkup;
 mod clip_watch;
 mod compare;
 mod config_file;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod craft_advisor;
 mod craft_data;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod craft_maker;
 mod credits;
 mod deaths;
 mod exceptional_scan;

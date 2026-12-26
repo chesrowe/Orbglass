@@ -39,8 +39,10 @@ way.
   Anthropic key, which costs money to use).
 
 **Playing**
-- **Crafting simulator:** try orbs, essences and omens on an item before
-  spending real ones.
+- **Crafting:** what to use on an item to make the most money, one step at a
+  time; the cheapest way to make an item you want, beside what buying one
+  costs; and a simulator to try orbs, essences and omens before spending real
+  ones.
 - **Loot filter:** NeverSink's filter, highlighted by current prices, in your own
   colours and with your own sounds if you like.
 - **Waystone check:** what a map's mods do to your character.

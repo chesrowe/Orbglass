@@ -22,6 +22,8 @@ your copy's file is called) in its place.
   - [Stash search](#stash-search)
   - [Loot filter](#loot-filter)
   - [Live search alerts](#live-search-alerts)
+  - [Crafting: what should I do?](#crafting-what-should-i-do)
+  - [Crafting: make an item](#crafting-make-an-item)
   - [Crafting simulator](#crafting-simulator)
   - [Path of Building](#path-of-building)
   - [Ask Claude](#ask-claude)
@@ -434,7 +436,7 @@ own windows is), the overlay shows one small button on top of the game, the
 game's own menu button (three bars); it hides when you switch to another
 program. Drag it anywhere (where it is left is saved in the config). It
 doesn't take the keyboard from the game. A click opens a list of the app's
-windows: Market at a glance, My character, Upgrades, Crafting simulator,
+windows: Market at a glance, My character, Upgrades, Crafting,
 Progress, Ask Claude and Settings. A row opens its window, or closes it when it is open (the row is
 lit then); a click anywhere else closes the list. Untick "Show the menu
 button" in Settings (`menu_button`) to hide it. Each window can also have
@@ -796,15 +798,80 @@ check (Cloudflare), the alert says so; the app doesn't pretend to be a
 browser. New listings are fetched like a search's, under the same rate
 limits.
 
+### Crafting: what should I do?
+
+The Crafting window (its row in the menu, or "Craft" on an item's price
+panel) opens on "What should I do?". With it on screen, hover a piece of
+gear in the game and press your price check key: it comes there, and the
+app shows
+
+- the craft that makes the most money on average, as numbered steps:
+  activate this omen, use this orb, press the price check key. Each step has
+  its picture, what it does and what it costs;
+- how much it makes on average, and how often it loses money;
+- "What you might get": how often, and whether to keep going or sell then;
+- "Other ways": the next best crafts. Click one to see its steps.
+
+When nothing pays, it says to sell the item as it is.
+
+Do the steps in the game, then press the price check key on the item. The
+app knows the item it is crafting by its base and item level, so it opens no
+price check: it reads the new modifiers and shows the next step. (Or click
+what you got in the list.) Any other item is price checked as usual. "Bring
+another item" puts this one away.
+
+"Spend at most" is the most one item's crafting may cost altogether, never
+passed. It tries orbs of every tier, essences and alloys, bones and their
+reveal, reforging materials, and the omens that go with them, from
+poe.ninja's prices. Not tried: Vaal, Divine and Fracturing Orbs, Orbs of
+Chance, and the omens the simulator doesn't have (the Blessed,
+Sanctification, Catalysing Exaltation, Chance, the Ancients).
+
+What items sell for is estimated: up to six real trade searches, one each
+half minute, for the results that matter the most, and a curve between
+them. The steps show at once and may change as those come in. The chances
+are Craft of Exile's estimates: the game keeps the real ones secret.
+
+### Crafting: make an item
+
+The "Make an item" tab goes the other way: from the item you want to the
+cheapest way to make it. With it on screen, press the price check key on an
+item you'd like one of (on sale, or a friend's), or pick a base from the
+list. Then set what it should have: take modifiers out, add others, and pick
+the tier each should be "or better". Besides what orbs roll, that can be an
+essence's, a desecrated or a Bloodforged modifier. It shows
+
+- what buying one costs (one trade search for all of them together) beside
+  what making one costs on average, and which is cheaper;
+- the cheapest way as numbered steps, starting with the Normal base to get;
+- "What may come up": how often, and what to do then;
+- "What it takes": how many of each orb and base on average, and what half of
+  all tries, and 9 in 10, stay under;
+- "Other ways": the cheapest without desecration, essences, omens or
+  fracturing, where that differs.
+
+Do the steps, then press the price check key on the item: the app reads what
+came up and shows the next step, or tells you to start over with a new base
+when that is cheaper. Any item of the same base comes here while the tab is
+on screen; other items are price checked as usual.
+
+It works every way out from every state the item can be in, then plays the
+plans hundreds of times; with four or more modifiers that can take half a
+minute, and Fracturing Orbs and Forgemarks (with six, bones too) are then
+left out, which the window says. The chances are Craft of Exile's estimates. Not tried: Vaal and
+Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens the
+simulator doesn't have (listed above). A tier is what is aimed for, not the
+roll within it.
+
 ### Crafting simulator
 
-A Normal, Magic or Rare item's panel has "Craft"
+The "Craft by hand" tab. A Normal, Magic or Rare item's panel has "Craft"
 in its title row. Opened from the menu with no item, or with "New from a
 base...", the window finds any of the game's bases by name or class and
 starts on a Normal item of it, at the item level picked. "Put in build"
 puts the item as crafted into your Path of Building build, worn in its
 slot, as a plan (every PoB number in the app shows it until you save or
-drop it in the Items window). It opens the item in a window of its own, drawn like
+drop it in the Items window). The item is drawn like
 the game's item tooltip (its name in the rarity's header bar, the mods
 centred under the advanced copy's `{ Prefix Modifier "..." (Tier: N) }`
 lines, crafted and fractured mods in the game's colours), its prefixes
@@ -2469,6 +2536,7 @@ key (`alert_move_pct: invalid type …`).
 | `character_window_x`, `character_window_y`, `character_window_width`, `character_window_height` | `420`, `90`, `0`, `0` | Where the My character window opens and its size, in pixels (0: its own size); saved when you move or resize it |
 | `sheet_sidebar` | `true` | Show the character's stats beside My character's tabs |
 | `upgrades_window_x`, `upgrades_window_y`, `upgrades_window_width`, `upgrades_window_height` | `700`, `120`, `0`, `0` | The same for the Upgrades window |
+| `crafting_window_x`, `crafting_window_y`, `crafting_window_width`, `crafting_window_height` | `640`, `100`, `0`, `0` | The same for the Crafting window |
 | `trader_window_x`, `trader_window_y`, `trader_window_width`, `trader_window_height` | `760`, `160`, `0`, `0` | The same for Trade for items in a window of its own |
 | `checkup_window_x`, `checkup_window_y`, `checkup_window_width`, `checkup_window_height` | `540`, `140`, `0`, `0` | The same for the Check-up window |
 | `road_window_x`, `road_window_y`, `road_window_width`, `road_window_height` | `500`, `160`, `0`, `0` | The same for the Progress window |
@@ -2508,6 +2576,7 @@ key (`alert_move_pct: invalid type …`).
 | `flip_watch` | `false` | Look for things for sale too cheap in the background (the tick in the Market's Flips tab) |
 | `flip_spend` | `""` | The most to pay for one, such as `5 divine` (exalted, chaos or divine); empty = no looks |
 | `flip_profit` | `"1 divine"` | The least one must make, sold for a little under the next cheapest |
+| `craft_budget` | `"1 divine"` | The most to spend on crafting one item ("Spend at most" in the Crafting window) |
 | `long_search_while_playing` | `false` | Long searches go on while the game is in front, rather than pause ("Keep searching while I play" in the build optimizer) |
 | `trader_required` | `""` | Mods every Trader search must have, with least values (set with "Must have..." in its window) |
 | `waystone_avoid`, `waystone_want` | a starter list each | Waystone mods marked red / green (mod lines with numbers as `#`); click a mark in the panel to change them |
