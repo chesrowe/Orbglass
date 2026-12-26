@@ -1,5 +1,6 @@
 {
   "about": "The Market's Price charts tab: the divine at first, by day, from poe.ninja alone; the small chart beside a row on another tab opens that item; the table's row clicked is the one charted; the list, opened, reads the other tabs so that anything can be found in it. An item nobody traded and a page that fails each say so.",
+  "_why": "The slow boards: 'ready' has to wait for them while the list is open, or the Enter comes before there is a row to pick. (Waiting for the text 'Omen of Light' isn't enough: the search box itself holds it.)",
   "steps": [
     {"market": "Price charts"},
     {"wait": "ready"},
@@ -28,9 +29,11 @@
     {"click": "Last 7 days"},
     {"expect_state": {"path": "/market/charts/whole", "equals": false}},
     {"shot": "price-charts-week.png"},
+    {"mock": {"faults": [{"on": "/exchange/current/overview", "delay_ms": 300}]}},
     {"click": "Chaos Orb"},
     {"type": "omen of light"},
-    {"wait_for": "Omen of Light"},
+    {"wait": "ready"},
+    {"expect": {"label": "Omen of Light", "exact": true}},
     {"key": "Enter"},
     {"expect_state": {"path": "/market/charts/key", "equals": "Ritual:omen-of-light"}},
     {"wait": "ready"},

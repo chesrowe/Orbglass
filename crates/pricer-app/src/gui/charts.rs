@@ -423,6 +423,9 @@ fn charts(ui: &mut Ui, h: &PriceHistory, m: &Market, whole: bool) {
     const PRICE_TALL: f32 = 130.0;
     const AMOUNT_TALL: f32 = 74.0;
     const TITLE: f32 = 24.0;
+    // Between the charts: the upper one's "0" is centred on its lowest
+    // line, so half of it hangs below, where the next title starts.
+    const GAP: f32 = 12.0;
     const LEFT: f32 = 50.0;
     const DATES: f32 = 18.0;
     let Some((from, last)) = h.span() else {
@@ -437,7 +440,11 @@ fn charts(ui: &mut Ui, h: &PriceHistory, m: &Market, whole: bool) {
     let traded = since(&h.traded, first);
     // The amounts need the divine's page: without it, no empty chart.
     let amounts = !traded.is_empty();
-    let below = if amounts { TITLE + AMOUNT_TALL } else { 0.0 };
+    let below = if amounts {
+        GAP + TITLE + AMOUNT_TALL
+    } else {
+        0.0
+    };
     let size = egui::vec2(ui.available_width(), TITLE + PRICE_TALL + below + DATES);
     let (area, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let title = format!("Price of one, in {}", m.currency);
@@ -451,7 +458,7 @@ fn charts(ui: &mut Ui, h: &PriceHistory, m: &Market, whole: bool) {
     };
     let up = scale(area.top() + TITLE, PRICE_TALL, highest(&price));
     let down = scale(
-        up.plot.bottom() + TITLE,
+        up.plot.bottom() + GAP + TITLE,
         if amounts { AMOUNT_TALL } else { 0.0 },
         highest(&traded),
     );

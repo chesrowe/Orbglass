@@ -648,7 +648,13 @@ impl Market {
             return self.flips.settled();
         }
         if self.tab == CHARTS {
-            return self.charts.settled();
+            // The list, open, holds the rows of every board: until they are
+            // all read, what is typed in it may match nothing yet, and an
+            // Enter then picks nothing (it did, on a real PC, where the
+            // harness was quicker than the boards).
+            let listed = |t: &&Tab| t.kind != kalguuran::KIND;
+            return self.charts.settled()
+                && (!self.charts.picking || TABS.iter().filter(listed).all(done));
         }
         if self.tab == LIVE {
             return self
@@ -1736,6 +1742,33 @@ mod tests {
         a.stop(None);
         a.heard(a.run, Event::Found(vec![fetched("S#2", 1.0)]));
         assert!(matches!(a.state, LiveState::Ended(None)));
+    }
+
+    /// The open list of the Price charts is made of every board.
+    #[test]
+    fn the_charts_open_list_is_settled_once_every_board_is_read() {
+        let mut m = market();
+        m.open = true;
+        m.tab = CHARTS;
+        m.charts.use_league("L");
+        let now = Instant::now();
+        let ask = m.charts.next_ask(now).unwrap();
+        m.charts.came(
+            &ask,
+            Err(pricer_net::NetError::NotReady("down".into())),
+            now,
+        );
+        assert!(m.settled(), "the list is shut: only the chart counts");
+        m.charts.picking = true;
+        assert!(!m.settled(), "no board is read yet");
+        for tab in TABS.iter().filter(|t| t.kind != kalguuran::KIND) {
+            let failed = Loaded::Failed {
+                error: "down".into(),
+                at: now,
+            };
+            m.boards.insert(tab.kind, failed);
+        }
+        assert!(m.settled());
     }
 
     #[test]
