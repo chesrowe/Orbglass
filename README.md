@@ -28,10 +28,14 @@ way.
 <td><a href="docs/screenshots/upgrades-optimizer.jpg"><img src="docs/screenshots/upgrades-optimizer.jpg" alt="Upgrades, Optimizer: what should go up, what it may change, and which slots"></a><br>The optimizer: say what you want more of and what it may change</td>
 <td><a href="docs/screenshots/progress-road.jpg"><img src="docs/screenshots/progress-road.jpg" alt="Progress, Road to 100: maps and hours to the next level, and what a death would cost"></a><br>The road to level 100</td>
 </tr>
+<tr>
+<td><a href="docs/screenshots/market-currency.jpg"><img src="docs/screenshots/market-currency.jpg" alt="Market, Prices: currency prices with their change over the week"></a><br>The Market: what everything costs, and how it moved this week</td>
+<td><a href="docs/screenshots/crafting-advisor.jpg"><img src="docs/screenshots/crafting-advisor.jpg" alt="Crafting, What should I do: the next step for an item, what it costs and what it might give"></a><br>Crafting: what to do next with an item, step by step</td>
+</tr>
 </table>
 
-The character and numbers are made up. The art in the windows is Grinding Gear
-Games', read from your own copy of the game.
+The character, prices and other numbers are made up: a real craft can lose money.
+The art in the windows is Grinding Gear Games', read from your own copy of the game.
 
 ## What it does
 
