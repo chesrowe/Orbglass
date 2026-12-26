@@ -2463,6 +2463,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "league": c.league,
             "display_currency": c.display_currency,
             "match_base_type": c.match_base_type,
+            "phone_page": c.phone_page,
             "quick_mods": c.quick_mods,
             "collapse_listings": c.collapse_listings,
             "market_favourites": c.market_favourites,
