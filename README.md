@@ -17,7 +17,7 @@ way.
 **Trading**
 - **Price check:** press a key over an item to see what it would likely sell
   for, how sure that is, and the listings behind it.
-- **Market:** currency and item prices with charts, favourites and alerts.
+- **Market:** currency and item prices with charts by day (price and how many are traded), favourites and alerts.
 - **My shop:** which of your own listings ask too little or too much.
 - **Flips:** items and currency for sale well under their usual price.
 - **Stash search:** tick what you want and get the text for the game's search box.
@@ -42,6 +42,9 @@ way.
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
   a death journal and boss kill times.
+- **Phone page:** look in on your long search, shop and finds from your phone
+  while you're away. Needs [Tailscale](https://tailscale.com/download), a
+  separate free program.
 
 [The full guide](docs/guide.md) explains each one in detail.
 

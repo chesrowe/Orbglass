@@ -279,6 +279,13 @@ pub struct Config {
     /// Mods every Trader search must have, with their least values: a
     /// JSON list of `{"id", "text", "min"}` (the trade site's stat ids).
     pub trader_required: String,
+    /// Whether the phone page is served (Settings > Phone page). Off by
+    /// default: it tells of the player's shop and searches, so only who asks
+    /// for it has it. Even on, it answers this PC alone until Tailscale
+    /// carries it further.
+    pub phone_page: bool,
+    /// Its port, on this PC and on the player's Tailscale network.
+    pub phone_port: u16,
     /// Install newer releases from GitHub by itself: looked for at start
     /// and every 30 minutes, and the app restarts into one when idle.
     pub auto_update: bool,
@@ -437,6 +444,9 @@ impl Default for Config {
             craft_budget: "1 divine".into(),
             long_search_while_playing: false,
             trader_required: String::new(),
+            phone_page: false,
+            // Of no well-known program's.
+            phone_port: 8471,
             auto_update: true,
         }
     }
@@ -873,6 +883,11 @@ const KEYS: &[(&str, &str)] = &[
         "trader_required",
         "mods every Trader search must have (set in its window)",
     ),
+    (
+        "phone_page",
+        "serve the phone page on this PC (turn it on in the Settings, which walk you through it)",
+    ),
+    ("phone_port", "the phone page's port"),
     ("auto_update", "install new releases from GitHub by itself"),
     (
         "waystone_avoid",
@@ -1400,6 +1415,8 @@ mod tests {
             craft_budget: "2 divine".into(),
             long_search_while_playing: true,
             trader_required: r#"[{"id":"pseudo.pseudo_total_dexterity","text":"+# total to Dexterity","min":10.0}]"#.into(),
+            phone_page: true,
+            phone_port: 9000,
             auto_update: false,
         };
         assert_eq!(Config::from_toml(&config.to_toml()).unwrap().config, config);

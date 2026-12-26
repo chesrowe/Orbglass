@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/pricer-core", "crates/pricer-net", "crates/pricer-bundle", "crates/pricer-app"]
 
 [workspace.package]
-version = "0.1.271"
+version = "0.1.273"
 edition = "2024"
 rust-version = "1.94.1"
 license = "MIT"
@@ -39,6 +39,14 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.10"
 sha2 = "0.10"
+# The phone page's server (pricer-app's `phone`): the same hyper reqwest runs on.
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+http-body-util = "0.1"
+# The phone page's sign-in codes and tokens.
+getrandom = "0.4"
+# The square picture the phone's camera reads the page's address from.
+qrcode = { version = "0.14", default-features = false }
 tempfile = "3"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "process", "io-util"] }

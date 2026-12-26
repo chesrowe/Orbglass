@@ -23,6 +23,7 @@ use pricer_core::item::ParsedItem;
 use pricer_core::kalguuran;
 use pricer_core::market;
 use pricer_core::price::{self, Money, NinjaPrice, Rates, Summary};
+use pricer_core::price_history::PriceHistory;
 use pricer_core::query::{self, QueryOptions, QueryPlan};
 use pricer_core::route::{Route, route};
 use pricer_core::runeshape;
@@ -224,6 +225,17 @@ pub struct TraderFound {
 pub struct CurrencyQuote {
     pub flips: CurrencyFlips,
     /// How old the oldest answer in it is.
+    #[serde(skip)]
+    pub age: Duration,
+}
+
+/// The Price charts tab's answer for one item.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistoryQuote {
+    /// poe.ninja's league.
+    pub league: String,
+    pub history: PriceHistory,
+    /// How old poe.ninja's answer is.
     #[serde(skip)]
     pub age: Duration,
 }
@@ -1903,6 +1915,51 @@ impl Pricer {
                 age: age.unwrap_or_default(),
             }),
         }
+    }
+
+    /// What the item `id` of a poe.ninja category (`kind`) cost and how much
+    /// of it was traded, day by day ([`pricer_core::price_history`]). Two
+    /// pages of poe.ninja's at most, each kept an hour; no trade request.
+    pub async fn price_history(&self, kind: &str, id: &str) -> Result<HistoryQuote, NetError> {
+        let league = self.league().await?;
+        let ninja_league =
+            self.ninja_league(&league)
+                .await?
+                .ok_or_else(|| NetError::NoNinjaLeague {
+                    league: league.clone(),
+                })?;
+        // Its page goes by another id than the item does. The overview is
+        // the board the item was picked from, so it is nearly always kept.
+        let overview = self.ninja.exchange(&ninja_league, kind).await?;
+        let item = overview
+            .value
+            .items
+            .iter()
+            .chain(&overview.value.core.items)
+            .find(|i| i.id == id && !i.details_id.is_empty())
+            .cloned()
+            .ok_or_else(|| NetError::NotReady("poe.ninja keeps no history of this".into()))?;
+        let page = self
+            .ninja
+            .exchange_item(&ninja_league, kind, &item.details_id)
+            .await?;
+        // What the other currencies were worth on each day. Without it the
+        // prices are still right; only the amounts of past days are left out.
+        let divine = if id == "divine" {
+            Some(page.value.clone())
+        } else {
+            self.ninja
+                .exchange_item(&ninja_league, "Currency", "divine-orb")
+                .await
+                .inspect_err(|e| tracing::info!(error = %e, "no history of the divine"))
+                .ok()
+                .map(|d| d.value)
+        };
+        Ok(HistoryQuote {
+            league: ninja_league,
+            age: page.age(),
+            history: PriceHistory::of(&item, &page.value, divine.as_ref()),
+        })
     }
 
     /// Whether a [`Self::watch_search`] could go now, and its fetch: both,

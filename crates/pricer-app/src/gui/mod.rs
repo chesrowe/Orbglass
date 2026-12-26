@@ -19,6 +19,7 @@ mod build_history;
 mod calcs;
 mod campaign;
 mod capture;
+mod charts;
 mod checkup;
 mod clip;
 mod craft;
@@ -42,6 +43,7 @@ mod no_build;
 mod optimizer;
 mod pack_grid;
 mod panel;
+mod phone;
 mod placed;
 mod pob_config;
 mod preview;
@@ -345,6 +347,8 @@ struct App {
     /// The account signed in to GGG, for the My shop tab, and when it was
     /// looked up.
     shop_signed_in: Option<(Instant, Option<String>)>,
+    /// The page on the player's phone, while its setting is on.
+    phone: phone::PhonePage,
     /// The crafting simulator: its window's state.
     craft: craft::Craft,
     /// The crafting advisor, the tab beside it.
@@ -676,6 +680,7 @@ impl App {
             market: market::Market::new(shop, stash, flips),
             gem_scan,
             shop_signed_in: None,
+            phone: phone::PhonePage::new(&cache_dir, scripted, read_only),
             craft: craft::Craft::new(),
             advisor: Advisor::new(&config.craft_budget, crate::shop::pause()),
             advisor_press: None,
@@ -1404,6 +1409,11 @@ impl App {
             ToUi::FlipLooked { watch, result } => self.market.flips.looked(*watch, result),
             ToUi::CurrencyFlips { made_for, result } => {
                 self.market.flips.currency_came(&made_for, result);
+            }
+            ToUi::PriceHistory { ask, result } => {
+                self.market
+                    .charts
+                    .came(&ask, result.map(|q| *q), std::time::Instant::now());
             }
             ToUi::ShopPriced { id, result } => {
                 self.market
@@ -2143,6 +2153,7 @@ impl App {
                                                     ui,
                                                     true,
                                                     s,
+                                                    &mut self.phone,
                                                     &self.paths,
                                                     &status,
                                                 ));
@@ -3086,6 +3097,7 @@ impl eframe::App for App {
             self.harness = Some(harness);
         }
         self.do_window_asks();
+        self.keep_phone_page(&ctx);
         self.show_menu(&ctx);
         self.show_market(&ctx);
         self.show_craft(&ctx);
@@ -3097,6 +3109,7 @@ impl eframe::App for App {
         self.show_trader(&ctx);
         self.show_upgrades(&ctx);
         self.show_flips(&ctx);
+        self.ask_for_charts();
         self.show_ask(&ctx);
         self.show_checkup(&ctx);
         self.show_sheet(&ctx);
@@ -3154,6 +3167,10 @@ impl App {
             market::MarketUse::Clear => {
                 self.market.history = Default::default();
                 self.save_history();
+            }
+            market::MarketUse::ShowChart(key) => {
+                self.market.charts.key = key;
+                self.market.show_tab(market::CHARTS);
             }
             market::MarketUse::Seen => self.market.seen(),
             market::MarketUse::Settings => self.open_settings(),
@@ -3734,7 +3751,11 @@ impl App {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     outcome = Some(settings::contents(
                         ui, // Its window's title says it.
-                        false, s, &app.paths, &status,
+                        false,
+                        s,
+                        &mut app.phone,
+                        &app.paths,
+                        &status,
                     ));
                 });
             });
@@ -3911,6 +3932,12 @@ impl App {
                         .install_update(self.config().contact_email, *release, exe.clone());
                 }
                 self.settings = Some(settings);
+            }
+            settings::Outcome::PhonePage(on) => {
+                // Put back first: an open Settings window gets the change too,
+                // so that its Save doesn't undo it.
+                self.settings = Some(settings);
+                self.change_config("the phone page", |c| c.phone_page = on);
             }
             settings::Outcome::OpenUrl(url) => {
                 if let Some(harness) = &mut self.harness {

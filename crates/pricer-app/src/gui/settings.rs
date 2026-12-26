@@ -52,6 +52,8 @@ pub enum Outcome {
     ForgetSession,
     /// Open this page (a release).
     OpenUrl(String),
+    /// Turn the phone page on or off now.
+    PhonePage(bool),
     /// Show who the app's borrowed parts come from (`credits.rs`).
     OpenCredits,
     /// Ask GitHub now whether a newer release is out.
@@ -157,6 +159,7 @@ pub(super) fn contents(
     ui: &mut egui::Ui,
     headed: bool,
     s: &mut Settings,
+    phone: &mut super::phone::PhonePage,
     paths: &Paths,
     hotkey_status: &str,
 ) -> Outcome {
@@ -594,6 +597,8 @@ pub(super) fn contents(
             );
         }
     }
+
+    super::phone::section(ui, phone, &s.config, &mut outcome);
 
     super::look::separator(ui);
     super::look::heading(ui, "Try an item");

@@ -1011,9 +1011,17 @@ class Mock:
                 pairs = []
                 for currency, (now, change) in markets.items():
                     rate = worth[id_] / worth[currency] * now
+                    # Today first, a day apart, a little less traded each
+                    # day back.
+                    today = datetime.datetime.now(datetime.timezone.utc).date()
+                    history = [{
+                        "timestamp": f"{today - datetime.timedelta(days=d)}T00:00:00Z",
+                        "rate": rate if d == 0 else rate / change,
+                        "volumePrimaryValue": 5000 - 400 * d,
+                    } for d in range(10)]
                     pairs.append({
                         "id": currency, "rate": rate, "volumePrimaryValue": 5000,
-                        "history": [{"rate": rate}] + [{"rate": rate / change}] * 9,
+                        "history": history,
                     })
                 self.send({"item": item, "pairs": pairs}, trade=False)
 

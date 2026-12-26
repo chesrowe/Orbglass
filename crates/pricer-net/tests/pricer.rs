@@ -1514,6 +1514,52 @@ async fn currency_flips_come_from_poe_ninja_alone() {
     assert!(sites.trade.received_requests().await.unwrap().is_empty());
 }
 
+/// An item's prices by day: its own page and the divine's, each kept, and
+/// the trade site asked for nothing.
+#[tokio::test]
+async fn an_items_history_comes_from_two_pages_of_poe_ninja() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    let page = |id: &str, pairs: &str| {
+        let body = format!(r#"{{"item":{{"id":"{id}"}},"pairs":[{pairs}]}}"#);
+        Mock::given(method("GET"))
+            .and(path("/poe2/api/economy/exchange/current/details"))
+            .and(query_param("type", "Currency"))
+            .and(query_param("id", format!("{id}-orb")))
+            .respond_with(json(body))
+            .expect(1)
+            .mount(&sites.ninja)
+    };
+    let day = r#""timestamp":"2026-12-26T00:00:00Z""#;
+    page(
+        "chaos",
+        &format!(
+            r#"{{"id":"exalted","rate":15,"volumePrimaryValue":3,
+                "history":[{{{day},"rate":15,"volumePrimaryValue":3}}]}}"#
+        ),
+    )
+    .await;
+    page(
+        "divine",
+        &format!(
+            r#"{{"id":"exalted","rate":300,"volumePrimaryValue":9,
+                "history":[{{{day},"rate":300,"volumePrimaryValue":9}}]}}"#
+        ),
+    )
+    .await;
+    let pricer = sites.pricer().with_league("Standard");
+    let chaos = pricer.price_history("Currency", "chaos").await.unwrap();
+    assert_eq!(chaos.history.name, "Chaos Orb");
+    // 3 divines' worth, 300 exalted each, at 15 exalted a chaos.
+    assert_eq!(chaos.history.markets[0].daily, Some(60.0));
+    let divine = pricer.price_history("Currency", "divine").await.unwrap();
+    assert_eq!(divine.history.markets[0].daily, Some(9.0));
+    pricer.price_history("Currency", "chaos").await.unwrap();
+    let e = pricer.price_history("Currency", "no-such").await;
+    assert!(matches!(e, Err(NetError::NotReady(_))), "{e:?}");
+    assert!(sites.trade.received_requests().await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn an_upgrade_search_too_complex_is_smaller_the_next_time() {
     let sites = Sites::new().await;

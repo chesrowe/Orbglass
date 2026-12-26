@@ -73,6 +73,67 @@ pub fn market(
     Ok(())
 }
 
+/// One item of a market tab, day by day (the Price charts tab, for agents).
+pub fn price_history(
+    config: &Config,
+    cache_dir: &Path,
+    tab: &'static pricer_core::market::Tab,
+    league: Option<String>,
+    json: bool,
+    name: &str,
+) -> Result<()> {
+    let mut pricer = Pricer::new(config, cache_dir, &endpoints()).context("can't price items")?;
+    if let Some(league) = league {
+        pricer = pricer.with_league(league);
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let board = runtime.block_on(pricer.market(tab))?.board;
+    let row = board
+        .rows
+        .iter()
+        .find(|r| r.name.eq_ignore_ascii_case(name) || r.id == name)
+        .with_context(|| format!("no {name:?} on the {} tab", tab.label))?;
+    let quote = runtime.block_on(pricer.price_history(tab.kind, &row.id))?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&quote)?);
+        return Ok(());
+    }
+    println!("{} on poe.ninja ({})", quote.history.name, quote.league);
+    let amount = pricer_core::price::amount_text;
+    for m in &quote.history.markets {
+        let week = m
+            .change()
+            .map_or(String::new(), |c| format!(", {c:+.0}% against its week"));
+        println!("  {} {}{week}", amount(m.now), m.currency);
+    }
+    let Some((first, last)) = quote.history.span() else {
+        return Ok(());
+    };
+    for day in first..=last {
+        let on = |points: &[pricer_core::price_history::Point]| {
+            points
+                .iter()
+                .find(|p| p.day == day)
+                .map_or("-".to_owned(), |p| amount(p.value))
+        };
+        let prices: Vec<String> = quote
+            .history
+            .markets
+            .iter()
+            .map(|m| format!("{} {}", on(&m.days), m.currency))
+            .collect();
+        println!(
+            "  {}: {}; {} traded",
+            pricer_core::build_history::day_and_time(day * 86_400).1,
+            prices.join(", "),
+            on(&quote.history.traded)
+        );
+    }
+    Ok(())
+}
+
 pub fn describe_market(q: &pricer_net::pricer::MarketQuote, top: usize) -> String {
     let mut out = String::new();
     let _ = writeln!(
