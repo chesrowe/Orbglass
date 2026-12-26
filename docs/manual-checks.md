@@ -2266,6 +2266,20 @@ Claude. What needs a person, and a real key (it costs money):
       worn (PoB shows it there after opening the build again), and the
       old file is in the cache's `pob-calc/backups`.
 
+## Phone page
+
+- [ ] (Harness, `phone_page`) Off until turned on in the Settings, which say
+      it needs Tailscale and link its download page; "Add a phone" shows a
+      square and a code; the shop is read and priced with the Market closed.
+- [ ] With real Tailscale on the PC and the phone: step 1 turns from "Get
+      Tailscale" to signed in by itself, the phone's camera opens the page
+      from the square and is signed in, on mobile data too.
+- [ ] After a restart of the PC, and after an update of the app, the page
+      opens on the phone again with nothing pressed.
+- [ ] Pause, Resume, Stop and Continue on the phone do what they say to a
+      long search running on the PC.
+- [ ] "Turn off the phone page": the phone can't open it any more.
+
 ## M7: release (to come)
 
 - [x] The release `.exe` runs on a PC without Rust installed.

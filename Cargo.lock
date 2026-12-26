@@ -3793,7 +3793,11 @@ dependencies = [
  "eframe",
  "embed-resource",
  "flate2",
+ "getrandom 0.4.4",
  "global-hotkey",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "image-webp",
  "mlua",
  "open",
@@ -3801,11 +3805,13 @@ dependencies = [
  "pricer-bundle",
  "pricer-core",
  "pricer-net",
+ "qrcode",
  "raw-window-handle",
  "ruzstd",
  "serde",
  "serde_json",
  "sha1",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
@@ -3964,6 +3970,12 @@ name = "pxfm"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5688da11ccf90d77535f99e6ea6db13c1c8930cfd0f48a28e00127750724006d"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"
