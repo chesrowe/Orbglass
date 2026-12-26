@@ -97,6 +97,8 @@
 //!                                     // (never on the PC's clipboard; the state's /picture
 //!                                     // says what it covered). With none copied it takes one
 //!                                     // itself: screens drawn in the panel have no camera
+//!   {"picture_of": {"tab": "Items", "to": "sent.png"}}, // the camera of that tab's real window
+//!                                     // pressed (after `window`), and what it copied
 //!   {"pob_build": "Z:/none.xml"},     // the build file or folder in use from now on
 //!   // The stand-in sites (only under harness_mock.py / harness_suite.py):
 //!   {"mock": {"faults": [{"on": "/search", "status": 429, "retry_after": 30, "times": 1}]}},
@@ -341,6 +343,12 @@ pub enum Step {
     /// Puts this text on the run's own clipboard (`App::harness_clipboard`),
     /// as though the user had copied it somewhere.
     Clipboard(String),
+    /// The same as [`Step::Picture`], taken of the app's real window with
+    /// that tab (after a `window` step).
+    PictureOf {
+        tab: String,
+        to: PathBuf,
+    },
     /// Writes the picture the camera button copied to a file, taking one of
     /// the panel first if there is none.
     Picture(PathBuf),
@@ -1982,6 +1990,26 @@ impl Harness {
             Step::Clipboard(text) => {
                 app.harness_clipboard = Some(text);
                 self.next("");
+            }
+            Step::PictureOf { tab, to } => {
+                let Some(window) = super::App::window_of_tab(&tab) else {
+                    return self.fail(app, ctx, format!("no window has a tab {tab:?}"));
+                };
+                // The camera pressed once: one taken before is another's.
+                if self.phase == 0 {
+                    super::picture::ask_of(ctx, window);
+                    self.phase = 1;
+                    return;
+                }
+                let path = self.path(&to);
+                match app.picture_copied(ctx) {
+                    Some(image) => match super::preview::save_png(&image, &path, false) {
+                        Ok(()) => self.next(&path.display().to_string()),
+                        Err(e) => self.fail(app, ctx, e),
+                    },
+                    None if elapsed < FIND_TIMEOUT => ctx.request_repaint(),
+                    None => self.fail(app, ctx, format!("no picture of {tab:?} was taken")),
+                }
             }
             Step::Picture(path) => {
                 let path = self.path(&path);

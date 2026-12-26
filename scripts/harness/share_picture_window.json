@@ -1,0 +1,9 @@
+{
+  "about": "The camera in the title bar of one of the app's real windows (not drawn in the panel): the picture is of that window, whole, and is copied.",
+  "steps": [
+    {"window": "General"},
+    {"wait_ms": 1000},
+    {"picture_of": {"tab": "General", "to": "share-window.png"}},
+    {"expect_state": {"path": "/picture/says", "equals": "Picture copied. Paste it with Ctrl+V."}}
+  ]
+}

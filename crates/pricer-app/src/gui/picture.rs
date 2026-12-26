@@ -51,7 +51,7 @@ struct Asked {
     covers: Vec<Part>,
     part: Part,
     /// Filled when the frame is painted.
-    painted: Arc<Mutex<Option<egui::ColorImage>>>,
+    painted: super::shell::WindowShot,
 }
 
 /// A picture taken, with its note under the button.
@@ -153,12 +153,17 @@ pub fn button(ui: &mut Ui, side: f32) -> Option<f32> {
 
 /// Asks for a picture of the window being drawn.
 pub fn ask(ctx: &egui::Context) {
+    ask_of(ctx, ctx.viewport_id());
+}
+
+/// Asks for a picture of `window`, drawn or not at the moment.
+pub fn ask_of(ctx: &egui::Context, window: egui::ViewportId) {
     let shared = shared(ctx);
     let mut state = shared.lock();
     state.taken = None;
     state.asked = Some(Asked {
-        window: ctx.viewport_id(),
-        frame: ctx.cumulative_frame_nr(),
+        window,
+        frame: ctx.cumulative_frame_nr_for(window),
         since: Instant::now(),
         own: None,
         covers: Vec::new(),
@@ -308,17 +313,8 @@ pub fn finish(ctx: &egui::Context, part: Rect) {
         .map(|r| pixels(r, ppp))
         .collect();
     let painted = Arc::clone(&asked.painted);
-    let read = eframe::egui_glow::CallbackFn::new(move |info, painter| {
-        let image = painter.read_screen_rgba(info.screen_size_px);
-        *painted.lock().unwrap_or_else(PoisonError::into_inner) = Some(image);
-    });
     drop(state);
-    // Over everything else, so painted last.
-    let top = egui::LayerId::new(egui::Order::Debug, egui::Id::unique("picture"));
-    ctx.layer_painter(top).add(egui::PaintCallback {
-        rect: ctx.content_rect(),
-        callback: Arc::new(read),
-    });
+    super::shell::read_painted(ctx, &painted);
     // The frame after is when the app picks it up.
     ctx.request_repaint_of(egui::ViewportId::ROOT);
 }
