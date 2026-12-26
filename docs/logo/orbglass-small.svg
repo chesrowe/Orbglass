@@ -1,15 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <title>Orbglass, for 16 to 24 pixels</title>
-  <!-- orbglass.svg drawn plainer for the tray: flat gold, a bigger orb, no marks and no halo,
-       because at 16 px a unit here is a sixteenth of a pixel and fine lines turn to mud.
-       The thin brown edge keeps the gold readable on a light taskbar. -->
-  <defs>
-    <radialGradient id="glass" gradientUnits="userSpaceOnUse" cx="146" cy="135" r="82.5">
-      <stop offset="0" stop-color="#f3e6ff"/><stop offset=".25" stop-color="#b58cff"/>
-      <stop offset=".6" stop-color="#4d2bb0"/><stop offset="1" stop-color="#130a35"/>
-    </radialGradient>
-  </defs>
-  <path d="M178.8 17.100A122 122 0 1 0 238.9 77.200A96 96 0 1 1 178.8 17.100Z" fill="#eeb04a" stroke="#8a5a1c" stroke-width="7" stroke-linejoin="round"/>
-  <circle cx="146" cy="112" r="66" fill="url(#glass)"/>
-  <path d="M93.7 104.700A52.8 52.8 0 0 1 157 60.400A67.3 67.3 0 0 0 93.7 104.700Z" fill="#fff" opacity=".95"/>
+  <!-- orbglass.svg drawn plainer for the tray: flat gold with no wear, a slightly bigger gem
+       with no lines or sparkle, because at 16 px a unit here is a sixteenth of a pixel and fine
+       detail turns to mud. The brown edge keeps the gold readable on a light taskbar. -->
+  <defs><linearGradient id="tab" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9c2ff"/><stop offset=".5" stop-color="#7c50e8"/><stop offset="1" stop-color="#3a1f8c"/></linearGradient></defs>
+    <path d="M121.4 6.2A122 122 0 1 0 249.8 134.6A100 100 0 1 1 121.4 6.2Z" fill="#e0a244" stroke="#8a5a1c" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M221.9 140.6L178.6 183.9L117.4 183.9L74.1 140.6L74.1 79.4L117.4 36.1L178.6 36.1L221.9 79.4Z" fill="#0d0820"/>
+    <path d="M218.2 80.9L218.2 139.1L187.5 110Z" fill="#351c80" stroke="#351c80" stroke-width=".8"/>
+    <path d="M187.5 110L218.2 139.1L175.9 137.9Z" fill="#3e2293"/>
+    <path d="M218.2 139.1L177.1 180.2L175.9 137.9Z" fill="#1f0f4b" stroke="#1f0f4b" stroke-width=".8"/>
+    <path d="M175.9 137.9L177.1 180.2L148 149.5Z" fill="#391e8a"/>
+    <path d="M177.1 180.2L118.9 180.2L148 149.5Z" fill="#281460" stroke="#281460" stroke-width=".8"/>
+    <path d="M148 149.5L118.9 180.2L120.1 137.9Z" fill="#9e76fb"/>
+    <path d="M118.9 180.2L77.8 139.1L120.1 137.9Z" fill="#5231b2" stroke="#5231b2" stroke-width=".8"/>
+    <path d="M120.1 137.9L77.8 139.1L108.5 110Z" fill="#8b64ed"/>
+    <path d="M77.8 139.1L77.8 80.9L108.5 110Z" fill="#966ff5" stroke="#966ff5" stroke-width=".8"/>
+    <path d="M108.5 110L77.8 80.9L120.1 82.1Z" fill="#c3a6ff"/>
+    <path d="M77.8 80.9L118.9 39.8L120.1 82.1Z" fill="#c2a5ff" stroke="#c2a5ff" stroke-width=".8"/>
+    <path d="M120.1 82.1L118.9 39.8L148 70.5Z" fill="#cbb1ff"/>
+    <path d="M118.9 39.8L177.1 39.8L148 70.5Z" fill="#b08cff" stroke="#b08cff" stroke-width=".8"/>
+    <path d="M148 70.5L177.1 39.8L175.9 82.1Z" fill="#5a37bd"/>
+    <path d="M177.1 39.8L218.2 80.9L175.9 82.1Z" fill="#6f48da" stroke="#6f48da" stroke-width=".8"/>
+    <path d="M175.9 82.1L218.2 80.9L187.5 110Z" fill="#6943d5"/>
+    <path d="M187.5 110L175.9 137.9L148 149.5L120.1 137.9L108.5 110L120.1 82.1L148 70.5L175.9 82.1Z" fill="url(#tab)"/>
 </svg>
