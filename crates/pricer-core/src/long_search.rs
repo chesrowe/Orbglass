@@ -609,6 +609,25 @@ impl LongState {
         found
     }
 
+    /// Whether its workers can go on from their places when `workers` run it:
+    /// the stages are shared out by worker, so another number of them can't.
+    ///
+    /// A search from before the number was kept (`worker_count`) is told by
+    /// the workers heard from. Only its first says anything until the first
+    /// answer is in, and until then nothing is shared out: one worker and no
+    /// answer fits any number. Taken for a search of one, Ches's lost 16
+    /// hours of its first answer when it was restarted, and with them the
+    /// passive tree it had found, which only that worker's cursor holds
+    /// (2026-12-26).
+    pub fn fits_workers(&self, workers: u32) -> bool {
+        match self.worker_count {
+            _ if self.workers.is_empty() => true,
+            Some(had) => had == workers,
+            None if self.workers.len() == 1 && self.seed.is_none() => true,
+            None => self.workers.len() == workers as usize,
+        }
+    }
+
     /// Puts a find among those to try again: its combination, if it has one.
     fn try_again(&mut self, f: Find) {
         if !f.combo.is_empty() && self.retry.iter().all(|w| w.combo != f.combo) {
@@ -984,6 +1003,28 @@ mod tests {
 
     fn state() -> LongState {
         LongState::new("b.xml".into(), "h".into(), OptimizeRequest::default(), 100)
+    }
+
+    /// Ches's search, restarted by a newer version while its first worker
+    /// was still at the first answer, lost that worker's place.
+    #[test]
+    fn a_search_before_its_first_answer_goes_on_with_any_number_of_workers() {
+        let find: Find = serde_json::from_value(serde_json::json!({
+            "stage": "seed", "score": 2.0
+        }))
+        .unwrap();
+        let mut s = LongState::new("b.xml".into(), "h".into(), OptimizeRequest::default(), 1);
+        assert!(s.fits_workers(4));
+        s.workers.insert(0, WorkerState::default());
+        assert!(s.fits_workers(4) && s.fits_workers(1));
+        // Shared out since: only as many as there were.
+        s.seed = Some(find);
+        assert!(s.fits_workers(1) && !s.fits_workers(4));
+        s.workers.insert(1, WorkerState::default());
+        assert!(s.fits_workers(2) && !s.fits_workers(4));
+        // Told, it's what was told, whoever was heard from.
+        s.worker_count = Some(4);
+        assert!(s.fits_workers(4) && !s.fits_workers(2));
     }
 
     /// A search kept from older rules: its finds are tried again, with the

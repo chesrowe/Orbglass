@@ -584,6 +584,9 @@ struct Shared {
     /// When seconds were last added (only while not paused).
     counted: Instant,
     paused: u32,
+    /// Workers with a helper at work (or held between two calculations):
+    /// not those still to start, waiting to start again, or given up on.
+    begun: u32,
     /// How many workers there are, and those whose helper ended: waiting to
     /// start again (true: for memory), or given up on.
     all: u32,
@@ -696,13 +699,28 @@ impl Shared {
         };
     }
 
-    fn set_status(&mut self) {
-        self.state.status = if self.paused > 0 {
+    /// Says in the state whether it's paused, and whether because that was
+    /// asked (`asked`) rather than for the game.
+    fn set_status(&mut self, asked: bool) {
+        self.state.on_hold = on_hold(asked, self.paused, self.begun, self.state.on_hold);
+        // Asked, but a worker is still at a calculation: running until that
+        // one holds too, not "paused while the game is in front".
+        self.state.status = if self.paused > 0 && (self.state.on_hold || !asked) {
             Status::Paused
         } else {
             Status::Running
         };
     }
+}
+
+/// Whether a pause that was asked for has been taken up: by every worker,
+/// not only the first. One calculation can take minutes, and "paused" was
+/// told while another worker still kept the processor busy (seen on GitHub,
+/// 2026-12-26: one more calculation counted after it). Once held it stays
+/// so: a worker started again meanwhile (its helper had ended) holds at its
+/// first step, and the window would offer Pause again until then.
+fn on_hold(asked: bool, paused: u32, begun: u32, was: bool) -> bool {
+    asked && paused > 0 && (was || paused >= begun)
 }
 
 /// Whether the game is in front (the window titled exactly as configured,
@@ -947,11 +965,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
             }
             // The stages are shared out by worker: another number of
             // workers starts the stages again (what was found stays).
-            // (Counted by `workers` for a search kept from before the number
-            // was: one stopped in its first hour then lost that hour, as
-            // only its first worker had said anything.)
-            let had = s.worker_count.map_or(s.workers.len(), |n| n as usize);
-            if !s.workers.is_empty() && had != workers as usize {
+            if !s.fits_workers(workers) {
                 let tried = s.tried();
                 s.workers.clear();
                 s.workers.insert(
@@ -1020,6 +1034,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
         tried_before,
         counted: Instant::now(),
         paused: 0,
+        begun: 0,
         all: workers,
         waiting: BTreeMap::new(),
         gave_up: 0,
@@ -1129,6 +1144,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                                 ..sh.state.ask_of(w)
                             }
                         };
+                        lock().begun += 1;
                         let ran = (|| -> Result<()> {
                             let mut calc = Calc::start_with(&pob, &calc_dir, true)?;
                             calc.load(&path)?;
@@ -1251,8 +1267,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                                         }
                                         if must_pause() {
                                             sh.paused += 1;
-                                            sh.state.on_hold = held.exists();
-                                            sh.set_status();
+                                            sh.set_status(held.exists());
                                             sh.save(true);
                                             drop(sh);
                                             let mut stopping = false;
@@ -1272,10 +1287,12 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                                                     // Asked while the game had
                                                     // paused it, or resumed with
                                                     // the game in front.
-                                                    let on_hold = held.exists();
-                                                    let changed = sh.state.on_hold != on_hold;
-                                                    sh.state.on_hold = on_hold;
-                                                    sh.save(changed);
+                                                    // Or the last of the
+                                                    // others has ended.
+                                                    let was = (sh.state.on_hold, sh.state.status);
+                                                    sh.set_status(held.exists());
+                                                    let is = (sh.state.on_hold, sh.state.status);
+                                                    sh.save(was != is);
                                                 }
                                                 // The game left, or the tick to
                                                 // search while playing was set.
@@ -1288,8 +1305,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                                                 .unwrap_or_else(std::sync::PoisonError::into_inner);
                                             sh.count_time();
                                             sh.paused = sh.paused.saturating_sub(1);
-                                            sh.state.on_hold = sh.paused > 0 && held.exists();
-                                            sh.set_status();
+                                            sh.set_status(held.exists());
                                             sh.save(true);
                                             if stopping {
                                                 ending = Ending::Stop;
@@ -1321,6 +1337,10 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                             )?;
                             Ok(())
                         })();
+                        {
+                            let mut sh = lock();
+                            sh.begun = sh.begun.saturating_sub(1);
+                        }
                         let for_memory = match &ran {
                             Ok(()) if ending != Ending::Memory => {
                                 if ending == Ending::Refocus {
@@ -1872,6 +1892,20 @@ fn print_ideas(state: &LongState) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_pause_is_told_once_every_worker_holds() {
+        // One of two holds; then both; then only the one there is.
+        assert!(!on_hold(true, 1, 2, false));
+        assert!(on_hold(true, 2, 2, false));
+        assert!(on_hold(true, 1, 1, false));
+        // Held already, and a worker starts again meanwhile.
+        assert!(on_hold(true, 2, 3, true));
+        // For the game, or let go.
+        assert!(!on_hold(false, 2, 2, false));
+        assert!(!on_hold(false, 2, 2, true));
+        assert!(!on_hold(true, 0, 0, true));
+    }
+
     /// A search whose workers say nothing for minutes still reads as
     /// running, and nothing is written once it has ended: a cleared
     /// search's file would come back.
@@ -1891,6 +1925,7 @@ mod tests {
             tried_before: BTreeMap::new(),
             counted: Instant::now(),
             paused: 0,
+            begun: 0,
             all: 1,
             waiting: BTreeMap::new(),
             gave_up: 0,
