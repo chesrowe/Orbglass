@@ -903,8 +903,9 @@ mod tests {
         assert_eq!(s.next_ask(now), None);
         assert!(!s.wanted_unseen());
         assert!(s.press(&Press::ReadShop).is_err(), "just read");
-        // It left: asked about, and answered once.
-        s.read("Me#1", "", Ok(quote(&["b"])), now);
+        // It left: asked about, and answered once. (An id of another length
+        // is another item level: an equal item would count as this one moved.)
+        s.read("Me#1", "", Ok(quote(&["bb"])), now);
         let sold = Press::Sold {
             id: "a".into(),
             sold: true,
