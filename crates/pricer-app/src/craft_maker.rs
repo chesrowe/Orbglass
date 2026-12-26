@@ -206,7 +206,9 @@ pub struct Maker {
     hand: Option<Session>,
     pub problem: Option<String>,
     priced: Option<Priced>,
-    costs_asked: bool,
+    /// The base whose currencies' prices were asked for, while they are:
+    /// another item can be brought before the answer comes.
+    costs_asked: Option<String>,
     /// What a Normal base costs, once the trade site has said.
     base_cost: Option<f64>,
     base_asked: Option<u64>,
@@ -238,7 +240,7 @@ impl Maker {
             hand: None,
             problem: None,
             priced: None,
-            costs_asked: false,
+            costs_asked: None,
             base_cost: None,
             base_asked: None,
             buy: Buy::NotAsked,
@@ -272,12 +274,15 @@ impl Maker {
     pub fn start_over(&mut self) {
         let (pause, open) = (self.pause, self.open);
         let priced = self.priced.take();
-        // The wait the trade site asked for outlives what was asked.
+        // The wait the trade site asked for outlives what was asked, and
+        // the currencies' prices on their way still come.
         let wait = self.not_before;
+        let costs_asked = self.costs_asked.take();
         *self = Maker {
             open,
             priced,
             not_before: wait,
+            costs_asked,
             count: self.count,
             ..Maker::new(pause)
         };
@@ -487,10 +492,10 @@ impl Maker {
         }
         let base = self.base.clone()?;
         if !self.priced.as_ref().is_some_and(|p| p.holds(&base.name)) {
-            if self.costs_asked {
+            if self.costs_asked.is_some() {
                 return None;
             }
-            self.costs_asked = true;
+            self.costs_asked = Some(base.name.clone());
             let blank = Session::new(making::blank(&base, self.item_level), base);
             return Some(Ask::Costs(making::currencies(kit, &blank)));
         }
@@ -519,7 +524,7 @@ impl Maker {
 
     /// Something is out or due.
     fn asking(&self) -> bool {
-        self.costs_asked
+        self.costs_asked.is_some()
             || self.base_asked.is_some()
             || matches!(self.buy, Buy::Asking(_))
             || (!self.picks.is_empty()
@@ -532,15 +537,17 @@ impl Maker {
     }
 
     pub fn costs_answered(&mut self, result: Result<(Costs, Rates), Refused>) {
-        self.costs_asked = false;
+        let asked = self.costs_asked.take();
         match result {
             Ok((costs, rates)) => {
                 self.note = None;
-                if let Some(b) = &self.base {
+                // For the base they were asked for, not the one picked
+                // since: that one's own are asked for next.
+                if let Some(base) = asked {
                     self.priced = Some(Priced {
                         costs: Arc::new(costs),
                         rates,
-                        base: b.name.clone(),
+                        base,
                         at: Instant::now(),
                     });
                 }
@@ -617,7 +624,7 @@ impl Maker {
         !self.open
             || (self.waiting.is_none()
                 && (self.base.is_none()
-                    || (!self.costs_asked
+                    || (self.costs_asked.is_none()
                         && self.has_costs()
                         && !self.working()
                         && !self.asking())
@@ -693,6 +700,31 @@ mod tests {
             capped: false,
             worthless: false,
             basis: String::new(),
+        }
+    }
+
+    /// Each base has essences and bones of its own: prices asked for one
+    /// don't hold for the base picked while they were on their way, not
+    /// after starting over either.
+    #[test]
+    fn prices_that_come_after_another_base_was_picked_are_not_its_own() {
+        let kit = kit();
+        for start_over in [false, true] {
+            let mut m = Maker::new(Duration::ZERO);
+            m.open = true;
+            let iron = kit.data.bases[0].clone();
+            m.set_base(iron.clone());
+            assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))));
+            if start_over {
+                m.start_over();
+            }
+            m.set_base(BaseDef {
+                name: "Gold Ring".into(),
+                ..iron
+            });
+            m.costs_answered(Ok((costs(), rates())));
+            assert!(!m.has_costs(), "the Iron Ring's: {start_over}");
+            assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))), "its own");
         }
     }
 

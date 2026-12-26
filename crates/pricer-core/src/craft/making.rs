@@ -118,14 +118,42 @@ fn desecrated(coe: &CoeData, id: &str) -> bool {
 impl Wanted {
     /// `least` or better, of `choices`.
     pub fn at_least(least: &ModDef, choices: &[&ModDef]) -> Wanted {
+        // Which way a stat's rolls go as its tiers go up. "20% reduced
+        // Attribute Requirements" is -20 to the game, and its best tier the
+        // furthest below 0; a drawback's best is the nearest. The levels
+        // tell which, by all pairs of tiers: an essence's own modifier can
+        // have a level out of line with its roll.
+        let falls: Vec<bool> = (0..least.stats.len())
+            .map(|i| {
+                let tiers: Vec<(u32, i64)> = choices
+                    .iter()
+                    .filter(|m| pool::kind(m) == pool::kind(least))
+                    .map(|m| (m.level, m.stats[i].min + m.stats[i].max))
+                    .collect();
+                let mut up = 0i64;
+                for (level, roll) in &tiers {
+                    for (_, r) in tiers.iter().filter(|(l, _)| l > level) {
+                        up += (r - roll).signum();
+                    }
+                }
+                up < 0
+            })
+            .collect();
         // Tiers of one type, whatever adds them: an essence's life counts
         // as life. Better is a higher least roll of every stat.
         let better = |m: &ModDef| {
             pool::kind(m) == pool::kind(least)
-                && m.stats.iter().zip(&least.stats).all(|(a, b)| {
-                    // A penalty (−10%) is better nearer to 0, as numbers go.
-                    a.min.min(a.max) >= b.min.min(b.max)
-                })
+                && m.stats
+                    .iter()
+                    .zip(&least.stats)
+                    .zip(&falls)
+                    .all(|((a, b), falls)| {
+                        if *falls {
+                            a.min.max(a.max) <= b.min.max(b.max)
+                        } else {
+                            a.min.min(a.max) >= b.min.min(b.max)
+                        }
+                    })
         };
         Wanted {
             least: least.id.clone(),
@@ -1484,6 +1512,48 @@ pub(super) mod tests {
             at.elapsed()
         );
         Ok(ways)
+    }
+
+    /// "20% reduced Attribute Requirements" is -20 to the game: better is
+    /// further below 0 there, and nearer to it for a drawback that shrinks
+    /// as the tiers go up.
+    #[test]
+    fn a_better_tier_of_a_reduction_is_a_bigger_reduction() {
+        let tier = |id: &str, level, min, max| ModDef {
+            level,
+            stats: vec![crate::craft::StatRange {
+                id: "stat".into(),
+                min,
+                max,
+            }],
+            id: id.into(),
+            name: id.into(),
+            affix: Affix::Suffix,
+            families: vec!["Family".into()],
+            enchant: false,
+        };
+        let ids = |least: usize, tiers: &[ModDef]| {
+            let all: Vec<&ModDef> = tiers.iter().collect();
+            Wanted::at_least(&tiers[least], &all).mods
+        };
+        let reduced = [
+            tier("low", 24, -15, -15),
+            tier("middle", 32, -20, -20),
+            tier("high", 40, -25, -25),
+        ];
+        assert_eq!(ids(1, &reduced), ["middle", "high"]);
+        let drawback = [
+            tier("low", 24, -15, -15),
+            tier("middle", 32, -10, -10),
+            tier("high", 40, -5, -5),
+        ];
+        assert_eq!(ids(1, &drawback), ["middle", "high"]);
+        let rolls = [
+            tier("low", 24, 10, 19),
+            tier("middle", 32, 20, 29),
+            tier("high", 40, 30, 39),
+        ];
+        assert_eq!(ids(1, &rolls), ["middle", "high"]);
     }
 
     /// One orb in four gives the modifier, and only another base another

@@ -194,10 +194,12 @@ impl ShopTab {
         // What the user pressed for goes ahead of the pause, as a price
         // check does; the limiter refuses it if it must.
         let pressed = !self.wanted.is_empty();
-        if !pressed && self.not_before.is_some_and(|at| Instant::now() < at) {
+        let waiting = self.not_before.is_some_and(|at| Instant::now() < at);
+        if !pressed && waiting {
             return None;
         }
-        if self.read_due(now) {
+        // The press is for an item's price: it brings no reading forward.
+        if !waiting && self.read_due(now) {
             self.reading = Some((account.clone(), self.league.clone().unwrap_or_default()));
             self.read_at = Some(Instant::now());
             return Some(Ask::Read(account));
@@ -283,15 +285,20 @@ impl ShopTab {
 
     /// A pressed button is one reading now, unless a wait is on.
     fn read_now(&mut self) {
+        self.due_now();
+        if self.failed.is_none() {
+            self.not_before = None;
+        }
+    }
+
+    /// The shop is due to be read, once no wait is on.
+    fn due_now(&mut self) {
         self.read_at = Instant::now().checked_sub(shop::READ_AGAIN);
         if self.read_at.is_none()
             && let Some(shop) = self.shop_mut()
         {
             // A PC up for less than that long has no such instant.
             shop.read = 0;
-        }
-        if self.failed.is_none() {
-            self.not_before = None;
         }
     }
 
@@ -356,7 +363,12 @@ impl ShopTab {
                 );
                 self.save();
             }
-            Err(e) => self.refused(&e),
+            Err(e) => {
+                self.refused(&e);
+                // Due again once that wait is over, not a quarter of an
+                // hour after a reading that never came.
+                self.due_now();
+            }
         }
     }
 

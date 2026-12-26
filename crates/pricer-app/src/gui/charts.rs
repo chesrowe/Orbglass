@@ -102,9 +102,14 @@ impl ChartsTab {
     /// called while the tab is on screen.
     pub fn next_ask(&mut self, now: Instant) -> Option<Ask> {
         let old = |at: Instant, limit| now.saturating_duration_since(at) >= limit;
+        // An answer can come old already (the copy on disk, when poe.ninja
+        // is down or our requests to it are used up). It is still left a
+        // while, or it would be asked for again the moment it came, every
+        // frame.
+        let good_for = |age| GOOD_FOR.saturating_sub(age).max(FAILED_FOR);
         let kept = self.got.get(&self.key);
         if self.asking.is_some()
-            || kept.is_some_and(|(q, at)| !old(*at, GOOD_FOR.saturating_sub(q.age)))
+            || kept.is_some_and(|(q, at)| !old(*at, good_for(q.age)))
             || (self.failed.get(&self.key)).is_some_and(|(_, at)| !old(*at, FAILED_FOR))
         {
             return None;

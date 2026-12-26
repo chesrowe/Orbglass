@@ -291,8 +291,12 @@ impl Upgrades {
                 if looked.slot.is_some() {
                     self.last_slot = looked.slot;
                 }
-                let ids = looked.found.iter().map(|f| f.listing.id.clone());
-                self.news.tell(ids);
+                // Switched off while it looked: the finds are listed, but
+                // no note comes over the game any more.
+                if self.settings.on {
+                    let ids = looked.found.iter().map(|f| f.listing.id.clone());
+                    self.news.tell(ids);
+                }
             }
             Err(why) => {
                 if matches!(why, Held::Failed(_)) {
