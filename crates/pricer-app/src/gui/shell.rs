@@ -1179,8 +1179,9 @@ fn one_tab(ui: &mut egui::Ui, tab: &Face, size: TabSize) -> Option<Press> {
     let mut x = rect.left() + size.pad;
     let y = rect.center().y;
     if art {
-        // Dark on the light tab, as its words are.
-        let tint = if tab.current {
+        // Dark on the light tab, as its words are. Not a picture in colours
+        // of its own (the Market's coin): darkened, it was a brown blob.
+        let tint = if tab.current && tab.icon.starts_with("icon-") {
             Color32::from_rgb(70, 54, 34)
         } else {
             Color32::WHITE
