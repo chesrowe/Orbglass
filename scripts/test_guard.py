@@ -897,7 +897,7 @@ def uncommented(path: str, text: str) -> list:
     # docstring, and there a stop too many is better than one too few.
     if path.endswith(".py") and not RULES.search(path):
         text = re.sub(r'^\s*"""(?!.*""" *[,)]).*?"""', "", text, flags=re.M | re.S)
-    mark = "//" if path.endswith((".rs", ".js")) else "#"
+    mark = "//" if path.endswith((".rs", ".js")) else "--" if path.endswith(".lua") else "#"
     return [s for s in (line.rstrip() for line in text.splitlines()) if s and not s.lstrip().startswith(mark)]
 
 
@@ -1042,9 +1042,35 @@ def without_comments(path: str, text: str) -> str:
             out += [gap if not gap.strip() else "\n" + gap.rsplit("\n", 1)[-1] if "\n" in gap else " ", t.text]
             at = t.end
         return "".join(out)
-    if path.endswith((".py", ".js", ".yml", ".toml")):
+    if path.endswith((".py", ".js", ".yml", ".toml", ".lua", ".ps1")):
         return "\n".join(uncommented(path, text))
     return text
+
+
+CODE = (".rs", ".lua", ".py", ".js", ".json", ".yml", ".toml", ".ps1", ".snap")
+
+
+def whole_change(was: Tree, now: Tree, most: int = 240_000) -> str:
+    """The change's code without its comments, for the auditor: about 80,000
+    tokens of it at most. The shortest files first, as one long one shouldn't
+    push out all the rest; what is left out is named."""
+    parts, left = [], []
+    for path in sorted(set(was.files) | set(now.files)):
+        if was.files.get(path) == now.files.get(path) or not path.endswith(CODE) \
+                or path.startswith(("data/", "fixtures/")):
+            continue
+        a, b = (without_comments(path, t.text(path)).splitlines() if path in t.files else [] for t in (was, now))
+        lines = list(difflib.unified_diff(a, b, "before/" + path, "after/" + path, lineterm="", n=2))
+        if lines:
+            parts.append((path, "\n".join(lines)))
+    parts.sort(key=lambda p: len(p[1]))
+    out, size = [], 0
+    for path, text in parts:
+        size += len(text)
+        (out if size <= most else left).append(text if size <= most else path)
+    if left:
+        out.append("Left out, as the change is too long: " + ", ".join(left))
+    return "\n".join(out)
 
 
 def code(text: str) -> str:
@@ -1069,12 +1095,12 @@ def reason(body: str) -> str:
     return re.sub(r"[<>@]", "", text)[:1500]
 
 
-VERDICTS = {"weaker": "This looks like a weakening", "not_weaker": "Not weaker",
-            "unsure": "Can't tell from the code alone"}
+VERDICTS = {"approve": "Approved", "reject": "Sent back: put this test right",
+            "ask": "For Ches to decide"}
 
 
 def report(found, before, after, body="", notes=None, most=25) -> str:
-    """The report in Markdown. `notes` is the fresh reviewer's word on each
+    """The report in Markdown. `notes` is the auditor's word on each
     group (`test_review.py`), in the same order."""
     groups = grouped(found)
     told = Counter(f.says for f in found if f.level == TELL)
@@ -1088,6 +1114,14 @@ def report(found, before, after, body="", notes=None, most=25) -> str:
     counts = [("tests", "tests"), ("by_itself", "that run by themselves"), ("scripts", "harness scripts")]
     out.append(" · ".join(f"{label}: {before[k]} → {after[k]}" + (" **(fewer)**" if after[k] < before[k] else "")
                           for k, label in counts))
+    if groups and notes:
+        n = Counter(note["verdict"] for note in notes)
+        out.append("**The independent auditor:** " + ", ".join(
+            f"{n[v]} {label}" for v, label in (("approve", "approved"), ("reject", "sent back to the author"),
+                                               ("ask", "for Ches to decide")) if n[v]) + ".")
+        # What needs someone comes first.
+        order = sorted(range(len(groups)), key=lambda i: ("ask", "reject", "approve").index(notes[i]["verdict"]))
+        groups, notes = [groups[i] for i in order], [notes[i] for i in order]
     if groups:
         said = reason(body)
         out.append("**The reason given** (written by whoever made the change, not checked):\n\n"
@@ -1105,9 +1139,9 @@ def report(found, before, after, body="", notes=None, most=25) -> str:
         if note:
             # Words a model wrote after reading the change: names only, no
             # links or pings of its own.
-            line += (f"\n\n  *Fresh reviewer, who saw only the code before and after:* "
-                     f"**{VERDICTS[note['verdict']]}.** It protects: {code(note['protects'])} "
-                     f"The change gives up: {code(note['gives_up'])}")
+            line += f"\n\n  **{VERDICTS[note['verdict']]}.**" + "".join(
+                f"\n  - *{label}:* {code(note[k])}" for k, label in
+                (("protects", "What it protects"), ("gives_up", "What is given up"), ("why", "Why")))
         out.append(f"- {line}\n\n  <details><summary>Show the difference</summary>\n\n  `{code(f.path)}`\n\n"
                    + fence(difference(f)) + "\n\n  </details>")
     if len(groups) > most:
@@ -1134,7 +1168,8 @@ def main():
     ap.add_argument("--body", help="a file with the pull request's text, for its \"Tests changed\" section")
     ap.add_argument("--out", help="where the report goes (default: printed)")
     ap.add_argument("--review", action="store_true",
-                    help="have a fresh Claude read each change (needs ANTHROPIC_API_KEY and the anthropic package)")
+                    help="have the independent auditor judge each change (needs ANTHROPIC_API_KEY and the anthropic package)")
+    ap.add_argument("--answers", help="a folder where the auditor's answers are kept between runs")
     ap.add_argument("--json", help="where to put the findings as JSON")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -1145,7 +1180,7 @@ def main():
         # `python -I` leaves this script's own folder off the path.
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import test_review
-        notes = test_review.review(grouped(found))
+        notes = test_review.review(grouped(found), whole_change(Tree(a.base), Tree(a.head)), folder=a.answers)
     text = report(found, before, after, body, notes)
     if a.out:
         with open(a.out, "w", encoding="utf-8", newline="\n") as f:
@@ -1156,11 +1191,12 @@ def main():
         with open(a.json, "w", encoding="utf-8") as f:
             groups = grouped(found)
             json.dump({"stops": len(groups),
-                       # What is worth a message by itself: a test gone or
-                       # switched off, checks lost, the runner edited, or
-                       # anything the reviewer wouldn't clear.
-                       "serious": sum(g[0].rank <= 3 for g in groups)
-                       + sum(n["verdict"] == "weaker" and g[0].rank > 3 for g, n in zip(groups, notes or [])),
+                       # Worth a message by itself: what the auditor didn't
+                       # approve. Without it: a test gone or switched off,
+                       # checks lost, the runner edited.
+                       "serious": sum(n["verdict"] != "approve" for n in notes) if notes
+                       else sum(g[0].rank <= 3 for g in groups),
+                       "for_ches": sum(n["verdict"] == "ask" for n in notes) if notes else None,
                        "notes": notes, "fingerprint": fingerprint(found), "before": before,
                        "after": after, "findings": [{k: v for k, v in vars(x).items() if k != "same"}
                                                     for x in found]}, f, indent=1)

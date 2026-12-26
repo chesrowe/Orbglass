@@ -14,6 +14,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::looks::{Dressed, Kind, Look};
+use super::styles::{self, Style};
+
 /// The most groups the player can make (MrW's limit: more makes the window
 /// and the filter hard to follow).
 pub const MAX_GROUPS: usize = 12;
@@ -244,6 +247,8 @@ pub struct Group {
     /// A value group's threshold.
     pub threshold: f64,
     pub unit: Unit,
+    /// What the player changed of its look (a hide group has none to show).
+    pub look: Look,
 }
 
 impl Default for Group {
@@ -255,7 +260,16 @@ impl Default for Group {
             always: false,
             threshold: 1.0,
             unit: Unit::Divine,
+            look: Look::default(),
         }
+    }
+}
+
+impl Group {
+    /// How its drops look: the groups' built-in look, with the player's
+    /// changes for this one.
+    pub fn dressed(&self) -> Dressed {
+        self.look.over(&styles::GROUP)
     }
 }
 
@@ -399,6 +413,11 @@ pub struct Settings {
     /// Bases worth an Orb of Chance (their uniques): normal ones shown.
     pub chance_bases: Vec<String>,
     pub groups: Vec<Group>,
+    /// What the player changed of the built-in looks and sounds, by
+    /// [`Kind::key`]. One not here is as built in. (By name rather than by
+    /// `Kind`, so that a file with a kind this version doesn't know still
+    /// reads.)
+    pub looks: BTreeMap<String, Look>,
     /// Hours between automatic updates while the app runs.
     pub update_hours: u32,
     /// After a new filter is written, type `/reloaditemfilter` into the
@@ -445,6 +464,7 @@ impl Default for Settings {
             always_show: vec!["Mirror of Kalandra".into(), "Albino Rhoa Feather".into()],
             chance_bases: vec!["Heavy Belt".into(), "Utility Belt".into()],
             groups: Vec::new(),
+            looks: BTreeMap::new(),
             update_hours: 4,
             reload_in_game: true,
         }
@@ -505,6 +525,20 @@ impl Settings {
         }
     }
 
+    /// How drops of `kind` look, with the player's changes.
+    pub fn look(&self, kind: Kind) -> Dressed {
+        self.look_over(kind, &kind.usual(self))
+    }
+
+    /// The same over another built-in look than the kind's own: a kind of
+    /// currency's, which has its own colours.
+    pub fn look_over(&self, kind: Kind, usual: &Style) -> Dressed {
+        match self.looks.get(kind.key()) {
+            Some(look) => look.over(usual),
+            None => Dressed::from(usual),
+        }
+    }
+
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_default()
     }
@@ -536,7 +570,12 @@ impl Settings {
                 g.threshold = 0.0;
             }
             g.items = clean_list(&g.items);
+            g.look.normalize();
         }
+        self.looks.retain(|key, look| {
+            look.normalize();
+            !look.is_usual() && Kind::all().any(|k| k.key() == key)
+        });
         self.always_show = clean_list(&self.always_show);
         self.chance_bases = clean_list(&self.chance_bases);
         // Only the weapon classes the switch knows: anything else would be
@@ -799,6 +838,39 @@ mod tests {
         let again = Settings::from_json(&s.to_json()).unwrap();
         assert_eq!(again.keep_weapons_by.len(), 2);
         assert_eq!(again.character, "Friend's Warrior");
+    }
+
+    #[test]
+    fn looks_are_kept_and_brought_into_range() {
+        // A file from before looks could be changed has none.
+        assert!(Settings::from_json("{}").unwrap().looks.is_empty());
+        let s = Settings::from_json(
+            r#"{"looks": {
+                  "divine": {"font": 90, "text": [1, 2, 3, 4], "sound": {"game": 40},
+                             "volume": 900, "beam": {"brief": "pink"},
+                             "icon": {"shown": {"size": 7, "colour": "red", "shape": "moon"}}},
+                  "waystone": {"sound": {"file": "../x.mp3"}},
+                  "of_a_later_version": {"font": 20}},
+                "groups": [{"name": "Big", "look": {"sound": {"file": "jackpot.wav"}}}]}"#,
+        )
+        .unwrap();
+        // A look with nothing left of it, and one not known, are dropped.
+        assert_eq!(s.looks.keys().collect::<Vec<_>>(), ["divine"]);
+        let lines = s.look(Kind::Divine).lines();
+        assert!(lines.contains(&"SetFontSize 45".to_owned()), "{lines:?}");
+        assert!(
+            lines.contains(&"PlayAlertSound 16 300".to_owned()),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(&"MinimapIcon 2 Red Moon".to_owned()),
+            "{lines:?}"
+        );
+        assert!(
+            s.groups[0].dressed().lines()[6..]
+                .contains(&"CustomAlertSoundOptional \"jackpot.wav\" 300".to_owned())
+        );
+        assert_eq!(Settings::from_json(&s.to_json()).unwrap(), s);
     }
 
     #[test]

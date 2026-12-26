@@ -38,7 +38,8 @@ way.
   time; the cheapest way to make an item you want, beside what buying one
   costs; and a simulator to try orbs, essences and omens before spending real
   ones.
-- **Loot filter:** NeverSink's filter, highlighted by current prices.
+- **Loot filter:** NeverSink's filter, highlighted by current prices, in your own
+  colours and with your own sounds if you like.
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
   a death journal and boss kill times.

@@ -26,6 +26,7 @@ use std::time::{Duration, Instant, SystemTime};
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::Config;
 use pricer_core::loot_filter::class_gear;
+use pricer_core::loot_filter::looks::Kind;
 use pricer_core::loot_filter::prices::{CurrencyPrice, currency_kinds};
 use pricer_core::loot_filter::reload::{self, Reload, Step};
 use pricer_core::loot_filter::settings::{
@@ -33,10 +34,11 @@ use pricer_core::loot_filter::settings::{
     MAX_UNCUT_GEM_LEVEL, MAX_UPDATE_HOURS, MAX_WAYSTONE_TIER, MIN_UPDATE_HOURS, STRICTNESS, Slider,
     Unit,
 };
-use pricer_core::loot_filter::styles::{self, Style};
+use pricer_core::loot_filter::styles;
 use pricer_core::loot_filter::{Settings, utc_text};
 
 use super::look;
+use super::loot_looks::{self, sample};
 use super::panel::{BAD, MUTED, PRICE};
 use crate::clip_watch::ClipWatch;
 use crate::loot_filter::{self as lf, Written};
@@ -138,6 +140,8 @@ pub struct LootFilter {
     /// When the character's build was last looked at (see
     /// [`FOLLOW_EVERY`]).
     followed_at: Option<Instant>,
+    /// "Looks and sounds": what is picked there, and the sounds.
+    looks: loot_looks::Picker,
 }
 
 impl LootFilter {
@@ -170,6 +174,7 @@ impl LootFilter {
             scan_stop: Arc::default(),
             may_scan: !scripted,
             followed_at: None,
+            looks: loot_looks::Picker::new(!scripted),
         }
     }
 
@@ -235,6 +240,7 @@ impl LootFilter {
                 self.write_at = Some(Instant::now() + WRITE_AFTER_CHANGE);
             }
         }
+        self.looks.game_dir.clone_from(&config.game_dir);
         {
             let mut r = self.reload.lock().unwrap();
             if !self.settings.reload_in_game || !self.settings.enabled {
@@ -456,6 +462,7 @@ impl LootFilter {
                 "scan": serde_json::to_value(&scan.progress).unwrap_or_default(),
             },
             "open": self.open,
+            "looks": self.looks.state(),
             "settings": serde_json::to_value(&self.settings).unwrap_or_default(),
             "running": run.running,
             "may_write": self.may_write,
@@ -568,6 +575,8 @@ pub fn contents(ui: &mut Ui, lf: &mut LootFilter, height: f32) {
             groups(ui, lf);
             look::heading(ui, "Lists");
             lists(ui, lf);
+            look::heading(ui, "Looks and sounds");
+            loot_looks::contents(ui, &mut lf.settings, &mut lf.looks);
             look::separator(ui);
             ui.label(
                 RichText::new(
@@ -798,20 +807,12 @@ fn prices(ui: &mut Ui, s: &mut Settings) {
         }
     });
     ui.horizontal_wrapped(|ui| {
-        sample(ui, "Divine Orb", &styles::DIVINE);
-        sample(
-            ui,
-            "Perfect Exalted Orb",
-            &styles::currency_looks("currency").0,
-        );
-        sample(
-            ui,
-            "Orb of Annulment",
-            &styles::currency_looks("currency").1,
-        );
-        sample(ui, "Heavy Belt", &styles::UNIQUE);
+        sample(ui, "Divine Orb", &s.look(Kind::Divine));
+        sample(ui, "Perfect Exalted Orb", &s.look(Kind::Apex));
+        sample(ui, "Orb of Annulment", &s.look(Kind::High));
+        sample(ui, "Heavy Belt", &s.look(Kind::Unique));
         if s.cheap == Cheap::Dim {
-            sample(ui, "Regal Orb", &styles::DIM);
+            sample(ui, "Regal Orb", &s.look(Kind::Dim));
         }
     });
 }
@@ -1120,16 +1121,16 @@ fn drops(ui: &mut Ui, s: &mut Settings) {
     );
     ui.horizontal_wrapped(|ui| {
         if s.rare_tier != Slider::Off {
-            sample(ui, "Gold Ring", &styles::RARE);
+            sample(ui, "Gold Ring", &s.look(Kind::Rare));
         }
         if s.waystone_tier != Slider::Off {
-            sample(ui, "Waystone (Tier 15)", &styles::WAYSTONE);
+            sample(ui, "Waystone (Tier 15)", &s.look(Kind::Waystone));
         }
         if s.uncut_gem_level != Slider::Off || s.uncut_support_level != Slider::Off {
-            sample(ui, "Uncut Skill Gem", &styles::UNCUT_GEM);
+            sample(ui, "Uncut Skill Gem", &s.look(Kind::UncutGem));
         }
         if s.pinnacle_keys {
-            sample(ui, "Simulacrum", &styles::PINNACLE);
+            sample(ui, "Simulacrum", &s.look(Kind::Pinnacle));
         }
     });
 }
@@ -1173,14 +1174,14 @@ fn groups(ui: &mut Ui, lf: &mut LootFilter) {
                                 .speed(0.1),
                         );
                         unit_combo(ui, "unit", &mut g.unit);
-                        sample(ui, "Worth it", &styles::GROUP);
+                        sample(ui, "Worth it", &g.dressed());
                     });
                 }
                 mode => {
                     if mode == GroupMode::Show {
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut g.always, "Beats the price looks");
-                            sample(ui, "Shown", &styles::GROUP);
+                            sample(ui, "Shown", &g.dressed());
                         });
                     }
                     item_list(ui, &mut g.items, &mut lf.adding[2 + i]);
@@ -1251,49 +1252,6 @@ fn color(text: &str) -> Option<Color32> {
         [r, g, b] => Some(Color32::from_rgb(*r, *g, *b)),
         [r, g, b, a] => Some(Color32::from_rgba_unmultiplied(*r, *g, *b, *a)),
         _ => None,
-    }
-}
-
-/// `name` as the game draws a drop's label in `look`: its background,
-/// border and text colour, in the game's font, sized by its font size.
-fn sample(ui: &mut Ui, name: &str, look: &Style) {
-    let text = color(look.text).unwrap_or(Color32::WHITE);
-    let fill = color(look.bg).unwrap_or(Color32::from_black_alpha(200));
-    let border = color(look.border).unwrap_or(Color32::TRANSPARENT);
-    // The game's sizes run 18..45; drawn at a third, as a label on the
-    // ground reads at a glance.
-    let size = f32::from(look.font.max(styles::MIN_FONT)) / 3.0;
-    let galley = ui.painter().layout_no_wrap(
-        name.to_owned(),
-        egui::FontId::new(size, look::small_caps()),
-        text,
-    );
-    let pad = egui::vec2(6.0, 3.0);
-    let (rect, response) = ui.allocate_exact_size(galley.size() + pad * 2.0, egui::Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, 0.0, fill);
-    if border.a() > 0 {
-        painter.rect_stroke(
-            rect,
-            0.0,
-            egui::Stroke::new(1.5, border),
-            egui::StrokeKind::Inside,
-        );
-    }
-    painter.galley(rect.min + pad, galley, text);
-    let mut tip = Vec::new();
-    if !look.beam.is_empty() {
-        tip.push(format!("{} beam", look.beam));
-    }
-    if !look.icon.is_empty() {
-        tip.push(format!("minimap icon ({})", look.icon));
-    }
-    if !look.sound.is_empty() {
-        tip.push(format!("alert sound {}", look.sound));
-    }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
-    if !tip.is_empty() {
-        response.on_hover_text(tip.join(", "));
     }
 }
 

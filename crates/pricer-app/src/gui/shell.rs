@@ -73,6 +73,14 @@ enum Place {
     Run([i32; 2]),
 }
 
+/// What a window's bar says: how the screen in it is doing (`told`) while the
+/// window is folded up to that bar, the window's name otherwise. `told` can be
+/// no more than the screen's own name (`own`), which would hide what window
+/// it is a tab of.
+fn bar_name<'a>(folded: bool, told: Option<&'a str>, own: &str, window: &'a str) -> &'a str {
+    told.filter(|t| folded && *t != own).unwrap_or(window)
+}
+
 /// The window as Windows is asked for it. Apart from [`App::draw_window`] so
 /// that a test can look at it.
 fn builder(look: &Frame, fold: &mut title_bar::Fold) -> egui::ViewportBuilder {
@@ -656,11 +664,8 @@ impl App {
                 egui::ViewportId::from_hash_of(look.title),
                 builder,
                 |ui, _class| {
-                    let title = folded
-                        .as_deref()
-                        // Its bare name would hide which window it is.
-                        .filter(|f| fold.folded() && *f != frame(entry).title)
-                        .unwrap_or(look.title);
+                    let own = frame(entry).title;
+                    let title = bar_name(fold.folded(), folded.as_deref(), own, look.title);
                     let bar = title_bar::show(ui, title, fold);
                     if bar.closed {
                         self.window_asks.push((entry, Act::Close));
@@ -1234,6 +1239,30 @@ fn put_back(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The screens checked this themselves until they became tabs (PR 307),
+    /// which left it unchecked; the independent auditor noticed.
+    #[test]
+    fn only_a_folded_window_says_how_its_screen_is_doing() {
+        let told = Some("Passive tree: ready");
+        assert_eq!(
+            bar_name(true, told, "Passive tree", "My character"),
+            "Passive tree: ready"
+        );
+        assert_eq!(
+            bar_name(false, told, "Passive tree", "My character"),
+            "My character"
+        );
+        // Nothing to tell but its own name.
+        assert_eq!(
+            bar_name(true, Some("Passive tree"), "Passive tree", "My character"),
+            "My character"
+        );
+        assert_eq!(
+            bar_name(true, None, "Passive tree", "My character"),
+            "My character"
+        );
+    }
 
     /// The Settings once opened behind the game and took two clicks (PR 193).
     /// Their test went when they became a tab of this window (PR 307), with

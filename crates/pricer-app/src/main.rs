@@ -1234,9 +1234,13 @@ enum Command {
         /// The path of one file to write out instead.
         #[arg(long, requires = "out")]
         extract: Option<String>,
-        /// Where --extract writes.
+        /// Where --extract and --alert-sound write.
         #[arg(long)]
         out: Option<PathBuf>,
+        /// One of the loot filter's own alert sounds (1 to 16) to write out
+        /// as a wav instead: shows that the game's sound bank can be read.
+        #[arg(long, requires = "out", conflicts_with = "extract")]
+        alert_sound: Option<u8>,
     },
     /// A quick trade search, by hand (for agents): "what does a corrupted
     /// 3-socket <unique> go for?" without an item to copy. Named filters
@@ -2374,9 +2378,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             words,
             extract,
             out,
+            alert_sound,
         }) => {
             let config = load_config(&config_path)?.config;
             let game_dir = icons::install(&config.game_dir)?;
+            if let (Some(n), Some(out)) = (alert_sound, &out) {
+                let wav = pricer_bundle::sounds::alert(&game_dir, n)?;
+                std::fs::write(out, &wav).with_context(|| format!("writing {}", out.display()))?;
+                println!("wrote {} ({} bytes)", out.display(), wav.len());
+                return Ok(ExitCode::SUCCESS);
+            }
             if let (Some(path), Some(out)) = (extract, out) {
                 let files = pricer_bundle::GameFiles::open_for(&game_dir, &[&path])?;
                 let mut bytes = files.read(&path)?;

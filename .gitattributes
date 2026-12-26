@@ -5,3 +5,5 @@
 *.ndjson text eol=lf
 *.filter text eol=lf
 *.json   text eol=lf
+*.bank   binary
+*.bin    binary
