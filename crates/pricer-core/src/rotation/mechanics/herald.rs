@@ -21,6 +21,9 @@
 
 use super::*;
 
+/// Its name, as a replay says it ([`Play::film_burst`]).
+const SKILL: &str = "Herald of Plague";
+
 #[derive(Debug)]
 pub(super) struct Herald {
     /// How far the poison spreads, in metres.
@@ -59,17 +62,17 @@ impl Mechanic for Herald {
         // Those it reaches: on a layout, the enemies within its radius of
         // the one that died; on a stacked pack, all of them (they stand
         // on the same spot).
-        let reached = play.within(
-            dead.at,
-            if play.grid {
-                self.radius
-            } else {
-                f64::INFINITY
-            },
-        );
-        let limit = dead.limits.get("Poison").copied();
+        let radius = if play.grid {
+            self.radius
+        } else {
+            f64::INFINITY
+        };
+        let mut reached = play.within(dead.at, radius);
         // (`within` lists the nearest first.)
-        for k in reached.into_iter().take(self.most.unwrap_or(usize::MAX)) {
+        reached.truncate(self.most.unwrap_or(usize::MAX));
+        play.film_burst(SKILL, true, dead.at, radius, &reached, now);
+        let limit = dead.limits.get("Poison").copied();
+        for k in reached {
             let e = &mut play.enemies[k];
             e.expire(now);
             if let Some(l) = limit {

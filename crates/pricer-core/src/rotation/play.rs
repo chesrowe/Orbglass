@@ -249,9 +249,87 @@ pub(super) struct Play<'a> {
     /// What there is to say of the traps set before the fight
     /// ([`Play::open`]).
     pub(super) opener_notes: Vec<String>,
+    /// What is seen of it, when it is played to be watched
+    /// ([`super::replay`]). None for every play-out made for its numbers,
+    /// which the optimizer makes by the thousand.
+    pub(super) film: Option<Box<Film>>,
 }
 
 impl<'a> Play<'a> {
+    /// The play-out about to begin: a fresh pack on `layout`, nothing used
+    /// yet. `triggered`: only steps after the cycle's
+    /// ([`simulate_enemies`]). One way in for the numbers and for the
+    /// replay ([`super::replay`]), so what a player watches is the very
+    /// fight the numbers are of.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        steps: &'a [Step],
+        numbers: &'a [StepAnswer],
+        triggered: &'a [Triggered],
+        filler_unpoisoned: Option<usize>,
+        layout: Layout,
+        life: Option<f64>,
+        tough: Option<f64>,
+        enemy: Option<Enemy>,
+        length: Length,
+    ) -> Play<'a> {
+        let life = life.filter(|l| l.is_finite() && *l > 0.0);
+        // A real layout: steps reach by their areas. Not a pack on one spot
+        // (reached by count, as before the grid), nor one enemy.
+        let grid = !matches!(layout.preset, Preset::Stacked { .. }) && layout.count() > 1;
+        let mut play = Play {
+            steps,
+            numbers,
+            enemies: Vec::new(),
+            hits: vec![0.0; steps.len()],
+            pack_hits: vec![0.0; steps.len()],
+            uses: vec![0; steps.len()],
+            poisoned_uses: vec![0; steps.len()],
+            reached: vec![0.0; steps.len()],
+            opened: vec![0.0; steps.len()],
+            opens_at: Thresholds::new(enemy, layout.preset),
+            ready: BTreeMap::new(),
+            now: 0.0,
+            waited: 0.0,
+            left: Vec::new(),
+            uses_made: 0,
+            missing: Vec::new(),
+            used_under: vec![BTreeMap::new(); steps.len()],
+            triggered,
+            later: Vec::new(),
+            filler_unpoisoned,
+            life,
+            // The tough one stands where the main target of a fresh pack
+            // does (nearest the player): the enemy struck first, and on
+            // "Boss + adds" the boss.
+            tough: pack_layout::main_target(&layout.enemies(), |_| true)
+                .zip(tough.filter(|t| life.is_some() && t.is_finite() && *t > 1.0)),
+            pack_began: 0.0,
+            tough_deaths: Vec::new(),
+            pack_starts: Vec::new(),
+            spots: layout.enemies(),
+            grid,
+            next_id: 0,
+            dead_by_step: vec![0.0; steps.len()],
+            dead_main_by_step: vec![0.0; steps.len()],
+            dead_main_kinds: BTreeMap::new(),
+            killed: 0,
+            mechanics: mechanics::build(steps, numbers, triggered),
+            ending_stealth: false,
+            ends: match length {
+                Length::Fight(seconds) => fight_ends(seconds).into(),
+                Length::Settled(_) => Default::default(),
+            },
+            at_ends: Vec::new(),
+            under_way: None,
+            waiting_since: None,
+            opener_notes: Vec::new(),
+            film: None,
+        };
+        play.enemies = play.fresh_pack();
+        play
+    }
+
     /// Runs `f` on every mechanic in turn, each lent the core. The
     /// mechanics are taken out of `self` meanwhile, so a mechanic's hook
     /// can change the core but can't reach the other mechanics (nor use a
@@ -395,12 +473,25 @@ impl<'a> Play<'a> {
         let mut at = from;
         while let Some(end) = self.ends.front().copied().filter(|&e| e <= until) {
             self.ends.pop_front();
-            for e in &mut self.enemies {
-                e.pass(at, end);
-            }
+            self.ailments(at, end);
             at = at.max(end);
             let mark = self.mark_at(end);
             self.at_ends.push(mark);
+        }
+        self.ailments(at, until);
+    }
+
+    /// The enemies' ailments alone, from `from` to `until`. Watched, that
+    /// time is cut into short looks: stopping on the way changes nothing
+    /// (a fight's ends stop there too), it only lets the film see it.
+    fn ailments(&mut self, from: f64, until: f64) {
+        let mut at = from;
+        while let Some(next) = self.film.as_ref().and_then(|f| f.next_look(at, until)) {
+            for e in &mut self.enemies {
+                e.pass(at, next);
+            }
+            at = next;
+            self.look(at);
         }
         for e in &mut self.enemies {
             e.pass(at, until);
@@ -462,6 +553,9 @@ impl<'a> Play<'a> {
         for m in &self.mechanics {
             m.fresh(&mut t);
         }
+        if let Some(film) = &mut self.film {
+            film.enemy(&t);
+        }
         t
     }
 
@@ -485,6 +579,16 @@ impl<'a> Play<'a> {
             .into_iter()
             .filter(|&k| self.enemies[k].died.is_none())
             .collect()
+    }
+
+    /// The radius of step `i`'s area now, in metres; none without one.
+    pub(super) fn area_of(&self, i: usize, n: &StepNumbers) -> Option<f64> {
+        let r = n.radius.filter(|r| r.is_finite() && *r > 0.0)?;
+        // What the mechanics add to its area now (Viper's Bite's
+        // serpent, by the enemies it has killed): PoB's radius is the
+        // skill's before anything the play-out knows of.
+        let more: f64 = self.mechanics.iter().map(|m| m.more_area(i)).sum();
+        Some(pack_layout::radius_with_area(r, more))
     }
 
     /// The enemies a use of step `i` (numbers `n`) reaches, by their place
@@ -512,12 +616,7 @@ impl<'a> Play<'a> {
         let Some(main) = self.enemies.first() else {
             return Vec::new();
         };
-        if let Some(r) = n.radius.filter(|r| r.is_finite() && *r > 0.0) {
-            // What the mechanics add to its area now (Viper's Bite's
-            // serpent, by the enemies it has killed): PoB's radius is the
-            // skill's before anything the play-out knows of.
-            let more: f64 = self.mechanics.iter().map(|m| m.more_area(i)).sum();
-            let r = pack_layout::radius_with_area(r, more);
+        if let Some(r) = self.area_of(i, n) {
             let mut got = self.within(main.at, r);
             // The main target first, even with another enemy on its very
             // spot (both at distance 0).
@@ -548,6 +647,9 @@ impl<'a> Play<'a> {
         }
         while let Some(k) = self.enemies.iter().position(|e| e.died.is_some()) {
             let dead = self.enemies.remove(k);
+            if let Some(film) = &mut self.film {
+                film.died(&dead, now);
+            }
             self.killed += 1;
             if dead.tough {
                 let when = dead.died.unwrap_or(now);
@@ -586,7 +688,11 @@ impl<'a> Play<'a> {
             self.each(|m, play| m.died(play, &dead, now));
         }
         if self.enemies.is_empty() {
+            if let Some(film) = &mut self.film {
+                film.pack_cleared(now);
+            }
             self.enemies = self.fresh_pack();
+            self.look(now);
         }
     }
 
@@ -668,6 +774,7 @@ impl<'a> Play<'a> {
         }
         self.each(|m, play| m.used(play, &u));
         let t = use_time(n, step);
+        self.film_use(i, t, now);
         self.after_use(step, now, n.keeps_stealth);
         if !held {
             self.trigger(&u);
@@ -816,6 +923,7 @@ impl<'a> Play<'a> {
         // does: see Play::targets.
         let first = self.targets(i, n);
         let ids: Vec<u64> = first.iter().map(|&k| self.enemies[k].id).collect();
+        self.film_strike(i, n, &ids, now);
         // Each enemy takes the numbers for its own standing (an Opening
         // Blow, Parried), judged before anything of this use lands on it
         // (its hit, or a burst that comes with it).
@@ -911,6 +1019,7 @@ impl<'a> Play<'a> {
             poisons,
         };
         self.each(|m, play| m.landed(play, u, &landing));
+        self.look(now);
         (turned, heavy)
     }
 
@@ -935,7 +1044,13 @@ impl<'a> Play<'a> {
             heavy: 0.0,
             early: step.necrotic && !step.free,
         };
+        if let Some(film) = &mut self.film {
+            film.set_off = true;
+        }
         (u.turned, u.heavy) = self.land(&u);
+        if let Some(film) = &mut self.film {
+            film.set_off = false;
+        }
         self.resolve_deaths(now);
         self.trigger(&u);
         self.resolve_deaths(now);
@@ -992,7 +1107,7 @@ impl<'a> Play<'a> {
 
     /// Step `i` comes next: while its cooldown runs, the filler step is
     /// used (if it takes time and is itself ready), else the time waits.
-    fn next(&mut self, i: usize, filler: Option<usize>) {
+    pub(super) fn next(&mut self, i: usize, filler: Option<usize>) {
         self.until_ready(i, filler);
         // Still held back (short of Glory, and nothing filled it): the
         // step is left out this time, as a player can't use it, and the
@@ -1024,7 +1139,7 @@ impl<'a> Play<'a> {
     }
 
     /// The time until step `i` is ready passes: filled, or waited.
-    fn until_ready(&mut self, i: usize, filler: Option<usize>) {
+    pub(super) fn until_ready(&mut self, i: usize, filler: Option<usize>) {
         // The filler also builds Glory for a step short of it, but only
         // while it does (it may build none) and at most so many uses: a
         // step whose Glory never comes is then left out (see next).
@@ -1218,7 +1333,16 @@ pub fn simulate_rotation(
         // Life changes nothing on an enemy that never dies.
         return at(None, rotation.length());
     }
-    let life = rotation
+    let life = life_played(rotation, known)?;
+    over_lives(life, |life, seconds| {
+        at(Some(life), Length::Settled(seconds))
+    })
+}
+
+/// The life each enemy of `rotation` has when they die: its own, or PoB's
+/// for the enemy it worked `known` out against.
+pub(super) fn life_played(rotation: &Rotation, known: &[StepAnswer]) -> Result<f64, String> {
+    rotation
         .life_given()
         .or_else(|| {
             known
@@ -1227,10 +1351,9 @@ pub fn simulate_rotation(
                 .find_map(|v| v.enemy_life)
                 .filter(|l| l.is_finite() && *l > 0.0)
         })
-        .ok_or("the enemies die, but no life is given for them and Path of Building has none")?;
-    over_lives(life, |life, seconds| {
-        at(Some(life), Length::Settled(seconds))
-    })
+        .ok_or_else(|| {
+            "the enemies die, but no life is given for them and Path of Building has none".into()
+        })
 }
 
 /// [`simulate_fillers`], the enemies dying at `life` each (none: never).
@@ -1261,6 +1384,38 @@ pub(super) fn simulate_all(
     )
 }
 
+/// Whether PoB's `numbers` are enough to play the first `cycle` steps out;
+/// why not, in words for the player.
+pub(super) fn can_play(steps: &[Step], numbers: &[StepAnswer], cycle: usize) -> Result<(), String> {
+    if cycle == 0 {
+        return Err("the rotation has no steps".into());
+    }
+    if steps.len() != numbers.len() {
+        return Err("Path of Building answered for other steps".into());
+    }
+    for (step, answer) in steps.iter().zip(numbers) {
+        if answer.variants.is_empty() {
+            return Err(format!(
+                "Path of Building has no numbers for {}",
+                step.skill
+            ));
+        }
+    }
+    let cycle_busy: f64 = steps[..cycle]
+        .iter()
+        .zip(numbers)
+        .map(|(s, a)| use_time(&a.variants[0], s) * s.times.max(1) as f64)
+        .sum();
+    let cooldown_max = numbers
+        .iter()
+        .filter_map(|a| a.variants[0].cooldown)
+        .fold(0.0, f64::max);
+    if cycle_busy <= 0.0 && cooldown_max <= 0.0 {
+        return Err("every step is triggered: the rotation takes no time".into());
+    }
+    Ok(())
+}
+
 /// [`simulate_all`], one enemy of each pack `tough` times as hard to kill
 /// ([`Rotation::tough`]; only counts with a `life`). Kept apart so the
 /// many callers that never have a tough enemy (the tests, the skills used
@@ -1289,34 +1444,9 @@ pub(super) fn simulate_enemies(
     let triggered = triggered.as_slice();
     let pack = layout.count().clamp(1, PACK_MAX as usize);
     let cycle = cycle.min(steps.len());
-    if cycle == 0 {
-        return Err("the rotation has no steps".into());
-    }
-    if steps.len() != numbers.len() {
-        return Err("Path of Building answered for other steps".into());
-    }
-    for (step, answer) in steps.iter().zip(numbers) {
-        if answer.variants.is_empty() {
-            return Err(format!(
-                "Path of Building has no numbers for {}",
-                step.skill
-            ));
-        }
-    }
+    can_play(steps, numbers, cycle)?;
     let filler = filler.filter(|&f| f < steps.len());
     let filler_unpoisoned = filler_unpoisoned.filter(|&f| f < steps.len());
-    let cycle_busy: f64 = steps[..cycle]
-        .iter()
-        .zip(numbers)
-        .map(|(s, a)| use_time(&a.variants[0], s) * s.times.max(1) as f64)
-        .sum();
-    let cooldown_max = numbers
-        .iter()
-        .filter_map(|a| a.variants[0].cooldown)
-        .fold(0.0, f64::max);
-    if cycle_busy <= 0.0 && cooldown_max <= 0.0 {
-        return Err("every step is triggered: the rotation takes no time".into());
-    }
 
     // Plague Burst's step, if the build has Bursting Plague: its uses
     // are the bursts, and its hit on the result is its average burst.
@@ -1324,59 +1454,18 @@ pub(super) fn simulate_enemies(
         .iter()
         .find(|t| t.kind == TriggerKind::OnDeath)
         .map(|t| t.step);
-    let life = life.filter(|l| l.is_finite() && *l > 0.0);
-    // A real layout: steps reach by their areas. Not a pack on one spot
-    // (reached by count, as before the grid), nor one enemy.
-    let grid = !matches!(layout.preset, Preset::Stacked { .. }) && layout.count() > 1;
-    let mut play = Play {
+    let mut play = Play::new(
         steps,
         numbers,
-        enemies: Vec::new(),
-        hits: vec![0.0; steps.len()],
-        pack_hits: vec![0.0; steps.len()],
-        uses: vec![0; steps.len()],
-        poisoned_uses: vec![0; steps.len()],
-        reached: vec![0.0; steps.len()],
-        opened: vec![0.0; steps.len()],
-        opens_at: Thresholds::new(enemy, layout.preset),
-        ready: BTreeMap::new(),
-        now: 0.0,
-        waited: 0.0,
-        left: Vec::new(),
-        uses_made: 0,
-        missing: Vec::new(),
-        used_under: vec![BTreeMap::new(); steps.len()],
         triggered,
-        later: Vec::new(),
         filler_unpoisoned,
+        layout,
         life,
-        // The tough one stands where the main target of a fresh pack
-        // does (nearest the player): the enemy struck first, and on
-        // "Boss + adds" the boss.
-        tough: pack_layout::main_target(&layout.enemies(), |_| true)
-            .zip(tough.filter(|t| life.is_some() && t.is_finite() && *t > 1.0)),
-        pack_began: 0.0,
-        tough_deaths: Vec::new(),
-        pack_starts: Vec::new(),
-        spots: layout.enemies(),
-        grid,
-        next_id: 0,
-        dead_by_step: vec![0.0; steps.len()],
-        dead_main_by_step: vec![0.0; steps.len()],
-        dead_main_kinds: BTreeMap::new(),
-        killed: 0,
-        mechanics: mechanics::build(steps, numbers, triggered),
-        ending_stealth: false,
-        ends: match length {
-            Length::Fight(seconds) => fight_ends(seconds).into(),
-            Length::Settled(_) => Default::default(),
-        },
-        at_ends: Vec::new(),
-        under_way: None,
-        waiting_since: None,
-        opener_notes: Vec::new(),
-    };
-    play.enemies = play.fresh_pack();
+        tough,
+        enemy,
+        length,
+    );
+    let grid = play.grid;
     // Cycles: until the ailments have long settled (`seconds`, and at
     // least 6), measured over the second half.
     let mut cycle_starts = vec![0.0];

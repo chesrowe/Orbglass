@@ -1,0 +1,217 @@
+{
+  "about": "\"Play the fight\" in the Skill rotation tab: the rotation played back on its layout. It opens in the still picture's place and plays, Pause holds it, a click on its timeline goes to that moment and holds, a speed is picked, Start over plays it from the start; a change to the fight (enemies that no longer die) plays the new one; Close brings the still picture back.",
+  "needs": [
+    "pob"
+  ],
+  "steps": [
+    "rotation",
+    {
+      "wait": "ready"
+    },
+    {
+      "click": "Add a step..."
+    },
+    {
+      "wait_for": "High Velocity Rounds"
+    },
+    {
+      "click": {
+        "label": "High Velocity Rounds",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/open",
+        "equals": false
+      }
+    },
+    {
+      "click": {
+        "label": "The fight",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Boss alone",
+        "exact": true
+      }
+    },
+    {
+      "wait_for": "Line (6 enemies)"
+    },
+    {
+      "click": {
+        "label": "Line (6 enemies)",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "click": {
+        "label": "Enemies die",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "click": {
+        "label": "Play the fight",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/open",
+        "equals": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/problem",
+        "equals": null
+      }
+    },
+    {
+      "click": {
+        "label": "Pause",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/playing",
+        "equals": false
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/pack",
+        "equals": 0
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/seconds",
+        "exists": true
+      }
+    },
+    {
+      "click": {
+        "label": "Fight timeline",
+        "role": "Slider",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/playing",
+        "equals": false
+      }
+    },
+    {
+      "shot": "rotation-replay.png"
+    },
+    {
+      "click": {
+        "label": "2x",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/speed",
+        "equals": 2.0
+      }
+    },
+    {
+      "click": {
+        "label": "Start over",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/playing",
+        "equals": true
+      }
+    },
+    {
+      "click": {
+        "label": "Pause",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Enemies die",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/open",
+        "equals": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/died",
+        "equals": 0
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/cut_short",
+        "equals": false
+      }
+    },
+    {
+      "expect_text": "damage dealt"
+    },
+    {
+      "click": {
+        "label": "Pause",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Close",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/open",
+        "equals": false
+      }
+    },
+    {
+      "expect": {
+        "label": "Play the fight",
+        "role": "Button",
+        "exact": true
+      }
+    }
+  ]
+}

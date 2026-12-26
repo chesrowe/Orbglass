@@ -29,6 +29,7 @@ use pricer_core::rotation::{
 use serde_json::{Value, json};
 
 use super::craft::stable;
+use super::fight_replay::{self, Player};
 use super::panel::{BAD, MUTED, RISING};
 use crate::build_asks::{About, Came, Queue};
 use crate::pob_calc::{TraderAnswer, TraderAsk};
@@ -88,6 +89,8 @@ pub struct RotationWindow {
     averages: Averages,
     /// What the timer was last followed by ([`RotationWindow::follow_timer`]).
     followed: Option<(Averages, u64, PathBuf)>,
+    /// "Play the fight": the rotation played back on its layout.
+    player: Player,
 }
 
 /// See [`RotationWindow::take_clip_ask`].
@@ -137,6 +140,7 @@ impl RotationWindow {
             note: None,
             averages: Averages::default(),
             followed: None,
+            player: Player::new(),
         }
     }
 
@@ -282,6 +286,7 @@ impl RotationWindow {
         self.open_steps.clear();
         self.picked_step = None;
         self.renaming = false;
+        self.player.close();
         // So was what was copied or pasted.
         self.note = None;
     }
@@ -464,6 +469,8 @@ impl RotationWindow {
             Ok(other) => Err(format!("unexpected answer {other:?}")),
             Err(e) => Err(e),
         });
+        let worked = self.about.info.as_ref().and_then(|w| w.as_ref().ok());
+        self.player.renew(&self.rotation, worked);
     }
 
     pub fn settled(&self) -> bool {
@@ -498,6 +505,7 @@ impl RotationWindow {
             "fight": self.rotation.fight,
             "fight_timed": self.rotation.fight_timed,
             "opener": self.rotation.opener,
+            "replay": self.player.state(),
             "note": self.note.as_ref().map(|n| &n.text),
             "note_bad": self.note.as_ref().is_some_and(|n| n.bad),
         });
@@ -1198,7 +1206,7 @@ pub fn contents(ui: &mut Ui, r: &mut RotationWindow, height: f32) {
             // fight's settings it was off the bottom of the window, "not
             // seeing it"), so it stays in sight while the steps are edited.
             let shown_step = shown_step(&r.rotation, r.picked_step, &worked);
-            outcome(ui, &worked, &r.rotation, shown_step, working);
+            outcome(ui, &worked, &r.rotation, shown_step, working, &mut r.player);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Steps").strong().size(16.0));
@@ -2025,6 +2033,7 @@ fn outcome(
     rotation: &Rotation,
     shown_step: Option<usize>,
     working: bool,
+    player: &mut Player,
 ) {
     if rotation.steps.is_empty() {
         ui.label(
@@ -2055,7 +2064,13 @@ fn outcome(
             ui.set_width(ui.available_width());
             headline(ui, r, working);
             ui.add_space(6.0);
-            grid(ui, rotation, shown_step, r);
+            // The fight played back takes the still picture's place.
+            if player.is_open() {
+                fight_replay::show(ui, player);
+            } else {
+                grid(ui, rotation, shown_step, r);
+                fight_replay::open_button(ui, player, rotation, w, !working);
+            }
             egui::CollapsingHeader::new("Breakdown")
                 .id_salt("rotation-breakdown")
                 .show(ui, |ui| breakdown(ui, w, r));

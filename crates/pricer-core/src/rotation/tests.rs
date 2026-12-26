@@ -5318,3 +5318,184 @@ fn a_storm_extracts_what_the_strikes_put_on() {
     assert!(close(dps(false), 0.0), "nothing takes them off");
     assert!(dps(true) > 0.0);
 }
+
+// --- The replay (replay.rs) ---
+
+/// A rotation of `steps`, its enemies dying at `life`, on `layout`.
+fn watched(steps: &[Step], layout: Layout, life: Option<f64>) -> Rotation {
+    Rotation {
+        steps: steps.to_vec(),
+        wait: true,
+        kills: life.is_some(),
+        enemy_life: life,
+        layout: Some(layout),
+        ..Rotation::default()
+    }
+}
+
+/// `rotation` as played with no build: its own steps, `triggered` after.
+fn watch(
+    rotation: &Rotation,
+    more: &[Step],
+    answers: &[StepAnswer],
+    triggered: &[Triggered],
+) -> Replay {
+    let (mut steps, filler) = rotation.played();
+    steps.extend_from_slice(more);
+    let played = Played {
+        steps,
+        filler,
+        filler_unpoisoned: None,
+        triggered: triggered.to_vec(),
+        opener: Vec::new(),
+    };
+    replay(rotation, &played, answers).unwrap()
+}
+
+#[test]
+fn a_replay_shows_each_enemy_lose_life_and_die() {
+    // One enemy of 150 life: a 100 hit, then a 100/s poison for 0.5 s.
+    let (a, n) = plague_step(1, 100.0, 100.0, false);
+    let r = watched(&[a], Layout::of(Preset::BossAlone), Some(150.0));
+    let r = watch(&r, &[], &[n], &[]);
+    let left = |at: f64| r.moment(at).enemies[0].left.unwrap();
+    // The hit lands as the use begins; the poison ticks evenly after it.
+    assert!(close(left(0.0), 50.0 / 150.0), "{}", left(0.0));
+    assert!(close(left(0.25), 25.0 / 150.0), "{}", left(0.25));
+    assert!(close(r.enemies[0].died.unwrap(), 0.5));
+    let dead = &r.moment(0.7).enemies[0];
+    assert!(dead.dead && !dead.main && dead.debuffs.is_empty());
+    assert_eq!(dead.left, Some(0.0));
+    // The next one stands there once the use is over, whole again but for
+    // the next hit.
+    let m = r.moment(1.0);
+    assert_eq!(
+        (m.pack, m.enemies[0].dead, m.enemies[0].main),
+        (1, false, true)
+    );
+    assert_eq!(m.enemies[0].debuffs[0].name, "Poisoned");
+    // Long enough to see more than the opening, and it ends with a death.
+    assert!(r.seconds >= 6.0 && !r.cut_short, "{}", r.seconds);
+    assert_eq!(r.cleared.len(), r.packs.len());
+    assert!(r.cleared.iter().all(|s| close(*s, 0.5)), "{:?}", r.cleared);
+    assert!(close(
+        r.moment(r.seconds).dealt,
+        150.0 * r.cleared.len() as f64
+    ));
+    assert_eq!(r.dead_by(r.seconds), r.enemies.len());
+}
+
+#[test]
+fn a_replay_is_the_fight_the_numbers_are_of() {
+    // Watching a fight must not change it: the looks cut time finer, and
+    // that may move nothing but the last digits. Poisons that run out, a
+    // burst at each death, areas on a layout.
+    let (a, n) = plague_step(1, 130.0, 170.0, true);
+    let (b, bn, t) = burst_step(1.0);
+    let layout = Layout::of(Preset::TightClump);
+    // (Not a round life: a death falling exactly on a use's end would turn
+    // on those last digits.)
+    let rotation = watched(std::slice::from_ref(&a), layout, Some(1007.0));
+    let answers = [n, bn];
+    let r = watch(
+        &rotation,
+        std::slice::from_ref(&b),
+        &answers,
+        std::slice::from_ref(&t),
+    );
+    let steps = [a, b];
+    let mut plain = Play::new(
+        &steps,
+        &answers,
+        std::slice::from_ref(&t),
+        None,
+        layout,
+        Some(1007.0),
+        None,
+        None,
+        Length::Settled(0.0),
+    );
+    // (The last pack's last blow lands as a use begins: that use too.)
+    while plain.now <= r.seconds {
+        plain.next(0, None);
+    }
+    // Pack for pack and death for death. (Pack starts are the numbers' own
+    // count: a fresh pack from the use its forebears died in.)
+    assert_eq!(plain.pack_starts.len(), r.packs.len() + 1);
+    for (seen, began) in r.packs.iter().zip(&plain.pack_starts) {
+        assert!(*seen >= *began && *seen <= began + 1.0 + 1e-9);
+    }
+    assert_eq!(plain.killed as usize, r.enemies.len());
+    // Every burst is drawn round the enemy that died, not the main target.
+    let bursts: Vec<_> = r
+        .strikes
+        .iter()
+        .filter(|s| s.skill == PLAGUE_BURST)
+        .collect();
+    assert!(!bursts.is_empty());
+    for s in bursts {
+        assert!(s.by_itself && s.radius.is_some());
+        assert!(
+            r.enemies
+                .iter()
+                .any(|e| e.at == s.centre && e.died.is_some_and(|d| d <= s.at + 1e-9)),
+            "{s:?}"
+        );
+    }
+}
+
+#[test]
+fn a_replay_draws_an_area_and_whom_it_reaches() {
+    let mut n = numbers(1.0, 10.0, vec![]);
+    n.radius = Some(1.5);
+    let layout = Layout::of(Preset::Line);
+    let mut a = step("Slam");
+    a.targets = 0;
+    let shroud = Step::new("Shroud");
+    let r = watch(
+        &watched(&[shroud, a], layout, None),
+        &[],
+        &[one(numbers(1.0, 0.0, vec![])), one(n)],
+        &[],
+    );
+    // A line 1.5 m apart: the nearest and the one behind it.
+    let s = &r.strikes[0];
+    assert_eq!(
+        (s.skill.as_str(), s.reached.as_slice()),
+        ("Slam", &[0, 1][..])
+    );
+    assert_eq!((s.radius, s.centre), (Some(1.5), layout.enemies()[0]));
+    assert!(!s.by_itself);
+    // Shroud is used, but lands on nobody.
+    assert_eq!(r.uses[0].skill, "Shroud");
+    assert!(r.strikes.iter().all(|s| s.skill != "Shroud"));
+    assert_eq!(r.using(0.5).unwrap().skill, "Shroud");
+    assert_eq!(r.using(1.5).unwrap().skill, "Slam");
+    // They never die: no life to show, what was dealt instead.
+    let m = r.moment(1.5);
+    assert!(m.enemies.iter().all(|e| e.left.is_none() && !e.dead));
+    assert!(close(m.dealt, 20.0), "{}", m.dealt);
+    // No length and no deaths: a couple of cycles, but ten seconds.
+    assert!(close(r.seconds, 10.0), "{}", r.seconds);
+}
+
+#[test]
+fn a_replay_lasts_the_fight_or_says_it_was_cut_short() {
+    let (a, n) = plague_step(1, 1.0, 0.0, false);
+    // A fight's length is the replay's.
+    let mut r = watched(&[a], Layout::of(Preset::BossAlone), None);
+    r.fight = Some(12.5);
+    let got = watch(&r, &[], std::slice::from_ref(&n), &[]);
+    assert!(
+        close(got.seconds, 12.5) && !got.cut_short,
+        "{}",
+        got.seconds
+    );
+    // An enemy it can't kill: a minute of it, and it says so.
+    r.fight = None;
+    r.kills = true;
+    r.enemy_life = Some(1e9);
+    let got = watch(&r, &[], std::slice::from_ref(&n), &[]);
+    assert!(close(got.seconds, 60.0) && got.cut_short, "{}", got.seconds);
+    assert!(got.cleared.is_empty());
+}

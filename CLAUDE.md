@@ -198,7 +198,8 @@ crates/
     rotation/                          the skill rotation: steps, PoB's numbers per step,
                                        a rotation as a code to send (share.rs),
                                        played out over time (play.rs: cooldowns, poison limit,
-                                       Necrotic, deaths); mechanics/: one plug-in per mechanic
+                                       Necrotic, deaths), or once to be watched (replay.rs:
+                                       what a Film in the play-out keeps); mechanics/: one plug-in per mechanic
                                        (Darkness, traps, Impale, Plague Burst, Herald of Plague,
                                        Whispers, warcries' Rage...) behind the Mechanic trait's hooks
                                        (opening.rs: Opening Blows, by each enemy's life;
@@ -400,7 +401,8 @@ crates/
                                        optimizer_evolution.rs: "How your build could evolve");
                                        no_build.rs: what a build window shows with no build;
                                        rotation.rs: the Skill rotation window
-                                       (pack_grid.rs: its layout picker and grid picture);
+                                       (pack_grid.rs: its layout picker and grid picture;
+                                       fight_replay.rs: "Play the fight", played back on it);
                                        dropdown.rs: long drop-down lists with a search box;
                                        phone.rs: the phone page kept up, its presses, its
                                        section of the Settings (Tailscale, adding a phone);
