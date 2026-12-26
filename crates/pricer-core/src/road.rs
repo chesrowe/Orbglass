@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::client_log::{Event, Line, LogTime};
 use crate::death::Death;
 use crate::maps::Run;
+use crate::story::{Life, Lived};
 
 /// The last level.
 pub const MAX_LEVEL: u32 = 100;
@@ -287,6 +288,9 @@ pub struct Walker {
     pub legs: Vec<Leg>,
     #[serde(default)]
     pub omen: Omen,
+    /// Its whole time in the game, for the season story.
+    #[serde(default)]
+    pub life: Life,
 }
 
 /// The pace of the last hours played.
@@ -485,6 +489,14 @@ pub struct Road {
     /// timer's sign that a fight is over ([`Road::moves`]).
     #[serde(skip)]
     moves: u64,
+    /// The walkers' lives go back to the log's start. A road kept from
+    /// before there were any knows none, and has them read once
+    /// ([`Road::take_lives`]).
+    #[serde(default)]
+    pub lives_known: bool,
+    /// The character playing just reached level 100.
+    #[serde(skip)]
+    hundred: bool,
 }
 
 impl Road {
@@ -499,7 +511,8 @@ impl Road {
             if self.clock.is_some_and(|c| now < c - REREAD) {
                 return;
             }
-            self.pass_time(now, playing);
+            let starting = matches!(line.event, Event::GameStarted | Event::LoggedIn);
+            self.pass_time(now, playing, starting);
         }
         match &line.event {
             // Between a login and the first area nothing is played, and
@@ -528,7 +541,19 @@ impl Road {
                     }
                 }
             }
-            Event::LevelUp { name, level, .. } if Some(name.as_str()) == playing => {
+            Event::LevelUp { name, class, level } if Some(name.as_str()) == playing => {
+                if let Some(time) = line.time {
+                    let walker = self.walker(name);
+                    if walker.life.reach(*level, class, time.seconds()) {
+                        // What was known was the old character's, whose
+                        // level this one's would be held against.
+                        *walker = Walker {
+                            life: std::mem::take(&mut walker.life),
+                            ..Walker::default()
+                        };
+                    }
+                }
+                self.hundred |= *level == MAX_LEVEL;
                 self.read(
                     name,
                     Reading {
@@ -597,6 +622,38 @@ impl Road {
     /// What there is to remind the player of, once.
     pub fn take_reminder(&mut self) -> Option<Reminder> {
         self.reminder.take()
+    }
+
+    /// Whether level 100 was reached since last asked: the season story is
+    /// whole then, and the player is told.
+    pub fn take_hundred(&mut self) -> bool {
+        std::mem::take(&mut self.hundred)
+    }
+
+    /// Takes every character's life from `whole`, a reading of the log from
+    /// its start: this road was kept by an app that didn't write them down.
+    pub fn take_lives(&mut self, whole: Road) {
+        for (name, walker) in whole.walkers {
+            self.walker(&name).life = walker.life;
+        }
+        self.lives_known = true;
+    }
+
+    /// Every character with a life to tell of, the one played last first.
+    pub fn lived(&self) -> Vec<Lived> {
+        let mut all: Vec<Lived> = self
+            .walkers
+            .iter()
+            .filter(|(_, w)| w.life.began != 0)
+            .map(|(name, w)| Lived {
+                name: name.clone(),
+                life: w.life.clone(),
+                level: w.reading.map_or(0, |r| r.level),
+                experience: w.reading.map_or(0, |r| r.experience),
+            })
+            .collect();
+        all.sort_by_key(|l| std::cmp::Reverse(l.life.until));
+        all
     }
 
     /// The deaths since last asked, for the death journal.
@@ -670,7 +727,8 @@ impl Road {
     }
 
     /// Counts the time since the last line, by where it was spent.
-    fn pass_time(&mut self, now: i64, playing: Option<&str>) {
+    /// `starting`: this line is the game's start or a login.
+    fn pass_time(&mut self, now: i64, playing: Option<&str>, starting: bool) {
         let Some(before) = self.clock.replace(now) else {
             return;
         };
@@ -698,6 +756,9 @@ impl Road {
             passed
         };
         self.add(playing, |span| span.secs += counted);
+        if let Some(name) = playing {
+            self.walker(name).life.pass(before, now, starting);
+        }
         if let Some(live) = self.live_run() {
             // The log names the character late now and then.
             if let Some(name) = playing.filter(|_| live.run.character.is_empty()) {
@@ -773,6 +834,9 @@ impl Road {
             return;
         }
         self.add(playing, |span| span.maps += 1);
+        if let Some(name) = playing {
+            self.walker(name).life.entered_map();
+        }
         self.runs.push(LiveRun {
             run: Run {
                 // Every line of the log has its time; one without is no
@@ -826,6 +890,7 @@ impl Road {
             live.news = true;
         }
         if let Some(when) = when {
+            self.walker(name).life.died(when.seconds());
             let place = self.place.as_ref();
             self.deaths.push(Death {
                 when,

@@ -32,6 +32,7 @@ your copy's file is called) in its place.
     - [Maps](#maps)
     - [Death journal](#death-journal)
     - [Boss times](#boss-times)
+    - [Season story](#season-story)
   - [Campaign tracker and the game's log](#campaign-tracker-and-the-games-log)
   - [The game's look, icons and pictures](#the-games-look-icons-and-pictures)
 - [Command line](#command-line)
@@ -2207,9 +2208,9 @@ what it would change is printed, never done.
 
 ### Progress
 
-"Progress" in the menu button's list or the tray has five tabs: Campaign
-(below), the Road to 100, Maps, the Death journal and Boss times. Optional
-hotkeys: `campaign_hotkey` and `road_hotkey`.
+"Progress" in the menu button's list or the tray has six tabs: Campaign
+(below), the Road to 100, Maps, the Death journal, Boss times and Story.
+Optional hotkeys: `campaign_hotkey` and `road_hotkey`.
 
 #### Road to 100
 
@@ -2332,6 +2333,34 @@ ones of two small parts of it; none is kept, and nothing is read from the
 game or sent to it. `poe2-pricer boss-times` prints the kills and averages
 as JSON; `poe2-pricer boss-times --picture screen.png` says what the timer
 sees in a picture of the whole screen (Windows).
+
+#### Season story
+
+Your character's season on one page, in the Story tab: hours played, maps,
+deaths, how far you are to level 100, your levels by hours played with a dot
+for every death (point at one to see where, and what did it), and the moments
+worth remembering. When you reach level 100, a note over the game says so.
+
+It keeps filling itself in from what the other tabs already keep:
+
+- **From the game's log, by itself:** the hours, the levels, the map that
+  killed you most, your longest run of maps without dying, and your longest
+  day (a day ends at 5 in the morning, so a late night counts as one).
+- **What killed you most:** from the death summaries you took a picture of
+  (Death journal).
+- **Biggest upgrade:** the change of build that helped most, from level 65
+  on, by the numbers in My character's History tab. Open that tab once so
+  they get worked out.
+- **Best sale:** the dearest item you said was sold in the Market's My shop,
+  by its asking price.
+- **Fastest boss:** the quickest kill you timed (Boss times).
+
+What has nothing to show yet is listed at the bottom, with how to fill it in.
+The hours count all the time you're in the game, your hideout too; an hour or
+more with nothing in the log counts as being away. If the game's log was
+cleared, the story begins where the log does, and the page says so.
+
+For agents: `poe2-pricer story` prints it as JSON.
 
 ### Campaign tracker and the game's log
 

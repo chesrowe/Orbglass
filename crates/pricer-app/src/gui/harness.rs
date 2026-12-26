@@ -27,6 +27,7 @@
 //!   "deaths",                         // the same window at its Death journal tab
 //!   "boss_times",                     // the same window at its Boss times tab
 //!   "maps",                           // the same window at its Maps tab
+//!   "story",                          // the same window at its Story tab
 //!   {"recap_picture": "summary.png"}, // the screen the Death Summary is read off (path from
 //!                                     // the script's folder), in place of the real one
 //!   {"account_xp": {"name": "Hero", "level": 92, "experience": 2268549086}}, // as GGG would answer
@@ -252,6 +253,8 @@ pub enum Step {
     BossTimes,
     /// Progress at its Maps tab.
     Maps,
+    /// Progress at its Story tab.
+    Story,
     /// A PNG to read the Death Summary off, in place of the screen.
     RecapPicture(PathBuf),
     /// The Trader, drawn in the panel.
@@ -1513,6 +1516,13 @@ impl Harness {
                 self.stale = AFTER_INPUT_FRAMES;
                 self.next("");
             }
+            Step::Story => {
+                app.road.open = true;
+                app.road.tab = super::road::Tab::Story;
+                app.open = Some(Open::new(0, None, Content::Road, self.anchor()));
+                self.stale = AFTER_INPUT_FRAMES;
+                self.next("");
+            }
             Step::Maps => {
                 app.road.open = true;
                 app.road.tab = super::road::Tab::Maps;
@@ -2409,7 +2419,9 @@ fn ready(app: &App) -> bool {
         Content::Advisor => app.craft.data_settled() && app.advisor.settled(),
         Content::Making => app.craft.data_settled() && app.maker.settled(),
         Content::Campaign => app.campaign.settled(),
-        Content::Road => app.road.settled() && app.deaths.settled() && app.maps.settled(),
+        Content::Road => {
+            app.road.settled() && app.deaths.settled() && app.maps.settled() && app.story.settled()
+        }
         Content::DeathNote => app.deaths.settled(),
         Content::UpgradeNote | Content::FlipNote | Content::PatchNote => true,
         Content::LootFilter => app.loot_filter.settled(),
@@ -2672,6 +2684,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "deaths": app.deaths.state(),
         "boss_times": app.boss_timer.state(),
         "maps": app.maps.state(),
+        "story": app.story.state(),
         "loot_filter": app.loot_filter.state(),
         "trader": app.trader.state(),
         // The upgrade watch: its strip in the Trader, and its note.

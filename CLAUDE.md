@@ -216,6 +216,8 @@ crates/
                                        lives.rs: enemies that die, averaged over a range of lives)
     maps.rs                            the map tracker: runs, the waystone that goes with one,
                                        averages by map and by mod
+    story.rs                           the season story: a character's hours and levels (Life, fed by
+                                       road.rs), and the page told from what the others keep (tell)
     boss_times.rs                      the boss timer: the clock, the kills timed by hand, the
                                        averages (map and pinnacle apart) a rotation can follow
     build_history.rs                   the build history: what a build file says of the character
@@ -326,6 +328,8 @@ crates/
     deaths.rs                          the death journal's files (cache deaths/: journal.json, the
                                        pictures); `deaths`, `deaths --picture`
     maps.rs                            the map tracker's file (cache maps.json); `maps`
+    story.rs                           the season story's sources read together (it has no file of its
+                                       own); `story`
     boss_times.rs                      the boss timer's file (cache boss_times.json); `boss-times`,
                                        `boss-times --picture`
     recap.rs                           a picture of the screen (GDI) and Windows' own text reading
@@ -451,8 +455,9 @@ crates/
                                        "Make an item" tab; the Progress
                                        window's tabs: road.rs: the Road to 100, with the omen's
                                        reminders, deaths.rs: the Death journal, with the
-                                       note after a death, maps.rs: Maps, and boss_timer.rs: Boss times,
-                                       with the hourglass over the game); campaign.rs:
+                                       note after a death, maps.rs: Maps, boss_timer.rs: Boss times
+                                       with the hourglass over the game), story.rs: Story (the
+                                       season on one page); campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
                                        filter, a tab of the Settings (loot_looks.rs: its Looks and
                                        sounds; drop_sound.rs plays a sound); look.rs:

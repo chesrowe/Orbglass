@@ -76,6 +76,7 @@ pub mod socketables;
 pub mod stash_search;
 pub mod stats;
 pub mod steps;
+pub mod story;
 pub mod trade;
 pub mod trader;
 pub mod triage;

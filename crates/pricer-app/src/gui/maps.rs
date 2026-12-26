@@ -167,6 +167,11 @@ impl MapTracker {
         self.tell.clone()
     }
 
+    /// Every map known, for the season story.
+    pub fn with_journal<R>(&self, look: impl FnOnce(&Journal) -> R) -> R {
+        look(&self.tell.known.lock().unwrap().journal)
+    }
+
     /// An item was price checked: a waystone, in the hideout, is the next
     /// map's until another one is.
     pub fn checked(&mut self, item: &ParsedItem) {

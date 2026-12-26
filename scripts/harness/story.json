@@ -1,0 +1,41 @@
+{
+  "about": "The season story (Ches, 2026-12-26), the last tab of Progress: a character's hours, maps, deaths and levels from the game's log on one page, the map that killed it most, its longest run without dying and longest day, and what would fill in the rest. At level 100 the page says so and, once the panel is free, a note does.",
+  "config": "omen_reminders = false\ndeath_pictures = false",
+  "steps": [
+    "story",
+    {"wait": "ready"},
+    {"expect_text": "Your story starts with your character's first level-up."},
+    {"client_log": [
+      "2026/12/24 10:00:00 1 a [DEBUG Client 1] Generating level 79 area \"MapOasis\" with seed 5", "2026/12/24 10:00:02 1 a [INFO Client 1] [SCENE] Set Source [Oasis]",
+      "2026/12/24 10:01:00 1 a [INFO Client 1] : Hero (Assassin) is now level 98",
+      "2026/12/24 10:05:00 1 a [INFO Client 1] : Hero has been slain.",
+      "2026/12/24 10:10:00 1 a [DEBUG Client 1] Generating level 79 area \"MapOasis\" with seed 6", "2026/12/24 10:10:02 1 a [INFO Client 1] [SCENE] Set Source [Oasis]",
+      "2026/12/24 10:15:00 1 a [INFO Client 1] : Hero has been slain.",
+      "2026/12/24 10:20:00 1 a [DEBUG Client 1] Generating level 79 area \"MapBog\" with seed 7", "2026/12/24 10:20:02 1 a [INFO Client 1] [SCENE] Set Source [Bog]",
+      "2026/12/24 10:30:00 1 a [DEBUG Client 1] Generating level 79 area \"MapMesa\" with seed 8", "2026/12/24 10:30:02 1 a [INFO Client 1] [SCENE] Set Source [Mesa]",
+      "2026/12/24 10:40:00 1 a [INFO Client 1] : Hero (Assassin) is now level 99"
+    ]},
+    {"wait_ms": 3500},
+    {"wait": "ready"},
+    {"expect_text": "Assassin, level 99"},
+    {"expect_text": "The game's log begins at your level 98"},
+    {"expect_state": {"path": "/story/story/played", "equals": 2398}},
+    {"expect_state": {"path": "/story/story/maps", "equals": 4}},
+    {"expect_state": {"path": "/story/story/deaths", "equals": 2}},
+    {"expect_state": {"path": "/story/story/hundred", "equals": null}},
+    {"expect_text": "The map that killed you most"},
+    {"expect_text": "2 deaths in 2 maps"},
+    {"expect_text": "Longest without dying"},
+    {"expect_text": "Dec 24, 4 maps, level 98 to 99"},
+    {"expect_text": "Not here yet"},
+    {"shot": "story.png"},
+    {"client_log": ["2026/12/24 10:50:00 1 a [INFO Client 1] : Hero (Assassin) is now level 100"]},
+    {"wait_ms": 3500},
+    {"expect_text": "Level 100 on Dec 24, after"},
+    {"expect_state": {"path": "/story/story/road_percent", "equals": 100.0}},
+    {"shot": "story-hundred.png"},
+    "close_window",
+    {"wait_ms": 1000},
+    {"expect_text": "The whole story of your season is in Progress, under Story."}
+  ]
+}

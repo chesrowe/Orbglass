@@ -2372,3 +2372,7 @@ that names are covered; it never touches the PC's clipboard. By hand:
       omen from the list, click its rows and a small chart on another tab;
       the price now agrees with the game's exchange, about. (The
       `price_charts` script runs it on the stand-in.)
+- [ ] Progress's Story tab (2026-12-26) on your own character: the hours,
+      deaths and maps look about right, the biggest upgrade is one you
+      remember, and the pictures beside the moments are there. At level 100:
+      the note over the game. (The `story` script runs it on a made-up log.)

@@ -16,6 +16,7 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::maps::Run;
 use pricer_core::price::Money;
 use pricer_core::road::{self, Omen, Reminder, View};
+use pricer_core::story::Lived;
 
 use super::panel::{BAD, MUTED, PRICE};
 use super::textures::Icons;
@@ -37,6 +38,8 @@ pub enum Tab {
     Deaths,
     /// The boss timer's list (`boss_timer.rs`).
     Bosses,
+    /// The season story (`story.rs`).
+    Story,
 }
 
 /// What is as it should be: the omen active, what it leaves of a death.
@@ -69,6 +72,10 @@ struct Known {
     /// Whether the player is in a town or hideout; `None` while the log
     /// doesn't say.
     resting: Option<bool>,
+    /// Every character's hours and levels, for the season story.
+    lives: Vec<Lived>,
+    /// Level 100 was just reached: to be told on screen.
+    hundred: bool,
 }
 
 /// The other tabs' ends of the log's reader: it is read once for them all.
@@ -89,11 +96,12 @@ impl Tab {
             Tab::Maps => Entry::Maps,
             Tab::Deaths => Entry::Deaths,
             Tab::Bosses => Entry::BossTimes,
+            Tab::Story => Entry::Story,
         }
     }
 
     pub fn of(entry: super::menu::Entry) -> Tab {
-        [Tab::Maps, Tab::Deaths, Tab::Bosses]
+        [Tab::Maps, Tab::Deaths, Tab::Bosses, Tab::Story]
             .into_iter()
             .find(|t| t.entry() == entry)
             .unwrap_or_default()
@@ -221,6 +229,22 @@ impl RoadWindow {
         self.known.lock().unwrap().resting
     }
 
+    /// Every character's hours and levels, the one played last first.
+    pub fn lives(&self) -> Vec<Lived> {
+        self.known.lock().unwrap().lives.clone()
+    }
+
+    /// Why the log can't be read, when it can't.
+    pub fn problem(&self) -> Option<String> {
+        let k = self.known.lock().unwrap();
+        k.status.clone().filter(|_| k.failed)
+    }
+
+    /// Whether the character just reached level 100, once.
+    pub fn take_hundred(&mut self) -> bool {
+        std::mem::take(&mut self.known.lock().unwrap().hundred)
+    }
+
     /// The log is read (or can't be).
     pub fn settled(&self) -> bool {
         let k = self.known.lock().unwrap();
@@ -338,7 +362,8 @@ fn follow(
         if first {
             // The journal or the map tracker is younger than the reading of
             // the log: what came before its first line is read for it, once.
-            if deaths.wants_history() || maps.wants_history() {
+            // So is a road kept before it wrote down the hours and levels.
+            if deaths.wants_history() || maps.wants_history() || !kept.road.lives_known {
                 match crate::road::from_log(&log, cache_dir) {
                     Ok(mut whole) => {
                         if deaths.wants_history() {
@@ -347,9 +372,16 @@ fn follow(
                         if maps.wants_history() {
                             maps.history(whole.road.take_runs());
                         }
+                        if !kept.road.lives_known {
+                            kept.road.take_lives(whole.road);
+                            changed = true;
+                        }
                     }
                     Err(e) => {
-                        tracing::warn!(error = format!("{e:#}"), "no older deaths and maps read");
+                        tracing::warn!(
+                            error = format!("{e:#}"),
+                            "no older deaths, maps and hours read"
+                        );
                     }
                 }
             }
@@ -377,6 +409,8 @@ fn follow(
             maps.tell(runs, current, resting);
         }
         let reminder = kept.road.take_reminder();
+        // Not one reached before the app started, as with the reminders.
+        let hundred = kept.road.take_hundred() && !first;
         let omen = known.lock().unwrap().omen.take();
         if let (Some(ready), Some(name)) = (omen, kept.playing().map(str::to_owned)) {
             kept.road.set_omen(&name, ready);
@@ -388,6 +422,7 @@ fn follow(
             if let Some(r) = reminder.filter(|_| !first) {
                 k.reminder = Some((r, Instant::now()));
             }
+            k.hundred |= hundred;
             if k.resting != resting {
                 k.resting = resting;
                 // The upgrade watch's note may be waiting for a town.
@@ -396,6 +431,7 @@ fn follow(
             let status = read.err().map(|e| format!("{e:#}"));
             if changed || first || k.status != status {
                 k.view = kept.view();
+                k.lives = kept.road.lived();
                 k.failed = status.is_some();
                 k.status = status;
                 ctx.request_repaint();
