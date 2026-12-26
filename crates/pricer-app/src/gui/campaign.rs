@@ -11,6 +11,8 @@ use std::time::Duration;
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::campaign::{Bonus, Book, CampaignData, Character, QuestItem, Tracker};
 
+use crate::campaign::GameFolder;
+
 use super::panel::{BAD, MUTED, PRICE};
 
 pub const WINDOW_TITLE: &str = "Campaign";
@@ -78,7 +80,7 @@ impl Campaign {
     pub fn start(
         &mut self,
         ctx: &egui::Context,
-        game_dir: String,
+        folder: GameFolder,
         cache_dir: PathBuf,
         save: bool,
         contact: Option<String>,
@@ -90,7 +92,7 @@ impl Campaign {
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("campaign".into())
-            .spawn(move || follow(&known, &ctx, &game_dir, &cache_dir, save, contact));
+            .spawn(move || follow(&known, &ctx, &folder, &cache_dir, save, contact));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "the campaign tracker didn't start");
         }
@@ -224,11 +226,12 @@ fn share_ticks(from: &Tracker, to: &mut Tracker) {
 fn follow(
     known: &Mutex<Known>,
     ctx: &egui::Context,
-    game_dir: &str,
+    folder: &GameFolder,
     cache_dir: &std::path::Path,
     save: bool,
     contact: Option<String>,
 ) {
+    let game_dir = &folder.get();
     let set_status = |text: Option<String>, failed: bool| {
         let mut k = known.lock().unwrap();
         k.status = text;
@@ -280,7 +283,7 @@ fn follow(
                     true,
                 );
             }
-            std::thread::sleep(POLL * 10);
+            folder.wait_for_another(game_dir, POLL * 10);
             continue;
         };
         // Ticks by hand made meanwhile are in the shared copy.
@@ -682,4 +685,46 @@ fn item_row(
         }
     });
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game's files couldn't be read (another folder set, no install
+    /// found): the folder saved in the Settings is tried. The tracker had
+    /// given up for good.
+    #[test]
+    fn a_game_folder_set_later_is_read() {
+        let (cache, first, second) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let name = |d: &tempfile::TempDir| d.path().display().to_string();
+        let folder = GameFolder::new(&name(&first));
+        let mut c = Campaign::new(false);
+        c.start(
+            &egui::Context::default(),
+            folder.clone(),
+            cache.path().to_path_buf(),
+            false,
+            None,
+        );
+        // Neither holds the game: what is said names the folder tried.
+        let says = |dir: &str| {
+            let since = std::time::Instant::now();
+            while since.elapsed() < Duration::from_secs(15) {
+                let status = c.known.lock().unwrap().status.clone();
+                if status.is_some_and(|s| s.contains(dir)) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(says(&name(&first)));
+        folder.set(&name(&second));
+        assert!(says(&name(&second)));
+    }
 }

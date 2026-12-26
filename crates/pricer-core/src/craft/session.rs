@@ -170,6 +170,20 @@ pub struct Session {
     material: Option<Material>,
 }
 
+/// What a bone takes off an item to put its hidden modifier in
+/// ([`Session::bone_takes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BoneTakes {
+    /// There is room.
+    Nothing,
+    /// The Mark of the Abyssal Lord, at this place among the modifiers.
+    Mark(usize),
+    /// Every modifier (Omen of Putrefaction).
+    Everything,
+    /// One at random, of this side if an omen names one.
+    One(Option<Affix>),
+}
+
 impl Session {
     pub fn new(mut item: CraftItem, base: BaseDef) -> Session {
         // What its class holds and takes, from its base.
@@ -1181,6 +1195,39 @@ impl Session {
         None
     }
 
+    /// What a bone takes off the item as it is now, with `omens` active.
+    /// Both [`Session::use_bone`] and the advisor's words go by it.
+    pub(super) fn bone_takes(&self, omens: &[OmenKind]) -> BoneTakes {
+        let mark = self.item.mods.iter().position(|m| {
+            !m.fractured
+                && m.id
+                    .as_deref()
+                    .is_some_and(|id| abyss::ABYSS_MARKS.contains(&id))
+        });
+        // The Mark is replaced whatever the omens say.
+        if let Some(at) = mark {
+            return BoneTakes::Mark(at);
+        }
+        if omens.contains(&OmenKind::Putrefaction) {
+            return BoneTakes::Everything;
+        }
+        let full =
+            |a: Affix| self.item.mods.iter().filter(|m| m.affix == a).count() >= pool::slots(true);
+        let side = omens
+            .iter()
+            .filter(|o| o.target() == Target::Desecration)
+            .find_map(|o| o.side());
+        let needs_room = match side {
+            Some(a) => full(a),
+            None => full(Affix::Prefix) && full(Affix::Suffix),
+        };
+        if needs_room {
+            BoneTakes::One(side)
+        } else {
+            BoneTakes::Nothing
+        }
+    }
+
     /// Uses `bone` (`def`, the game's) with the active desecration omens:
     /// see [`super::abyss`].
     pub fn use_bone(
@@ -1210,13 +1257,12 @@ impl Session {
             lich: omens.iter().find_map(|o| o.lich()),
             otherworldly: bone.tier == abyss::BoneTier::Altered,
         };
-        let mark = self.item.mods.iter().position(|m| {
-            !m.fractured
-                && m.id
-                    .as_deref()
-                    .is_some_and(|id| abyss::ABYSS_MARKS.contains(&id))
-        });
-        let putrefy = mark.is_none() && omens.contains(&OmenKind::Putrefaction);
+        let takes = self.bone_takes(&omens);
+        let mark = match takes {
+            BoneTakes::Mark(at) => Some(at),
+            _ => None,
+        };
+        let putrefy = takes == BoneTakes::Everything;
         let mut side_only = None;
         let mut steps = Vec::new();
         if let Some(at) = mark {
@@ -1228,14 +1274,7 @@ impl Session {
         } else if !putrefy {
             omens.retain(|o| *o != OmenKind::Putrefaction);
             side_only = omens.iter().find_map(|o| o.side());
-            let full = |a: Affix| {
-                self.item.mods.iter().filter(|m| m.affix == a).count() >= pool::slots(true)
-            };
-            let needs_room = match side_only {
-                Some(a) => full(a),
-                None => full(Affix::Prefix) && full(Affix::Suffix),
-            };
-            if needs_room {
+            if takes != BoneTakes::Nothing {
                 let can = self
                     .item
                     .removable()

@@ -619,8 +619,10 @@ fn gem_row(ui: &mut Ui, group: u32, at: u32, g: &SkillGem, editable: bool) -> Op
                     change = Some(gem(None, Some(g.quality.saturating_sub(5)), None));
                 }
                 ui.label(format!("{}%", g.quality)).on_hover_text("Quality");
-                if ui.small_button("+").on_hover_text("More quality").clicked() {
-                    change = Some(gem(None, Some((g.quality + 5).min(20)), None));
+                if ui.small_button("+").on_hover_text("More quality").clicked()
+                    && let Some(more) = pricer_core::pob_skills::more_quality(g.quality)
+                {
+                    change = Some(gem(None, Some(more), None));
                 }
             });
         });

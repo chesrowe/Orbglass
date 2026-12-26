@@ -370,9 +370,14 @@ pub fn price_listings(
     (mean, n as u32)
 }
 
-/// A listing's quality, from its `Quality` property (`+23%`).
+/// A listing's quality, from its `Quality` property (`+23%`). The site
+/// writes the name with its link marks (`[Quality]`).
 fn quality(l: &FetchResult) -> Option<u32> {
-    let p = l.item.properties.iter().find(|p| p.name == "Quality")?;
+    let p = l
+        .item
+        .properties
+        .iter()
+        .find(|p| crate::trade::plain_text(&p.name) == "Quality")?;
     let text = p.values.first()?.0.as_str();
     text.trim_start_matches('+')
         .trim_end_matches('%')
@@ -474,6 +479,31 @@ mod tests {
         // 8+: two dropped, and a troll price over 3x the median.
         let (mean, n) = trimmed_mean(&[0.1, 0.2, 5.0, 5.0, 5.0, 5.0, 5.0, 5000.0]);
         assert_eq!((mean, n), (5.0, 5));
+    }
+
+    /// The trade site writes a property's name with its link marks
+    /// (`[Quality]`), which once hid every quality from our own scan: no
+    /// base with quality ever got a price.
+    #[test]
+    fn a_listings_quality_is_read_through_the_sites_link_marks() {
+        let listing = |quality: &str, amount: f64| -> FetchResult {
+            serde_json::from_value(serde_json::json!({
+                "id": "x",
+                "listing": { "price": { "type": "~price", "amount": amount, "currency": "exalted" } },
+                "item": {
+                    "name": "", "typeLine": "Vile Robe", "rarity": "Normal",
+                    "properties": [{ "name": "[Quality]", "values": [[quality, 1]], "displayMode": 0 }],
+                },
+            }))
+            .unwrap()
+        };
+        let target = Target {
+            base: "Vile Robe".into(),
+            kind: Kind::Quality,
+            min: 21,
+        };
+        let found = [listing("+25%", 4.0), listing("+20%", 1.0)];
+        assert_eq!(price_listings(&target, &found, |n, _| Some(n)), (4.0, 1));
     }
 
     #[test]

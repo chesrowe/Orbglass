@@ -1246,6 +1246,8 @@ impl App {
                 .follow_build(build.as_deref(), name.as_deref());
         }
         self.loot_filter.tick(ctx, &config, &self.paths.cache_dir);
+        // Here rather than where the config is set: that is several places.
+        self.game_folder.set(&config.game_dir);
         // A preview or harness run shows it in the panel.
         if self.in_panel() {
             return;

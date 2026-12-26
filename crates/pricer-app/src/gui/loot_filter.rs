@@ -1265,4 +1265,40 @@ mod tests {
         assert_eq!(color("0 0 0 0"), Some(Color32::TRANSPARENT));
         assert_eq!(color("nope"), None);
     }
+
+    /// Another league (or a contact, without which nothing was written)
+    /// saved in the Settings writes the filter anew: it kept the old
+    /// league's prices until the next update, hours later.
+    #[test]
+    fn the_filter_is_written_again_for_another_league() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = LootFilter::new(
+            &dir.path().join("config.toml"),
+            false,
+            true,
+            Arc::new(ClipWatch::new(|| 0)),
+        );
+        f.settings.enabled = true;
+        f.saved = f.settings.clone();
+        f.may_write = true;
+        let ctx = egui::Context::default();
+        // With no contact an update ends at once, asking no one anything.
+        let mut config = Config::default();
+        config.contact_email.clear();
+        let tick = |f: &mut LootFilter, config: &Config| {
+            f.tick(&ctx, config, dir.path());
+            while !f.settled() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        tick(&mut f, &config);
+        assert!(f.run.lock().unwrap().last.is_some(), "the first update");
+        tick(&mut f, &config);
+        config.hotkey = "Ctrl+K".into();
+        tick(&mut f, &config);
+        assert!(f.write_at.is_none(), "nothing the filter goes by changed");
+        config.league = "Another League".into();
+        tick(&mut f, &config);
+        assert!(f.write_at.is_some());
+    }
 }

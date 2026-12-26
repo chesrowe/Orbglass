@@ -18,6 +18,8 @@ use pricer_core::price::Money;
 use pricer_core::road::{self, Omen, Reminder, View};
 use pricer_core::story::Lived;
 
+use crate::campaign::GameFolder;
+
 use super::panel::{BAD, MUTED, PRICE};
 use super::textures::Icons;
 
@@ -153,7 +155,7 @@ impl RoadWindow {
     pub fn start(
         &mut self,
         ctx: &egui::Context,
-        game_dir: String,
+        folder: GameFolder,
         cache_dir: PathBuf,
         save: bool,
         tellers: Tellers,
@@ -165,7 +167,7 @@ impl RoadWindow {
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("road".into())
-            .spawn(move || follow(&known, &ctx, &game_dir, &cache_dir, save, &tellers));
+            .spawn(move || follow(&known, &ctx, &folder, &cache_dir, save, &tellers));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "the Road to 100 didn't start");
         }
@@ -303,7 +305,7 @@ fn words(what: Reminder, death: Option<[f64; 2]>) -> String {
 fn follow(
     known: &Mutex<Known>,
     ctx: &egui::Context,
-    game_dir: &str,
+    folder: &GameFolder,
     cache_dir: &std::path::Path,
     save: bool,
     Tellers {
@@ -312,6 +314,7 @@ fn follow(
         maps,
     }: &Tellers,
 ) {
+    let game_dir = &folder.get();
     let mut kept = crate::road::load(cache_dir);
     let account_file = crate::campaign::account_file(cache_dir);
     let told_file = crate::road::told_file(cache_dir);
@@ -332,7 +335,7 @@ fn follow(
             deaths.log_found(false);
             maps.log_found(false);
             ctx.request_repaint();
-            std::thread::sleep(POLL * 10);
+            folder.wait_for_another(game_dir, POLL * 10);
             continue;
         };
         deaths.log_found(true);
@@ -758,5 +761,54 @@ mod tests {
         r.known.lock().unwrap().omen = Some(true);
         r.known.lock().unwrap().reminder = Some((Reminder::Used, Instant::now()));
         assert!(r.take_reminder(true).is_some());
+    }
+
+    /// The game folder saved in the Settings is looked in at once, by the
+    /// follower already running: it kept to the one there was at start, so
+    /// "set the game folder in Settings" helped only after a restart.
+    #[test]
+    fn a_game_folder_set_later_is_followed() {
+        if std::env::var_os(crate::campaign::LOG_VAR).is_some() {
+            return;
+        }
+        let (cache, wrong, right) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let log = pricer_bundle::client_log::path(right.path());
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::write(&log, "").unwrap();
+        let ctx = egui::Context::default();
+        let folder = GameFolder::new(&wrong.path().display().to_string());
+        let mut r = RoadWindow::new(false);
+        let deaths = super::super::deaths::DeathJournal::new(&ctx, cache.path(), false, false);
+        let maps = super::super::maps::MapTracker::new(&ctx, cache.path(), false);
+        let bosses = super::super::boss_timer::BossTimer::new(&ctx, cache.path(), false);
+        let tellers = Tellers {
+            deaths: deaths.teller(),
+            bosses: bosses.teller(),
+            maps: maps.teller(),
+        };
+        r.start(
+            &ctx,
+            folder.clone(),
+            cache.path().to_path_buf(),
+            false,
+            tellers,
+        );
+        let until = |failed: bool| {
+            let since = Instant::now();
+            while since.elapsed() < Duration::from_secs(15) {
+                if r.known.lock().unwrap().failed == failed {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(until(true), "no log in the wrong folder");
+        folder.set(&right.path().display().to_string());
+        assert!(until(false), "the log is in the folder set now");
     }
 }

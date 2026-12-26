@@ -210,6 +210,13 @@ pub fn after_removal(i: usize, removed: usize) -> Option<usize> {
     }
 }
 
+/// What the Skills window's "+" by a gem's quality makes of `now`: five
+/// more, up to the 20% that quality currency reaches. `None` when there is
+/// nothing to add. A corrupted gem can already be above 20%.
+pub fn more_quality(now: u32) -> Option<u32> {
+    (now < 20).then(|| (now + 5).min(20))
+}
+
 impl SkillsInfo {
     /// Gems whose name holds `find` (any case), supports or actives, best
     /// matches (starting with it) first, at most `max`.
@@ -239,6 +246,15 @@ mod tests {
         assert_eq!(after_removal(0, 1), Some(0));
         assert_eq!(after_removal(1, 1), None);
         assert_eq!(after_removal(2, 1), Some(1));
+    }
+
+    #[test]
+    fn more_quality_never_takes_quality_away() {
+        assert_eq!(more_quality(0), Some(5));
+        assert_eq!(more_quality(18), Some(20));
+        assert_eq!(more_quality(20), None);
+        // A corrupted gem: "+" once made it 20%.
+        assert_eq!(more_quality(23), None);
     }
 
     fn info() -> SkillsInfo {

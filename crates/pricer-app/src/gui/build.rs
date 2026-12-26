@@ -616,4 +616,20 @@ mod tests {
         b.shared(Ok("https://pobb.in/new".into()));
         assert_eq!(b.state()["link"], "https://pobb.in/new");
     }
+
+    /// Share pressed, and the build changed before the app took the press:
+    /// nothing goes out, so nothing comes back to wait for.
+    #[test]
+    fn a_share_not_yet_sent_when_the_build_changes_is_not_waited_for() {
+        let mut b = BuildWindow::new(HistoryTab::new(std::path::PathBuf::new(), false));
+        b.share = Some((ShareSite::ALL[0], "the old build".into()));
+        b.sharing = true;
+        b.build_changed(true);
+        assert!(b.take_share().is_none());
+        assert!(!b.sharing, "the button stayed off for ever");
+        // One pressed for the new build is its own.
+        b.sharing = true;
+        b.shared(Ok("https://pobb.in/new".into()));
+        assert_eq!(b.state()["link"], "https://pobb.in/new");
+    }
 }

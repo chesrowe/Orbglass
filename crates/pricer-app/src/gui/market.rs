@@ -1777,6 +1777,63 @@ mod tests {
         assert!(matches!(a.state, LiveState::Ended(None)));
     }
 
+    /// The words `contents` draws.
+    fn words(m: &mut Market) -> String {
+        fn add(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    out.push_str(t.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(all) => all.iter().for_each(|s| add(s, out)),
+                _ => {}
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut icons = Icons::new(std::path::PathBuf::new());
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            contents(ui, m, &mut icons, 600.0);
+        });
+        let mut out = String::new();
+        for s in &output.shapes {
+            add(&s.shape, &mut out);
+        }
+        // egui panics when a frame's textures are dropped unlooked at.
+        output.textures_delta.clear();
+        out
+    }
+
+    /// poe.ninja down: the favourites and the search say so, as a tab of
+    /// its own does. They said "Nothing here." and "Nothing on any tab
+    /// holds that.", as if there were no such item.
+    #[test]
+    fn favourites_and_search_say_when_poe_ninja_failed() {
+        let mut m = market();
+        m.favourites = vec![format!("{}:divine", TABS[0].kind)];
+        assert!(market::favourite(&m.favourites[0]).is_some());
+        for tab in TABS {
+            let failed = Loaded::Failed {
+                error: "poe.ninja is down".into(),
+                at: Instant::now(),
+            };
+            m.boards.insert(tab.kind, failed);
+        }
+        m.tab = FAVOURITES;
+        let said = words(&mut m);
+        assert!(said.contains("poe.ninja is down"), "{said}");
+        assert!(!said.contains("Nothing here"), "{said}");
+        m.filter = "divine".into();
+        let said = words(&mut m);
+        assert!(said.contains("poe.ninja is down"), "{said}");
+    }
+
     /// The open list of the Price charts is made of every board.
     #[test]
     fn the_charts_open_list_is_settled_once_every_board_is_read() {

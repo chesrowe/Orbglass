@@ -3,6 +3,54 @@
 
 use super::*;
 
+/// A step whose settings PoB can't work with (a word where a number goes)
+/// is told as an error, and leaves the build as it was. The step's settings
+/// stayed in the build's Configuration instead: every later number counted
+/// them, and saving the build would have kept them.
+#[test]
+#[ignore]
+fn a_rotation_step_pob_fails_on_leaves_the_build_as_it_was() {
+    const LONG: Duration = Duration::from_secs(300);
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let mut calc = Calc::start(&pob, cache.path()).unwrap();
+    let at = calc
+        .load(&build)
+        .unwrap()
+        .skill_named("Fragmentation Rounds")
+        .unwrap();
+    // Everything PoB says of the build, its Configuration and the numbers.
+    let says = |calc: &mut Calc| -> (Value, Value) {
+        (
+            calc.ask(json!({ "op": "config" }), LONG).unwrap(),
+            calc.ask(json!({ "op": "stats" }), LONG).unwrap(),
+        )
+    };
+    let before = says(&mut calc);
+    // The first setting alone changes the numbers; the second fails.
+    let steps = json!([{ "group": at.group, "active": at.active, "variants": [
+        { "enemyLevel": 20, "multiplierCurrentLifePercentage": "lots" },
+    ] }]);
+    let e = calc
+        .ask(json!({ "op": "rotation", "steps": steps }), LONG)
+        .unwrap_err();
+    assert!(!format!("{e:#}").is_empty());
+    assert_eq!(says(&mut calc), before, "after the rotation itself");
+    // A try of it, as the passives' ranking and the optimizer make them:
+    // the ranking goes on without the rotation and says so.
+    let ranked = calc
+        .ask(
+            json!({ "op": "passives", "depth": 1, "rotation_steps": steps }),
+            LONG,
+        )
+        .unwrap();
+    assert!(ranked["rotation_problem"].is_string(), "{ranked}");
+    assert_eq!(says(&mut calc), before, "after a try of it");
+}
+
 /// A skill rotation with a step locked to weapon set 2, searched over
 /// both weapon sets: each step is worked out in the set its skill is
 /// used in, as the Skill rotation window works it out. The search
