@@ -435,7 +435,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     // ---- header ----------------------------------------------------------
     let bar = "#".to_owned() + &"=".repeat(78);
     b.add(&bar);
-    b.add("# poe2-pricer's loot filter: price rules on top of NeverSink's filter.");
+    b.add("# Orbglass's loot filter: price rules on top of NeverSink's filter.");
     b.add("# Rules ported from MrW Overlay (MIT); NeverSink's filter is MIT too.");
     if off {
         b.add("# Value threshold: off (only the value groups go by price).");

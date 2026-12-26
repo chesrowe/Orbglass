@@ -167,19 +167,19 @@ return {
 	config = {
 		{ after = "conditionEnemyPoisoned", var = "conditionImpaleExtractedPast8Sec", type = "check",
 			label = "Extracted an Impale in the past 8 seconds?", ifCond = "ImpaleExtractedPast8Sec",
-			tooltip = "An attack hit of yours took an Impale off an enemy in the last 8 seconds (Weak Points).\nThe skill rotation works this out for you.\n(Added by poe2-pricer: Path of Building (PoE2) has no Impale yet.)",
+			tooltip = "An attack hit of yours took an Impale off an enemy in the last 8 seconds (Weak Points).\nThe skill rotation works this out for you.\n(Added by Orbglass: Path of Building (PoE2) has no Impale yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Condition:ImpaleExtractedPast8Sec", "FLAG", true, "Config")
 			end },
 		{ after = "multiplierImpalesOnEnemy", var = "impalesOnEnemyPatched", type = "count",
 			label = "# of Impales on the enemy:", ifEnemyMult = "ImpalesOnTarget",
-			tooltip = "For lines \"per Impale on target\" (Festering Wounds' poison magnitude, Blighted Barbs' Curses).\nEmpty: none. The skill rotation counts them for you when one of its skills Impales.\n(Added by poe2-pricer: Path of Building (PoE2) has no Impale yet.)",
+			tooltip = "For lines \"per Impale on target\" (Festering Wounds' poison magnitude, Blighted Barbs' Curses).\nEmpty: none. The skill rotation counts them for you when one of its skills Impales.\n(Added by Orbglass: Path of Building (PoE2) has no Impale yet.)",
 			apply = function(val, modList, enemyModList)
 				enemyModList:NewMod("Multiplier:ImpalesOnTarget", "BASE", val, "Config", { type = "Condition", var = "Combat" })
 			end },
 		{ after = "conditionAmbushing", var = "impaleProjectilesOnTarget", type = "count",
 			label = "Projectiles hitting one enemy:", ifFlag = "ProjectilesCanShotgun",
-			tooltip = "How many of the skill's projectiles hit the same enemy (Ethereal Knives' fan, thrown at point blank: most of them).\nLeft empty: all of them for a skill that Impales; one (Path of Building's own) for any other.\nEach knife that hits Impales.\n(Added by poe2-pricer for the skill rotation's Impales.)",
+			tooltip = "How many of the skill's projectiles hit the same enemy (Ethereal Knives' fan, thrown at point blank: most of them).\nLeft empty: all of them for a skill that Impales; one (Path of Building's own) for any other.\nEach knife that hits Impales.\n(Added by Orbglass for the skill rotation's Impales.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("ImpaleProjectilesOnTarget", "OVERRIDE", val, "Config")
 			end },

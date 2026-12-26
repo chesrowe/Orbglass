@@ -159,7 +159,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path(at("master/manifest.xml")))
-            .and(header_regex("user-agent", "^poe2-pricer/"))
+            .and(header_regex("user-agent", "^Orbglass/"))
             .respond_with(ResponseTemplate::new(200).set_body_string(
                 r#"<PoBVersion><Version number="0.27.0"/><File name="Launch.lua" part="program" sha1="ab"/></PoBVersion>"#,
             ))

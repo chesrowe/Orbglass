@@ -60,7 +60,7 @@ return {
 	config = {
 		{ after = "conditionAmbushing", var = "stealthTrapOrder", type = "count",
 			label = "Which trap set off by breaking Stealth:", ifCond = { "FirstTrap", "SecondTrap", "ThirdTrap" },
-			tooltip = "1, 2 or 3: the trap's place among those that go off as you break Stealth, for \"First Trap: ...\" lines.\nLeft empty: none of them count. The skill rotation sets it itself.\n(Added by poe2-pricer: Path of Building doesn't read these lines yet.)",
+			tooltip = "1, 2 or 3: the trap's place among those that go off as you break Stealth, for \"First Trap: ...\" lines.\nLeft empty: none of them count. The skill rotation sets it itself.\n(Added by Orbglass: Path of Building doesn't read these lines yet.)",
 			apply = function(val, modList, enemyModList)
 				local var = ({ "FirstTrap", "SecondTrap", "ThirdTrap" })[tonumber(val) or 0]
 				if var then modList:NewMod("Condition:" .. var, "FLAG", true, "Config") end

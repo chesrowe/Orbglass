@@ -101,7 +101,7 @@ fn apart(exe: &Path, args: &[std::ffi::OsString], log: &Path) -> Result<(u32, bo
     let child = command(exe, args, log)?
         .process_group(0)
         .spawn()
-        .context("starting poe2-pricer optimize --long")?;
+        .context("starting Orbglass's optimize --long")?;
     Ok((child.id(), true))
 }
 
@@ -154,7 +154,7 @@ fn apart(exe: &Path, args: &[std::ffi::OsString], log: &Path) -> Result<(u32, bo
     let child = command(exe, args, log)?
         .creation_flags(flags)
         .spawn()
-        .context("starting poe2-pricer optimize --long")?;
+        .context("starting Orbglass's optimize --long")?;
     Ok((child.id(), !ours))
 }
 
@@ -300,13 +300,13 @@ pub fn process_there(pid: u32) -> bool {
 }
 
 /// Named as this program is: `poe2-pricer`, a long search's copy with its
-/// version, or the tests' own (`poe2_pricer-<hash>`).
+/// version, or the tests' own (`poe2_pricer-<hash>`). Or `Orbglass`, as the
+/// downloads are called since the rename (2026-12-26): a search run straight
+/// from a downloaded exe would otherwise be taken for one that died.
 fn is_ours(exe: &Path) -> bool {
     exe.file_name().is_some_and(|n| {
-        n.to_string_lossy()
-            .to_lowercase()
-            .replace('_', "-")
-            .starts_with("poe2-pricer")
+        let name = n.to_string_lossy().to_lowercase().replace('_', "-");
+        name.starts_with("poe2-pricer") || name.starts_with("orbglass")
     })
 }
 
@@ -350,7 +350,7 @@ fn long_search_exe(cache_dir: &std::path::Path) -> anyhow::Result<std::path::Pat
         // under the name a search starts.
         let part = bin.join(format!("{name}.part"));
         std::fs::copy(&ours, &part)
-            .with_context(|| format!("copying poe2-pricer to {}", part.display()))?;
+            .with_context(|| format!("copying Orbglass to {}", part.display()))?;
         if let Err(e) = std::fs::rename(&part, &copy) {
             // A copy of this version running already (same name, can't be
             // replaced): it's the same program, use it.
@@ -404,6 +404,7 @@ mod tests {
         // Never a process: far above what systems give out.
         assert!(!process_there(u32::MAX - 3));
         assert!(is_ours(Path::new("bin/poe2-pricer-0.1.265.exe")));
+        assert!(is_ours(Path::new("Downloads/Orbglass.exe")));
         assert!(!is_ours(Path::new("bin/explorer.exe")));
     }
 

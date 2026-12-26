@@ -12,7 +12,7 @@ use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const UA: &str = concat!(
-    "poe2-pricer/",
+    "Orbglass/",
     env!("CARGO_PKG_VERSION"),
     " (contact: tester@example.com)"
 );

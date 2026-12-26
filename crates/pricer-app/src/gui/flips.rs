@@ -41,7 +41,7 @@ use crate::upgrade_watch::unix_now;
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
-const NOTE_TITLE: &str = "poe2-pricer: a flip";
+const NOTE_TITLE: &str = "Orbglass: a flip";
 /// How wide the note is, in points.
 const NOTE_WIDTH: f32 = 420.0;
 /// The least pause after a look the trade site's limits had no room for.

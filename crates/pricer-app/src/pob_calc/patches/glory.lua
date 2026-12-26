@@ -159,13 +159,13 @@ return {
 	config = {
 		{ after = "enemyIsBoss", var = "gloryEnemyPower", type = "count",
 			label = "Enemy's Power (for Glory):", ifMod = "GloryRequired",
-			tooltip = "Glory from hits is a share of the hit enemy's Power: normal 1, magic 2, rare 5, unique (bosses) 20.\nLeft empty: 20 against a boss, 5 if the enemy is Rare, else 1.\n(Added by poe2-pricer: Path of Building doesn't model Glory yet.)",
+			tooltip = "Glory from hits is a share of the hit enemy's Power: normal 1, magic 2, rare 5, unique (bosses) 20.\nLeft empty: 20 against a boss, 5 if the enemy is Rare, else 1.\n(Added by Orbglass: Path of Building doesn't model Glory yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("GloryEnemyPower", "OVERRIDE", val, "Config")
 			end },
 		{ after = "gloryEnemyPower", var = "gloryFromOtherSkills", type = "float",
 			label = "Glory per second from your other skills:", ifMod = "GloryRequired",
-			tooltip = "Glory your Glory skills gain from what your other skills do (their hits, Life they spend...).\nA Glory skill is used only as fast as it gains its Glory requirement: from its own hits and Life spent, plus this.\nThe skill rotation works this out itself from its steps.\n(Added by poe2-pricer: Path of Building doesn't model Glory yet.)",
+			tooltip = "Glory your Glory skills gain from what your other skills do (their hits, Life they spend...).\nA Glory skill is used only as fast as it gains its Glory requirement: from its own hits and Life spent, plus this.\nThe skill rotation works this out itself from its steps.\n(Added by Orbglass: Path of Building doesn't model Glory yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("GloryFromOtherSkills", "BASE", val, "Config")
 			end },

@@ -258,7 +258,7 @@ fn title(url: &str) -> String {
             format!("{scheme}://{host}")
         })
         .unwrap_or_default();
-    format!("{origin} - log in for poe2-pricer (closes by itself)")
+    format!("{origin} - log in for Orbglass (closes by itself)")
 }
 
 /// The helper: shows the window and prints how it ended on standard output.

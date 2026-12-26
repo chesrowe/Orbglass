@@ -1,5 +1,5 @@
 """Writes THIRD-PARTY-LICENSES.txt: the licence texts of everything that is
-inside poe2-pricer.exe but wasn't written for it.
+inside the program (Orbglass.exe) but wasn't written for it.
 
     python scripts/third_party.py           # writes the file
     python scripts/third_party.py --check   # fails if it is out of date (CI)
