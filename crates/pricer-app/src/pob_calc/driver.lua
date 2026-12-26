@@ -2743,20 +2743,23 @@ function changes.minion(b, c)
 	if not skill or not src then error("the main skill has no minions", 0) end
 	local choices = minion_choices(b)
 	if not choices then error("the main skill has no minions to pick", 0) end
+	-- Both are checked before either is changed (a refused edit changes nothing).
+	local picked
 	if c.minion ~= nil then
-		local found = false
 		for _, m in ipairs(choices.minions) do
-			if m.id == c.minion or m.label == c.minion then
-				src.skillMinion = m.id
-				src.skillMinionCalcs = m.id
-				found = true
-			end
+			if m.id == c.minion or m.label == c.minion then picked = m.id end
 		end
-		if not found then error("the main skill has no minion " .. tostring(c.minion), 0) end
+		if not picked then error("the main skill has no minion " .. tostring(c.minion), 0) end
+	end
+	local n = tonumber(c.skill) or 0
+	if c.skill ~= nil and (n < 1 or n > #choices.skills) then
+		error("the minion has no skill " .. tostring(c.skill), 0)
+	end
+	if picked then
+		src.skillMinion = picked
+		src.skillMinionCalcs = picked
 	end
 	if c.skill ~= nil then
-		local n = tonumber(c.skill) or 0
-		if n < 1 or n > #choices.skills then error("the minion has no skill " .. tostring(c.skill), 0) end
 		src.skillMinionSkill = n
 		src.skillMinionSkillCalcs = n
 	end
@@ -2768,11 +2771,11 @@ end
 function changes.group(b, c)
 	local group = (b.skillsTab.socketGroupList or {})[tonumber(c.group) or 0]
 	if not group then error("the build has no skill group " .. tostring(c.group), 0) end
-	if c.enabled ~= nil then group.enabled = c.enabled and true or false end
-	if c.full_dps ~= nil then group.includeInFullDPS = c.full_dps and true or false end
-	if type(c.label) == "string" then group.label = c.label end
 	-- The weapon sets it is used in (PoB keeps set1..set3, false for a set
-	-- left out); at least one, as PoB's own choice always has.
+	-- left out); at least one, as PoB's own choice always has. Checked
+	-- before anything is changed: a refused edit must change nothing, as it
+	-- gets no undo step (audit, 2026-12-26).
+	local on
 	if type(c.weapon_sets) == "table" and #c.weapon_sets > 0 then
 		-- PoB would quietly put these two kinds back as they were (its own
 		-- boxes are greyed out): say so instead, so a plan or an agent
@@ -2783,12 +2786,17 @@ function changes.group(b, c)
 		elseif fixed == "spirit" then
 			error("this skill reserves Spirit in every weapon set: it has to be on in all of them", 0)
 		end
-		local on = {}
+		on = {}
 		for _, set in ipairs(c.weapon_sets) do
 			set = tonumber(set)
 			if not set or set < 1 or set > 3 then error("weapon sets are 1 to 3", 0) end
 			on[set] = true
 		end
+	end
+	if c.enabled ~= nil then group.enabled = c.enabled and true or false end
+	if c.full_dps ~= nil then group.includeInFullDPS = c.full_dps and true or false end
+	if type(c.label) == "string" then group.label = c.label end
+	if on then
 		-- A set the build doesn't have (the third, for most) keeps its
 		-- tick unless asked for, as in PoB: turned off unseen, it would
 		-- leave the skill off that set if the build ever gets it.
@@ -2820,6 +2828,9 @@ function changes.add_gem(b, c)
 	local tab = b.skillsTab
 	local groups = tab.socketGroupList
 	local g = tonumber(c.group) or 0
+	-- Found before the new group is made: a gem PoB doesn't know left an
+	-- empty group in the build, with no undo step (audit, 2026-12-26).
+	local gemData = gem_named(b, c.name)
 	local group
 	if g == 0 then
 		group = { label = "", enabled = true, gemList = { } }
@@ -2829,7 +2840,6 @@ function changes.add_gem(b, c)
 		if not group then error("the build has no skill group " .. tostring(c.group), 0) end
 		if group.source then error("that group comes from an item", 0) end
 	end
-	local gemData = gem_named(b, c.name)
 	local gem = {
 		nameSpec = gemData.name, gemId = gemData.id, skillId = gemData.grantedEffectId,
 		-- PoE2's support gems have no quality (PoB's default is a PoE1 habit).
