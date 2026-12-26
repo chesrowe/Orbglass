@@ -857,7 +857,7 @@ const KEYS: &[(&str, &str)] = &[
     ),
     (
         "phone_page",
-        "serve the phone page on this PC (turn it on in the Settings, which also set up Tailscale)",
+        "serve the phone page on this PC (turn it on in the Settings, which walk you through it)",
     ),
     ("phone_port", "the phone page's port"),
     ("auto_update", "install new releases from GitHub by itself"),

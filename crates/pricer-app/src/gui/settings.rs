@@ -157,6 +157,7 @@ pub const MIN_SIZE: [f32; 2] = [420.0, 360.0];
 
 pub(super) fn contents(
     ui: &mut egui::Ui,
+    headed: bool,
     s: &mut Settings,
     phone: &mut super::phone::PhonePage,
     paths: &Paths,
@@ -182,8 +183,10 @@ pub(super) fn contents(
         super::look::separator(ui);
     }
     let c = &mut s.config;
-    let title = super::look::heading(ui, "Settings");
-    super::panel::drag_handle(ui, title);
+    if headed {
+        let title = super::look::heading(ui, "Settings");
+        super::panel::drag_handle(ui, title);
+    }
     if c.contact().is_none() {
         ui.label(
             "Welcome! Set a contact email below and press Save: the trade site and \
@@ -327,10 +330,11 @@ pub(super) fn contents(
             ui.label("");
             ui.checkbox(
                 &mut c.price_copied_items,
-                "Price items copied in the game (the market's copy button, Ctrl+C)",
+                "Price items copied in the game (Ctrl+C)",
             )
             .on_hover_text(
-                "When the game puts an item's text on the clipboard by itself, \
+                "When the game puts an item's text on the clipboard by itself \
+                 (Ctrl+C, or the market's copy button), \
                  the panel prices it: no hotkey needed",
             );
             ui.end_row();

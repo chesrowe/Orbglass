@@ -490,6 +490,11 @@ struct App {
     imported_for: Option<String>,
     /// What the Settings drawn in the panel (a harness run) asked for.
     settings_clicked: Option<settings::Outcome>,
+    /// A harness run that asked for the app's real windows, not their
+    /// screens in the panel ([`App::in_panel`]).
+    real_windows: bool,
+    /// A window whose picture a script wants, and where it goes.
+    window_shot: Option<(menu::Entry, shell::WindowShot)>,
     /// How far a scripted run moves the panel's window from where it is
     /// laid out (on the main monitor) to its `--screen`; (0, 0) otherwise.
     stage: (i32, i32),
@@ -560,7 +565,7 @@ impl App {
         // background themselves, and egui otherwise follows a light Windows
         // into dark words on it (seen in the test runs' pictures).
         ctx.set_theme(egui::Theme::Dark);
-        ctx.set_visuals(egui::Visuals::dark());
+        ctx.set_visuals(look::visuals());
         // The size is the Settings' UI scale alone: Ctrl+ and Ctrl- would
         // change it unsaved, and the next frame would put it back.
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -663,6 +668,8 @@ impl App {
             preview: None,
             harness: None,
             stage,
+            real_windows: false,
+            window_shot: None,
             market: market::Market::new(shop, stash, flips),
             gem_scan,
             shop_signed_in: None,
@@ -2068,6 +2075,7 @@ impl App {
                                             .show(ui, |ui| {
                                                 self.settings_clicked = Some(settings::contents(
                                                     ui,
+                                                    true,
                                                     s,
                                                     &mut self.phone,
                                                     &self.paths,
@@ -3613,7 +3621,7 @@ impl App {
 
     fn show_settings(&mut self, ctx: &egui::Context) {
         // A harness run draws the Settings in the panel.
-        let outcome = if self.harness.is_some() {
+        let outcome = if self.in_panel() {
             self.settings_clicked.take()
         } else if self.settings.is_some() && self.on_screen(menu::Entry::Settings) {
             let status = hotkeys_status(&self.hotkey_status, &self.window_hotkey_status);
@@ -3624,7 +3632,8 @@ impl App {
                 };
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     outcome = Some(settings::contents(
-                        ui,
+                        ui, // Its window's title says it.
+                        false,
                         s,
                         &mut app.phone,
                         &app.paths,
