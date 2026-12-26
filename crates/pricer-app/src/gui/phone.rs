@@ -86,6 +86,9 @@ impl PhonePage {
             "failed": self.failed.as_ref().map(|(why, _)| why),
             "phones": self.sign_in.lock().unwrap().phones(),
             "code": self.sign_in.lock().unwrap().code().is_some(),
+            // A click is judged by whether anything here moved: opening the
+            // download page has a made-up Tailscale come up.
+            "tailscale": format!("{:?}", self.tailscale.known()),
             // "" went through; otherwise why not.
             "answered": self.answered.as_ref().map(|a| a.clone().err().unwrap_or_default()),
         })
