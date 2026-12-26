@@ -141,7 +141,11 @@ impl BuildWindow {
         self.link = None;
         // The same for one still on its way: its answer isn't waited for.
         self.asking_code = None;
-        self.share = None;
+        // Pressed this very frame and not sent yet: no answer will come, so
+        // none is waited for (the button would stay off for ever).
+        if self.share.take().is_some() {
+            self.sharing = false;
+        }
         self.old_share = self.sharing;
         // "Sent" was the old build's (or the old plan's): sending again is
         // up to the player.

@@ -376,6 +376,23 @@ impl Market {
             .collect()
     }
 
+    /// Why some of `tabs` have nothing to show: poe.ninja's error, in a line,
+    /// and which they are. For the lists made of several tabs, which would
+    /// otherwise look as if there were no such item.
+    fn failure(&self, tabs: &[&'static Tab]) -> Option<String> {
+        let failed = |t: &&&Tab| matches!(self.boards.get(t.kind), Some(Loaded::Failed { .. }));
+        let which: Vec<&str> = tabs.iter().filter(failed).map(|t| t.label).collect();
+        let error = tabs.iter().find_map(|t| match self.boards.get(t.kind) {
+            Some(Loaded::Failed { error, .. }) => Some(error),
+            _ => None,
+        })?;
+        Some(if which.len() == TABS.len() {
+            format!("No prices: {error}")
+        } else {
+            format!("No prices for {}: {error}", which.join(", "))
+        })
+    }
+
     /// A tab's answer, made with the settings `made_for` (`None`: no pricer
     /// was ready): dropped if those are no longer the settings in use.
     pub fn answered_for(
@@ -1121,6 +1138,13 @@ fn favourites(
             ui.label("Asking poe.ninja...");
         });
     }
+    if let Some(why) = m.failure(&m.favourite_tabs()) {
+        ui.label(RichText::new(why).color(BAD));
+        // Nothing but the error to show: no "Nothing here." under it.
+        if rows.is_empty() {
+            return None;
+        }
+    }
     board(ui, &rows, filter, &m.favourites, icons, height)
 }
 
@@ -1369,10 +1393,14 @@ fn search(
             );
         });
     }
+    let failure = m.failure(&TABS.iter().collect::<Vec<_>>());
+    if let Some(why) = &failure {
+        ui.label(RichText::new(why).color(BAD));
+    }
     let rows = search_rows(m, filter);
     let checks = matching_checks(&m.history, filter);
     if rows.is_empty() && checks.is_empty() {
-        if waiting == 0 {
+        if waiting == 0 && failure.is_none() {
             ui.label(RichText::new("Nothing on any tab holds that.").color(MUTED));
         }
         return None;

@@ -116,6 +116,9 @@ pub struct LootFilter {
     /// folder.
     may_write: bool,
     run: Arc<Mutex<Run>>,
+    /// The Settings the last update went by ([`goes_by`]); `None` before the
+    /// first.
+    went_by: Option<[String; 2]>,
     /// A change waits to be written until then.
     write_at: Option<Instant>,
     /// The text boxes adding an entry: the always-show list, the chance
@@ -144,6 +147,12 @@ pub struct LootFilter {
     looks: loot_looks::Picker,
 }
 
+/// What of the app's Settings an update's prices hang on: the league, and
+/// the contact, without which nothing is asked at all.
+fn goes_by(config: &Config) -> [String; 2] {
+    [config.league.clone(), config.contact_email.clone()]
+}
+
 impl LootFilter {
     /// `config_file`: the config's path (the settings sit beside it).
     /// `scripted`: a harness or preview run.
@@ -164,6 +173,7 @@ impl LootFilter {
             may_save,
             may_write,
             run: Arc::default(),
+            went_by: None,
             write_at: None,
             adding: Vec::new(),
             reload: Arc::default(),
@@ -274,6 +284,15 @@ impl LootFilter {
         }
         self.tick_scan(ctx, config, cache_dir);
         let now = Instant::now();
+        // Another league's prices, or a contact at last: not left until the
+        // next update, hours away.
+        if self
+            .went_by
+            .replace(goes_by(config))
+            .is_some_and(|was| was != goes_by(config))
+        {
+            self.write_at = Some(now + WRITE_AFTER_CHANGE);
+        }
         let due = {
             let run = self.run.lock().unwrap();
             if run.running {

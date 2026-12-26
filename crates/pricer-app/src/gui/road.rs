@@ -314,7 +314,6 @@ fn follow(
         maps,
     }: &Tellers,
 ) {
-    let game_dir = &folder.get();
     let mut kept = crate::road::load(cache_dir);
     let account_file = crate::campaign::account_file(cache_dir);
     let told_file = crate::road::told_file(cache_dir);
@@ -323,7 +322,12 @@ fn follow(
     let mut first = true;
     let mut unsaved = false;
     let mut saved_at = Instant::now();
+    // The log read last: another one, once another folder is set, is read
+    // from its start, and what happened long ago is told as history, not as
+    // something that just happened.
+    let mut read_last = None;
     loop {
+        let game_dir = &folder.get();
         let Some(log) = crate::campaign::find_log(game_dir) else {
             {
                 let mut k = known.lock().unwrap();
@@ -338,6 +342,10 @@ fn follow(
             folder.wait_for_another(game_dir, POLL * 10);
             continue;
         };
+        if read_last.as_ref() != Some(&log) {
+            first = true;
+            read_last = Some(log.clone());
+        }
         deaths.log_found(true);
         maps.log_found(true);
         let mut changed = false;

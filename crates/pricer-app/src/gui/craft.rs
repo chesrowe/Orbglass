@@ -180,16 +180,23 @@ impl Prices {
     }
 
     /// Which price to ask for now, and its number: the item's as it is
-    /// (`now`), or its price as it came (`found`).
+    /// (`now`), or, once that is in, its price as it came (`found`), which
+    /// "As found" shows. Asking stops the check before it (the worker runs
+    /// one at a time), whose answer never comes: that state is forgotten, to
+    /// be asked again when it is next wanted.
     fn ask<'a>(&mut self, now: &'a str, found: &'a str) -> Option<(u64, &'a str)> {
-        let _ = found;
-        if self.by_item.contains_key(now) {
-            return None;
-        }
+        let which = match self.by_item.get(now) {
+            None => now,
+            // Never in the place of the price being waited for.
+            Some(Priced::Asking(_)) => return None,
+            Some(Priced::Done(_)) if !self.by_item.contains_key(found) => found,
+            Some(Priced::Done(_)) => return None,
+        };
+        self.by_item.retain(|_, p| !matches!(p, Priced::Asking(_)));
         self.asked += 1;
         self.by_item
-            .insert(now.to_owned(), Priced::Asking(self.asked));
-        Some((self.asked, now))
+            .insert(which.to_owned(), Priced::Asking(self.asked));
+        Some((self.asked, which))
     }
 
     fn answered(&mut self, n: u64, result: Result<Price, String>) {

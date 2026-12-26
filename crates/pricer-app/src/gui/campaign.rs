@@ -20,6 +20,9 @@ pub const WINDOW_TITLE: &str = "Campaign";
 /// How often the log is looked at for new lines.
 const POLL: Duration = Duration::from_secs(1);
 
+/// How long before the game's tables are tried again after a failure.
+const RETRY_DATA: Duration = Duration::from_secs(600);
+
 /// The row of the area the player is in.
 const HERE: Color32 = Color32::from_rgb(120, 200, 120);
 
@@ -231,22 +234,26 @@ fn follow(
     save: bool,
     contact: Option<String>,
 ) {
-    let game_dir = &folder.get();
     let set_status = |text: Option<String>, failed: bool| {
         let mut k = known.lock().unwrap();
         k.status = text;
         k.failed = failed;
         ctx.request_repaint();
     };
-    let data = match crate::campaign::load_data(game_dir, cache_dir) {
-        Ok(d) => Arc::new(d),
-        Err(e) => {
-            tracing::warn!(error = format!("{e:#}"), "no campaign tracker");
-            set_status(
-                Some(format!("Can't read the game's quest rewards: {e:#}")),
-                true,
-            );
-            return;
+    let data = loop {
+        let game_dir = folder.get();
+        match crate::campaign::load_data(&game_dir, cache_dir) {
+            Ok(d) => break Arc::new(d),
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "no campaign tracker");
+                set_status(
+                    Some(format!("Can't read the game's quest rewards: {e:#}")),
+                    true,
+                );
+                // Tried again with another folder, or now and then: the game
+                // may have been installed or updating meanwhile.
+                folder.wait_for_another(&game_dir, RETRY_DATA);
+            }
         }
     };
     let mut tracker = crate::campaign::load_state(cache_dir);
@@ -276,6 +283,7 @@ fn follow(
     ctx.request_repaint();
     let mut said_missing = false;
     loop {
+        let game_dir = &folder.get();
         let Some(log) = crate::campaign::find_log(game_dir) else {
             if !std::mem::replace(&mut said_missing, true) {
                 set_status(
