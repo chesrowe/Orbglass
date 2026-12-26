@@ -73,6 +73,20 @@ enum Place {
     Run([i32; 2]),
 }
 
+/// The window as Windows is asked for it. Apart from [`App::draw_window`] so
+/// that a test can look at it.
+fn builder(look: &Frame, fold: &mut title_bar::Fold) -> egui::ViewportBuilder {
+    title_bar::undecorated(egui::ViewportBuilder::default())
+        .with_title(look.title)
+        // Over the game: a window that isn't opens behind it, and the menu
+        // seems to do nothing at the first click (PR 193).
+        .with_always_on_top()
+        // The game keeps the keyboard (but while a box is typed in).
+        .with_active(false)
+        .with_inner_size(look.size)
+        .with_min_inner_size(fold.least(look.min))
+}
+
 /// The window `entry` is drawn in when it is its own (a window with tabs,
 /// or a tab lifted out).
 fn frame(entry: menu::Entry) -> Frame {
@@ -598,13 +612,7 @@ impl App {
         let look = frame(at);
         let mut kept = self.kept_windows.remove(&at).unwrap_or_default();
         let fold = &mut kept.placed.fold;
-        let builder = title_bar::undecorated(egui::ViewportBuilder::default())
-            .with_title(look.title)
-            .with_always_on_top()
-            // The game keeps the keyboard (but while a box is typed in).
-            .with_active(false)
-            .with_inner_size(look.size)
-            .with_min_inner_size(fold.least(look.min));
+        let builder = builder(&look, fold);
         let mut draw = Some(draw);
         let mut typing = false;
         let ((), hold) = title_bar::app_moved(ctx, || {
@@ -1175,4 +1183,26 @@ fn put_back(
     ui.small_button(format!("Put back in {}", window.label()))
         .clicked()
         .then_some((entry, Act::PutBack))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Settings once opened behind the game and took two clicks (PR 193).
+    /// Their test went when they became a tab of this window (PR 307), with
+    /// nothing in its place, so it is asked of every window with tabs now.
+    #[test]
+    fn every_window_stays_on_top_of_the_game() {
+        for (window, tabs) in menu::Entry::TABBED {
+            for entry in std::iter::once(window).chain(tabs.iter().copied()) {
+                assert_eq!(
+                    builder(&frame(entry), &mut title_bar::Fold::default()).window_level,
+                    Some(egui::WindowLevel::AlwaysOnTop),
+                    "{}",
+                    entry.label()
+                );
+            }
+        }
+    }
 }
