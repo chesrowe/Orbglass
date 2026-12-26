@@ -277,6 +277,18 @@ impl<'a> Play<'a> {
         // A real layout: steps reach by their areas. Not a pack on one spot
         // (reached by count, as before the grid), nor one enemy.
         let grid = !matches!(layout.preset, Preset::Stacked { .. }) && layout.count() > 1;
+        // The nearest enemy first: the first of a pack is its main target
+        // ([`Play::targets`]), and that is the one nearest the player, as
+        // the window's picture rings it. The layouts list their enemies
+        // from the middle out, so a loose pack was begun on the enemy in
+        // its middle, with more neighbours in reach than the nearest has
+        // (found by watching the replay; Ches chose to fix it,
+        // 2026-12-26). Swapped, as when the main target dies, and done
+        // here once, so every fresh pack stands the same way.
+        let mut spots = layout.enemies();
+        if let Some(k) = pack_layout::main_target(&spots, |_| true) {
+            spots.swap(0, k);
+        }
         let mut play = Play {
             steps,
             numbers,
@@ -302,12 +314,12 @@ impl<'a> Play<'a> {
             // The tough one stands where the main target of a fresh pack
             // does (nearest the player): the enemy struck first, and on
             // "Boss + adds" the boss.
-            tough: pack_layout::main_target(&layout.enemies(), |_| true)
+            tough: pack_layout::main_target(&spots, |_| true)
                 .zip(tough.filter(|t| life.is_some() && t.is_finite() && *t > 1.0)),
             pack_began: 0.0,
             tough_deaths: Vec::new(),
             pack_starts: Vec::new(),
-            spots: layout.enemies(),
+            spots,
             grid,
             next_id: 0,
             dead_by_step: vec![0.0; steps.len()],

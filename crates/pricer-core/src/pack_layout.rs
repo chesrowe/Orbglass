@@ -74,8 +74,10 @@ pub enum Preset {
     /// pack" for every area skill), kept so that a rotation saved before
     /// it loads with the same numbers until a layout is picked.
     Stacked { count: u32 },
-    /// Six enemies within 0.8 m of each other: a pulled-together clump,
-    /// where even a small area reaches all of them.
+    /// Six enemies, five of them 0.8 m round the sixth: a pulled-together
+    /// clump, where even a small area reaches most or all of them (1.6 m
+    /// all, round any of them; 1.5 m all round the middle one, and four
+    /// round the nearest, which is struck first).
     TightClump,
     /// Eight enemies spread over a circle of 3 m radius, about 2 m apart:
     /// an ordinary map pack, where an area's size decides how many it
