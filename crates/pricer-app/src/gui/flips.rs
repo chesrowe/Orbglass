@@ -312,6 +312,14 @@ impl FlipsTab {
         if c.made_for == asked && c.at.is_some_and(|at| at.elapsed() < good_for) {
             return false;
         }
+        // Another league's rates are no stand-in for this one's, neither
+        // until the new ones come nor if they don't. (Another limit's are:
+        // the same prices, cut elsewhere.)
+        let league = |made_for: &str| made_for.rsplit_once('|').map(|(l, _)| l.to_owned());
+        if league(&c.made_for) != league(&asked) {
+            c.got = None;
+            c.failed = None;
+        }
         c.asking = true;
         c.made_for = asked;
         true

@@ -232,7 +232,23 @@ fn pick_lines(
         return;
     }
     if purse(o, state).is_none() {
-        small(ui, "Waiting for poe.ninja's prices.");
+        // The search may need no prices of its own, and then nobody else
+        // asks for the rates this waits for.
+        o.purse_needs_rates = true;
+        match &o.prices {
+            None => {
+                small(ui, "Waiting for poe.ninja's prices.");
+            }
+            Some(Ok(_)) => {
+                small(ui, "poe.ninja has no rate for that currency. Pick another.");
+            }
+            Some(Err(e)) => {
+                small(ui, &format!("No prices from poe.ninja: {e}"));
+                if ui.small_button("Try again").clicked() {
+                    o.prices = None;
+                }
+            }
+        }
         return;
     }
     let Some(pick) = &d.pick else {

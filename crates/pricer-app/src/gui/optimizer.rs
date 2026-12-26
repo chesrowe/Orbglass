@@ -290,6 +290,9 @@ pub struct Optimizer {
     /// poe.ninja's prices, the uniques' and more (none: not asked yet).
     prices: Option<Result<UniquePrices, String>>,
     prices_asked: bool,
+    /// What the player can spend is in another currency than a search's:
+    /// the prices are needed for their rates, whatever is ticked.
+    purse_needs_rates: bool,
     /// The slot whose settings show under the set-up's inventory (PoB's
     /// name, or `Jewels`): the one last clicked.
     slot_picked: Option<String>,
@@ -453,6 +456,7 @@ impl Optimizer {
             own_answers: 0,
             prices: None,
             prices_asked: false,
+            purse_needs_rates: false,
             slot_picked: None,
             kinds_ticking: None,
             every_budget: 50.0,
@@ -670,7 +674,8 @@ impl Optimizer {
 
     /// Whether poe.ninja's prices are to be asked for now.
     pub fn take_prices_ask(&mut self) -> bool {
-        if self.open && self.ask.needs_prices() && self.prices.is_none() && !self.prices_asked {
+        let needed = self.ask.needs_prices() || self.purse_needs_rates;
+        if self.open && needed && self.prices.is_none() && !self.prices_asked {
             self.prices_asked = true;
             return true;
         }
@@ -693,6 +698,7 @@ impl Optimizer {
             self.kept.budget_currency = Some(p.currency.clone());
             self.keep();
         }
+        self.purse_needs_rates = false;
         self.prices = Some(prices);
     }
 

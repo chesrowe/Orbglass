@@ -483,8 +483,30 @@ struct State {
     compare: Option<(u64, u64)>,
     /// The comparison `shown.compared` answers.
     compared: Option<(u64, u64)>,
+    /// Its numbers wait for Path of Building to start: they are worked out
+    /// once it does, though a reason is shown meanwhile.
+    compare_waits: bool,
     shown: Shown,
     stop: bool,
+}
+
+impl State {
+    /// The two entries to compare now, if their comparison isn't done.
+    ///
+    /// `failed` is when Path of Building last didn't start. The message of
+    /// that ("...it goes on when there is room") promises another try, so
+    /// a comparison it stopped is due again as soon as a start is.
+    fn to_compare(&self, failed: Option<Duration>) -> Option<(u64, u64)> {
+        let undone = self.compared != self.compare
+            || match &self.shown.compared {
+                // Taken off the screen while the build couldn't be read.
+                None => true,
+                Some(Ok(c)) => c.stats.is_none(),
+                Some(Err(_)) => false,
+            };
+        let due = self.compare_waits && failed.is_none_or(|ago| ago >= RETRY);
+        self.compare.filter(|_| undone || due)
+    }
 }
 
 /// Works out the history on a thread of its own, while it is shown.
@@ -557,11 +579,8 @@ fn work(state: &(Mutex<State>, Condvar), wake: &dyn Fn()) {
             if s.stop {
                 return;
             }
-            let compare = s.compare.filter(|_| {
-                s.compared != s.compare
-                    || matches!(&s.shown.compared, Some(Ok(c)) if c.stats.is_none())
-            });
-            (s.ask.clone(), compare)
+            let ago = failed.as_ref().map(|(at, _)| at.elapsed());
+            (s.ask.clone(), s.to_compare(ago))
         };
         if calc.is_some() && used.elapsed() > IDLE {
             calc = None;
@@ -653,10 +672,10 @@ impl Step<'_> {
             match compare(ask, from, to) {
                 Ok(c) => {
                     compared = Some(c.clone());
-                    self.compared((from, to), Ok(c));
+                    self.compared((from, to), Ok(c), false);
                 }
                 Err(e) => {
-                    self.compared((from, to), Err(format!("{e:#}")));
+                    self.compared((from, to), Err(format!("{e:#}")), false);
                     return true;
                 }
             }
@@ -673,7 +692,7 @@ impl Step<'_> {
                 }
                 if let Some(mut c) = compared {
                     c.stats = Some(Err(why.clone()));
-                    self.compared((c.from, c.to), Ok(c));
+                    self.compared((c.from, c.to), Ok(c), true);
                 }
                 self.publish(&now, &history, Some(why));
                 return false;
@@ -687,7 +706,7 @@ impl Step<'_> {
         if let Some(mut c) = compared {
             let stats = compare_stats(calc, ask, &now, &mut c).map_err(|e| format!("{e:#}"));
             c.stats = Some(stats);
-            self.compared((c.from, c.to), Ok(c));
+            self.compared((c.from, c.to), Ok(c), false);
             return true;
         }
         let Some(at) = next else { return true };
@@ -763,12 +782,13 @@ impl Step<'_> {
         });
     }
 
-    fn compared(&self, of: (u64, u64), c: Result<Compared, String>) {
+    fn compared(&self, of: (u64, u64), c: Result<Compared, String>, waits: bool) {
         self.show(|s| {
             // Another two were clicked meanwhile.
             if s.compare == Some(of) {
                 s.compared = Some(of);
                 s.shown.compared = Some(c);
+                s.compare_waits = waits;
             }
         });
     }
@@ -889,6 +909,48 @@ mod tests {
     use super::*;
 
     const HASH: &str = "5fe31b26242a06e1c8bb51ec3dcf446354f0099f";
+
+    /// The reason said "it goes on when there is room", and it never did.
+    #[test]
+    fn a_comparison_pob_couldnt_start_for_is_tried_again() {
+        let state = |stats, waits| State {
+            compare: Some((1, 2)),
+            compared: Some((1, 2)),
+            compare_waits: waits,
+            shown: Shown {
+                compared: Some(Ok(Compared {
+                    from: 1,
+                    to: 2,
+                    changes: Vec::new(),
+                    names: None,
+                    stats: Some(Err(stats)),
+                })),
+                ..Shown::default()
+            },
+            ..State::default()
+        };
+        let waiting = state("The PC is short of memory".into(), true);
+        assert_eq!(waiting.to_compare(Some(Duration::ZERO)), None, "too soon");
+        assert_eq!(waiting.to_compare(Some(RETRY)), Some((1, 2)));
+        // Path of Building started for something else meanwhile.
+        assert_eq!(waiting.to_compare(None), Some((1, 2)));
+        // It ran, and said no: asking again would only say it again.
+        let refused = state("a build it can't read".into(), false);
+        assert_eq!(refused.to_compare(Some(RETRY)), None);
+        assert_eq!(refused.to_compare(None), None);
+    }
+
+    /// While the build file or Path of Building can't be read, nothing is
+    /// shown of a comparison; it has to be made again, not waited for.
+    #[test]
+    fn a_comparison_lost_to_an_unreadable_build_is_made_again() {
+        let lost = State {
+            compare: Some((1, 2)),
+            compared: Some((1, 2)),
+            ..State::default()
+        };
+        assert_eq!(lost.to_compare(None), Some((1, 2)));
+    }
 
     /// The fixture build, imported from a character, with changes.
     fn build(changes: &[(&str, &str)]) -> String {

@@ -572,14 +572,17 @@ impl AskWindow {
                 Some("That isn't an Anthropic key. It starts with sk-ant- and is about 100 characters long: copy all of it.".into());
             return;
         };
+        self.key_problem = None;
         if self.keep
             && let Err(e) = save_key(&self.key_file, &key)
         {
             tracing::warn!(error = %format!("{e:#}"), "the Claude key wasn't kept");
-            self.key_problem =
-                Some("The key works until the app closes: it couldn't be saved.".into());
-        } else {
-            self.key_problem = None;
+            // In the chat, not under the key's box: that screen closes now,
+            // as the key does work.
+            self.note(
+                "The key works until the app closes: it couldn't be saved.",
+                true,
+            );
         }
         self.key = Some(key);
         self.typed_key.clear();

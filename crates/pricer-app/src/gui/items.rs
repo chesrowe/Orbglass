@@ -80,13 +80,14 @@ struct Editor {
     /// words the list is narrowed by.
     anoints: Option<Result<ItemAnoints, String>>,
     anoint_find: String,
-    /// The base line the anoints were asked for (asked again when the
-    /// text is retyped as another base).
-    anoints_base: String,
+    /// The base line the three lists above were asked for: all are asked
+    /// for again when the text is retyped as another base.
+    lists_base: String,
 }
 
 /// An item text's base line (PoB's third line: rarity, name, base), which
-/// says whether it can be anointed.
+/// says what mods it can have, what fits its sockets and whether it can be
+/// anointed.
 fn base_line(text: &str) -> String {
     text.lines().nth(2).unwrap_or("").trim().to_owned()
 }
@@ -244,6 +245,20 @@ impl Items {
         if self.about.asking() {
             return;
         }
+        // Not while one is on its way: it would be taken for the new base's.
+        if self.asking_mods.is_none()
+            && self.asking_runes.is_none()
+            && self.asking_anoints.is_none()
+            && let Some(ed) = self.editor.as_mut()
+        {
+            let base = base_line(&ed.text);
+            if ed.lists_base != base {
+                ed.lists_base = base;
+                ed.mods = None;
+                ed.runes = None;
+                ed.anoints = None;
+            }
+        }
         if let Some(ed) = &self.editor
             && ed.mods_shown
             && ed.mods.is_none()
@@ -264,18 +279,10 @@ impl Items {
             });
             self.asking_runes = Some((id, ed.id));
         }
-        if let Some(ed) = self.editor.as_mut()
-            && ed.anoints.is_some()
-            && self.asking_anoints.is_none()
-            && ed.anoints_base != base_line(&ed.text)
-        {
-            ed.anoints = None;
-        }
-        if let Some(ed) = self.editor.as_mut()
+        if let Some(ed) = &self.editor
             && ed.anoints.is_none()
             && self.asking_anoints.is_none()
         {
-            ed.anoints_base = base_line(&ed.text);
             let id = self.queue.ask(TraderAsk::ItemAnoints {
                 item: ed.text.trim().to_owned(),
             });
@@ -1152,7 +1159,7 @@ fn editor_for(info: &ItemsInfo, id: u32) -> Option<Editor> {
         runes: None,
         anoints: None,
         anoint_find: String::new(),
-        anoints_base: String::new(),
+        lists_base: String::new(),
     })
 }
 
@@ -1747,7 +1754,7 @@ mod tests {
             runes: None,
             anoints: None,
             anoint_find: String::new(),
-            anoints_base: String::new(),
+            lists_base: String::new(),
         }
     }
 

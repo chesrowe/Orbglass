@@ -1825,7 +1825,8 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
 
 /// Next passives: what ranks them, then the passives within reach, best
 /// first. A row's name shows it on the tree; Plan allocates it (and the
-/// way to it). Whether PoB is to be asked again (the depth changed).
+/// way to it). Whether PoB is to be asked again (the depth changed, or it
+/// couldn't say and "Try again" was pressed).
 fn next_list(
     ui: &mut Ui,
     nx: &mut Next,
@@ -1853,7 +1854,7 @@ fn next_list(
         }
         Some(Err(e)) => {
             ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
-            return (None, false);
+            return (None, ui.button("Try again").clicked());
         }
         Some(Ok(info)) => info,
     };
