@@ -200,6 +200,12 @@ impl LongState {
         };
         let price = price_of(find, Some(&prices));
         self.ask.prices = prices.prices;
+        // Before the family tree has its say: a build of items found before
+        // that scores a little less is no new idea there, but can be the
+        // best its lower price buys.
+        if let Some(price) = price {
+            self.keep_priced(price, find);
+        }
         let mut idea = Idea::of(find, price, &self.ask.currency);
         let best = self
             .ideas
@@ -232,9 +238,6 @@ impl LongState {
                 })
                 .map(|(at, _)| at);
             self.ideas.remove(least.unwrap_or(0));
-        }
-        if let Some(price) = price {
-            self.keep_priced(price, find);
         }
     }
 
@@ -615,6 +618,19 @@ mod tests {
     const COIL: (&str, &str, Option<f64>) = ("Belt", "Ryslatha's Coil, Ornate Belt", Some(2.0));
     const RING: (&str, &str, Option<f64>) = ("Ring 1", "Andvarius, Gold Ring", Some(1.0));
     const BOOTS: (&str, &str, Option<f64>) = ("Boots", "Wanderlust, Wool Shoes", Some(3.0));
+
+    /// The same items for less (a cheaper copy, no dear rune) at a slightly
+    /// lower score is no new idea, but is still the best that price buys.
+    #[test]
+    fn a_cheaper_build_of_the_same_items_is_kept_for_its_price() {
+        let mut s = state();
+        let ring = |price| ("Ring 1", "Andvarius, Gold Ring", Some(price));
+        s.add_find(find("seed", 150.0, 0, &[ring(20.0)]), 10);
+        s.add_find(find("singles", 145.0, 0, &[ring(2.0)]), 20);
+        assert_eq!(s.ideas.len(), 1, "one idea");
+        let prices: Vec<f64> = s.priced.iter().map(|p| p.price).collect();
+        assert_eq!(prices, [2.0, 20.0]);
+    }
 
     #[test]
     fn each_idea_hangs_from_the_nearest_before_it() {

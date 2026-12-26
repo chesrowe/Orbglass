@@ -582,6 +582,19 @@ mod tests {
         assert!(c.next_ask(later + FAILED_FOR).is_some());
     }
 
+    /// With poe.ninja down the kept answer comes back, hours old: asking for
+    /// a newer one at once would go round for ever.
+    #[test]
+    fn an_answer_that_came_old_isnt_asked_for_again_at_once() {
+        let mut c = ChartsTab::default();
+        c.use_league("L");
+        let now = Instant::now();
+        let ask = c.next_ask(now).unwrap();
+        c.came(&ask, Ok(quote(3 * 3600)), now);
+        assert_eq!(c.next_ask(now + Duration::from_secs(1)), None);
+        assert!(c.next_ask(now + FAILED_FOR).is_some());
+    }
+
     #[test]
     fn a_league_left_takes_its_answers_with_it() {
         let mut c = ChartsTab::default();

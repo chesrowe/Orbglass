@@ -945,6 +945,24 @@ mod tests {
         assert_eq!(again.shop().unwrap().items.len(), 2);
     }
 
+    /// A reading that failed is tried again when its wait is over, not only
+    /// a quarter of an hour later: with no shop there is nothing to show
+    /// meanwhile, nor a button to press.
+    #[test]
+    fn a_failed_reading_is_tried_again_after_its_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let mut s = opened(dir.path());
+        assert_eq!(s.next_ask(now), Some(Ask::Read("Me#1".into())));
+        let limited = NetError::RateLimited {
+            retry_in: Duration::from_secs(60),
+        };
+        s.read("Me#1", "", Err(limited), now);
+        assert_eq!(s.next_ask(now), None, "the wait is kept");
+        s.not_before = None;
+        assert_eq!(s.next_ask(now), Some(Ask::Read("Me#1".into())));
+    }
+
     /// A refused request stops them all until its wait is over; an item
     /// that fails is left for the others.
     #[test]

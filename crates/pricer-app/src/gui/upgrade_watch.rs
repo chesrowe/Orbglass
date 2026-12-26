@@ -803,6 +803,30 @@ mod tests {
         assert_eq!(u.settings, Settings::of(&config));
     }
 
+    /// Switched off while a look was under way: what it finds is kept for
+    /// when it is on again, and no note comes up over the game.
+    #[test]
+    fn a_look_that_ends_after_the_switch_off_brings_up_no_note() {
+        for on in [true, false] {
+            let mut u = upgrades();
+            found(&mut u, "a", unix_now());
+            let find = u.watch.finds[0].clone();
+            u.news.clear();
+            u.build = Some("a.xml".into());
+            u.looking = Some(unix_now());
+            u.settings.on = on;
+            let looked = Looked {
+                slot: Some("Ring 1".into()),
+                found: vec![find],
+                refused: Vec::new(),
+            };
+            let answer = ("a.xml".into(), u.watch.clone(), Ok(looked));
+            u.answers.0.send(answer).unwrap();
+            u.take_answer();
+            assert_eq!(u.noting(true), on);
+        }
+    }
+
     /// What went wrong is told, and the next look isn't started at once.
     #[test]
     fn a_look_without_room_waits_and_says_so() {
