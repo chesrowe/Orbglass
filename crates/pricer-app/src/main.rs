@@ -2796,4 +2796,110 @@ mod tests {
             .unwrap();
         assert!(read);
     }
+
+    /// Ask Claude's tools are these commands, their options written out in
+    /// another crate: one that is renamed here and not there would only show
+    /// as a tool that never works.
+    #[test]
+    fn every_tool_of_claudes_is_a_command_there_is() {
+        use pricer_core::ask::{Proposal, Run, Step, step};
+        use serde_json::json;
+        let build = json!([{ "kind": "gem", "group": 1, "gem": 1, "level": 20 }]);
+        let item = json!({ "item": "Item Class: Rings" });
+        let mut inputs = vec![
+            ("character", json!({})),
+            ("check_up", json!({})),
+            (
+                "compare_changes",
+                json!({
+                    "variants": [{ "name": "a", "changes": build }], "stats": ["FireResist"],
+                }),
+            ),
+            (
+                "skill_rotation",
+                json!({
+                    "steps": ["Viper Strike+x3"], "name": "Boss", "enemy": "boss",
+                    "fight_seconds": 10, "pack": 5,
+                }),
+            ),
+            (
+                "next_passives",
+                json!({ "by": "rotation", "points_away": 4 }),
+            ),
+            (
+                "support_gems",
+                json!({ "skill": "Viper Strike", "by": "damage" }),
+            ),
+            ("find_item_upgrades", json!({})),
+            ("find_item_upgrades", json!({ "slot": "Ring 1" })),
+            (
+                "optimize",
+                json!({
+                    "goal": "both", "only": ["passives", "runes", "gems", "uniques", "rares"],
+                    "budget": 5, "refund_points": 3, "seconds": 500,
+                }),
+            ),
+            ("price_item", item.clone()),
+            ("compare_item", item.clone()),
+            ("waystone_effect", item),
+            (
+                "search_trade",
+                json!({
+                    "name": "Headhunter", "base": "Heavy Belt", "category": "accessory.belt",
+                    "rarity": "unique", "corrupted": false, "min_sockets": 1, "min_item_level": 80,
+                    "stats": ["maximum life=80.."], "max_price": 5, "currency": "divine",
+                }),
+            ),
+            ("market_prices", json!({ "tab": "Runes" })),
+            (
+                "change_build",
+                json!({ "why": "Damage.", "changes": build }),
+            ),
+            (
+                "add_rotation",
+                json!({
+                    "why": "Bosses.",
+                    "rotation": { "name": "Boss", "steps": ["Viper Strike"], "enemy": "pinnacle", "fight_seconds": 12 },
+                }),
+            ),
+        ];
+        for part in ["skills", "items", "stats", "passives", "configuration"] {
+            inputs.push(("build_part", json!({ "part": part, "words": "poison" })));
+        }
+        for of in ["deaths", "maps", "boss_times"] {
+            inputs.push(("history", json!({ "of": of })));
+        }
+        let mut runs: Vec<Run> = Vec::new();
+        for (tool, input) in &inputs {
+            match step(tool, input).unwrap_or_else(|e| panic!("{tool}: {e}")) {
+                Step::Run(run) => runs.push(run),
+                Step::Ask(Proposal::Build { changes, .. }) => {
+                    runs.extend([Run::describe(&changes), Run::try_out(&changes)]);
+                }
+                Step::Ask(Proposal::Rotation { rotation, .. }) => {
+                    runs.push(rotation.code_command())
+                }
+                Step::Ask(Proposal::Report(_)) => {}
+            }
+        }
+        for tool in pricer_core::ask::tools() {
+            let tried = tool.name == "report_bug" || inputs.iter().any(|(t, _)| *t == tool.name);
+            assert!(tried, "{} isn't tried here", tool.name);
+        }
+        // As big a stack as the program has: a test's thread has less.
+        let reading = std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn(move || {
+                for run in runs {
+                    let mut line = vec!["poe2-pricer".to_owned()];
+                    line.extend(run.args.clone());
+                    line.extend(["--config=c.toml".into(), "--cache-dir=cache".into()]);
+                    line.extend(run.build.map(|flag| format!("--{flag}=build.xml")));
+                    if let Err(e) = Cli::try_parse_from(&line) {
+                        panic!("{line:?}: {e}");
+                    }
+                }
+            });
+        reading.unwrap().join().unwrap();
+    }
 }

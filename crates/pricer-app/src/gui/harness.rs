@@ -2724,6 +2724,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         // The UI scale in place (1.0 = 100%).
         "ui_scale": app.zoom,
         "market": market,
+        // What an installed update would wait for before it restarts the app.
+        "update_waits_for": app.update_waits_for(),
         "settings_open": app.settings.is_some(),
         // The Settings' own status lines, apart: "No session saved." is
         // always shown and holds "saved.", so text alone can't tell a save.

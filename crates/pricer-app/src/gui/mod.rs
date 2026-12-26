@@ -1564,14 +1564,28 @@ impl App {
 
     /// Nothing the user is looking at or waiting on: a restart loses nothing.
     fn idle(&self) -> bool {
-        // The note after a death waits for its picture.
-        !self.deaths.noting()
-            && !self.upgrades.has_note()
-            && !self.market.flips.has_note()
+        self.update_waits_for().is_none()
+    }
+
+    /// What an installed update's restart waits for now, if anything. What
+    /// goes on with no window open comes first: the windows and the panel
+    /// are seen anyway, and a harness run always has its panel up.
+    fn update_waits_for(&self) -> Option<&'static str> {
+        [
+            // The note after a death waits for its picture.
+            (self.deaths.noting(), "the note after a death"),
+            (self.upgrades.has_note(), "the upgrade watch's note"),
+            (self.market.flips.has_note(), "the flip finder's note"),
             // A report under way would start over.
-            && !self.build_win.history.patch.has_note()
-            && !self.build_win.history.patch.busy()
-            && restart_waits_for(
+            (
+                self.build_win.history.patch.has_note() || self.build_win.history.patch.busy(),
+                "the patch day report",
+            ),
+        ]
+        .into_iter()
+        .find_map(|(busy, what)| busy.then_some(what))
+        .or_else(|| {
+            restart_waits_for(
                 &self.menu_rows(),
                 self.open.is_some(),
                 self.market.live.iter().any(market::LiveAlert::running),
@@ -1579,7 +1593,7 @@ impl App {
                 self.importer.busy(),
                 self.pob_tree.finishing(),
             )
-            .is_none()
+        })
     }
 
     /// Starts the installed release and quits; it waits for this process
