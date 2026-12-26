@@ -12,7 +12,8 @@ use pricer_core::craft::making_words as words;
 use pricer_core::craft::{Affix, ModDef, pool};
 
 use super::advisor::{
-    GOOD, HEADING, LEFT, SIDE_BY_SIDE, WHITE, boxed, button, caps, picture, right_side, row, step,
+    GOOD, HEADING, LEFT, SIDE_BY_SIDE, WHITE, boxed, button, caps, picture, right_side, row,
+    secret_odds, step,
 };
 use super::craft::{self, Craft, item_art};
 use super::panel::{BAD, MUTED, PRICE, money};
@@ -23,6 +24,8 @@ use crate::craft_maker::{Answer, Buy, Maker, Row};
 /// A new modifier is asked for at this tier or better: good enough to want,
 /// without the price of the very best.
 const USUAL_TIER: usize = 3;
+/// How wide the base search is: its box and the item level fill it.
+const SEARCH: f32 = 330.0;
 
 pub fn contents(ui: &mut Ui, m: &mut Maker, c: &mut Craft, icons: &mut Icons, height: f32) {
     if !craft::loaded_or_says(ui, c) {
@@ -120,7 +123,18 @@ fn no_base(ui: &mut Ui, m: &mut Maker, kit: &Kit) {
     });
     ui.add_space(12.0);
     let mut level = m.item_level;
-    let picked = craft::base_list(ui, &mut m.find, &mut level, kit);
+    // In the middle, under what it goes with.
+    let wide = SEARCH.min(ui.available_width());
+    let picked = ui
+        .horizontal_top(|ui| {
+            ui.add_space((ui.available_width() - wide) / 2.0);
+            ui.vertical(|ui| {
+                ui.set_width(wide);
+                craft::base_list(ui, &mut m.find, &mut level, kit)
+            })
+            .inner
+        })
+        .inner;
     m.item_level = level;
     if let Some(base) = picked {
         m.set_base(base);
@@ -198,6 +212,8 @@ fn left(
                 ui.label(RichText::new("on average").color(MUTED));
             } else if m.working() {
                 ui.spinner();
+            } else if answer.is_some_and(|a| a.cannot.is_some()) {
+                ui.label(RichText::new("no way known").color(MUTED));
             }
         });
     });
@@ -275,7 +291,7 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
             .collect();
         ui.label(caps(ui, words::heading(side), 14.0).color(MUTED));
         for d in &here {
-            ui.horizontal(|ui| {
+            let words = ui.horizontal(|ui| {
                 if ui
                     .small_button("x")
                     .on_hover_text("Not wanted after all")
@@ -285,42 +301,50 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
                 }
                 ui.add(
                     egui::Label::new(RichText::new(words::line(d, kit)).color(craft::MAGIC)).wrap(),
-                );
+                )
+                .rect
+                .left()
             });
+            // Its tier stands under its words, and ends where "Add a prefix"
+            // does.
+            let indent = words.inner - words.response.rect.left();
             let all = tiers(d);
             let label = |t: &ModDef| format!("{} or better", words::origin(t, &entries, kit));
             if all.len() < 2 {
-                ui.label(
-                    RichText::new(words::origin(d, &entries, kit))
-                        .small()
-                        .color(MUTED),
-                );
+                ui.horizontal(|ui| {
+                    ui.add_space(indent);
+                    let tier = RichText::new(words::origin(d, &entries, kit));
+                    ui.label(tier.small().color(MUTED));
+                });
                 continue;
             }
-            dropdown::combo(
-                ui,
-                ("making tier", &d.id),
-                all.len(),
-                |b| b.selected_text(label(d)).width(150.0),
-                |ui, search| {
-                    for t in &all {
-                        let text = format!(
-                            "{}: {} (level {})",
-                            words::origin(t, &entries, kit),
-                            words::line(t, kit),
-                            t.level
-                        );
-                        if search.row(ui, t.id == d.id, text).is_some_and(|r| r.picked) {
-                            act.picks = Some(
-                                m.picks
-                                    .iter()
-                                    .map(|p| if *p == d.id { &t.id } else { p }.clone())
-                                    .collect(),
+            ui.horizontal(|ui| {
+                ui.add_space(indent);
+                dropdown::combo(
+                    ui,
+                    ("making tier", &d.id),
+                    all.len(),
+                    |b| b.selected_text(label(d)).width(LEFT - 30.0 - indent),
+                    |ui, search| {
+                        for t in &all {
+                            let text = format!(
+                                "{}: {} (level {})",
+                                words::origin(t, &entries, kit),
+                                words::line(t, kit),
+                                t.level
                             );
+                            if search.row(ui, t.id == d.id, text).is_some_and(|r| r.picked) {
+                                act.picks = Some(
+                                    m.picks
+                                        .iter()
+                                        .map(|p| if *p == d.id { &t.id } else { p }.clone())
+                                        .collect(),
+                                );
+                            }
                         }
-                    }
-                },
-            );
+                    },
+                );
+            });
         }
         if here.len() >= pool::slots(true) {
             continue;
@@ -414,6 +438,10 @@ fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act
                     .as_deref()
                     .unwrap_or("No way to make it is known."),
             );
+            if !answer.unpriced.is_empty() {
+                let missing = format!("Without a price: {}.", answer.unpriced.join(", "));
+                ui.label(RichText::new(missing).color(MUTED));
+            }
         });
         return;
     };
@@ -441,16 +469,7 @@ fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act
     }
     others(ui, m, answer, icons, act);
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        look::art_icon(ui, "info", 20.0);
-        ui.label(
-            RichText::new(
-                "The chances are players' estimates (Craft of Exile): the game keeps the real ones secret.",
-            )
-            .small()
-            .color(MUTED),
-        );
-    });
+    secret_odds(ui);
 }
 
 fn may(ui: &mut Ui, might: &words::Might) {

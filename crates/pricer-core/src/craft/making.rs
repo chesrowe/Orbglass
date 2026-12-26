@@ -407,7 +407,9 @@ pub enum No {
     /// Asked to stop.
     Stopped,
     /// In words for the player.
-    Cannot(String),
+    /// Why, and the currencies that would have been tried if they had a
+    /// price: what to look at when it should have been possible.
+    Cannot(String, Vec<String>),
 }
 
 /// The bench for a goal: a wanted modifier is worth something and all else
@@ -1137,7 +1139,7 @@ impl Plans {
         stop: &dyn Fn() -> bool,
     ) -> Result<Plans, No> {
         if let Some(why) = goal.impossible(bench.kit) {
-            return Err(No::Cannot(why));
+            return Err(No::Cannot(why, Vec::new()));
         }
         // Everything at first; what takes the most working out is left out
         // when that is too much. With four modifiers it always was, so that
@@ -1152,6 +1154,7 @@ impl Plans {
             let Some(&without) = left.next() else {
                 return Err(No::Cannot(
                     "That is too much to work out at once. Ask for fewer modifiers.".into(),
+                    Vec::new(),
                 ));
             };
             let mut p = Planner {
@@ -1196,7 +1199,10 @@ impl Plans {
             } else {
                 " with the currencies that have a price"
             };
-            return Err(No::Cannot(format!("No way to make this is known{with}.")));
+            return Err(No::Cannot(
+                format!("No way to make this is known{with}."),
+                p.unpriced,
+            ));
         }
         Ok(Plans {
             goal: goal.clone(),
@@ -1602,6 +1608,10 @@ pub(super) mod tests {
         };
         let s = Session::new(blank(&g.base, item_level), g.base.clone());
         let mut costs: Costs = currencies(&kit, &s).into_iter().map(|n| (n, 2.0)).collect();
+        // ONLY=1: nothing but what COSTS names has a price.
+        if std::env::var_os("ONLY").is_some() {
+            costs.clear();
+        }
         for c in std::env::var("COSTS").unwrap_or_default().split(';') {
             if let Some((n, v)) = c.split_once('=') {
                 costs.insert(n.to_owned(), v.parse().unwrap());

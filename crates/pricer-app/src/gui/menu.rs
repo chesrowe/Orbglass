@@ -158,7 +158,8 @@ impl Entry {
             Entry::Character | Entry::Sheet => "menu-character",
             Entry::Upgrades | Entry::Optimizer => "icon-level-up",
             Entry::Crafting => "menu-gem",
-            Entry::Advisor => "icon-quest",
+            // The quest mark is a sliver at a tab's size.
+            Entry::Advisor => "icon-lore",
             // The modifiers are picked first.
             Entry::Making => "icon-search-mods",
             Entry::Craft => "icon-reroll",

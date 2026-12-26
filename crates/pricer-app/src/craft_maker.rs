@@ -86,9 +86,10 @@ fn work_out(kit: &Kit, q: &Question, stop: &(dyn Fn() -> bool + Sync)) -> Done {
         None => match Plans::new(&bench, &q.goal, &session, &q.costs, q.base_cost, SEED, stop) {
             Ok(p) => Arc::new(p),
             Err(No::Stopped) => return None,
-            Err(No::Cannot(why)) => {
+            Err(No::Cannot(why, unpriced)) => {
                 let answer = Answer {
                     cannot: Some(why),
+                    unpriced,
                     ..Answer::default()
                 };
                 return Some((answer, None));
@@ -703,6 +704,27 @@ mod tests {
         m.bring(ring(80, CHAOS));
         settle(&mut m, &kit);
         assert_eq!(steps(&m)[0].title, "The ring is done");
+    }
+
+    /// Nothing can be made of a Normal ring when none of the orbs that begin
+    /// it has a price: those are named, or it looks as if the game can't.
+    #[test]
+    fn the_currencies_without_a_price_are_named_when_there_is_no_way() {
+        let kit = kit();
+        let mut m = Maker::new(Duration::ZERO);
+        m.open = true;
+        m.bring(ring(80, CHAOS));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert!(m.ask(&kit).is_some());
+        m.costs_answered(Ok((Costs::new(), rates())));
+        settle(&mut m, &kit);
+        let answer = m.answer.as_ref().unwrap();
+        assert!(answer.ways.is_empty() && answer.cannot.is_some());
+        assert!(
+            answer.unpriced.iter().any(|n| n == "Orb of Transmutation"),
+            "{:?}",
+            answer.unpriced
+        );
     }
 
     #[test]

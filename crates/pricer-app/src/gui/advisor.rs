@@ -38,6 +38,8 @@ pub(super) const WHITE: Color32 = Color32::from_rgb(226, 220, 206);
 /// it; narrower, they go under it.
 pub(super) const LEFT: f32 = 300.0;
 pub(super) const SIDE_BY_SIDE: f32 = 740.0;
+/// Under this width a row of "Other ways" has room for a name in two lines.
+const TWO_LINES: f32 = 560.0;
 /// How many other ways are listed.
 const OTHERS: usize = 5;
 
@@ -386,7 +388,10 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
                     return;
                 };
                 ui.vertical(|ui| {
-                    ui.with_layout(right_side(), |ui| {
+                    // As tall as the amount from the start: the words would
+                    // be centred in a lower row than the amount makes it.
+                    let tall = vec2(ui.available_width(), 28.0);
+                    ui.allocate_ui_with_layout(tall, right_side(), |ui| {
                         ui.label(caps(ui, "on average", 14.0).color(MUTED));
                         signed(ui, icons, a, c.profit, 20.0);
                     });
@@ -425,16 +430,7 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
     });
     others(ui, a, answer, selling.is_some(), icons, act);
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| {
-        look::art_icon(ui, "info", 20.0);
-        ui.label(
-            RichText::new(
-                "The chances are players' estimates (Craft of Exile): the game keeps the real ones secret.",
-            )
-            .small()
-            .color(MUTED),
-        );
-    });
+    secret_odds(ui);
 }
 
 /// One numbered step: its number, its picture, what to do, what it costs.
@@ -603,11 +599,29 @@ fn others(
     }
 }
 
+/// Where the chances come from. Its second line starts under the first, not
+/// under the picture.
+pub(super) fn secret_odds(ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        look::art_icon(ui, "info", 20.0);
+        let words = RichText::new(
+            "The chances are players' estimates (Craft of Exile): the game keeps the real ones secret.",
+        );
+        ui.add(egui::Label::new(words.small().color(MUTED)).wrap());
+    });
+}
+
 /// A row of "Other ways", all of it a button: drawn by `add`, read out as
 /// `name`.
 pub(super) fn way_row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) -> egui::Response {
+    // In the narrow panel a long name takes two lines beside its costs.
+    let tall = if ui.available_width() < TWO_LINES {
+        52.0
+    } else {
+        40.0
+    };
     let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::click());
+        ui.allocate_exact_size(vec2(ui.available_width(), tall), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
     let v = ui.visuals();
     let fill = if response.hovered() {
