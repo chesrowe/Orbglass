@@ -204,6 +204,11 @@ pub fn show_with(ui: &mut Ui, title: &str, settings: bool, fold: &mut Fold) -> B
                 if !maximized {
                     pressed |= fold_button(ui, folded).clicked();
                 }
+                // A bar alone is nothing to show anyone. Left of the arrow,
+                // which must not move under the pointer as the window folds.
+                if !folded {
+                    super::picture::button(ui, CLOSE_SIDE);
+                }
                 // The rest of the bar: the name, and a handle that moves it.
                 let room = ui.available_rect_before_wrap();
                 let handle = ui.allocate_rect(room, Sense::click_and_drag());
@@ -292,11 +297,13 @@ pub fn settings_gear(ui: &mut Ui) -> egui::Response {
 
 /// The window's thin gold outline, and its edges and corners as handles
 /// that resize it. Called last, so the handles sit over what is drawn
-/// near the edges.
+/// near the edges; and, being last in every window, where a picture asked
+/// for with the bar's camera is taken, with all of it drawn.
 pub fn resize_edges(ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let window = ctx.content_rect();
     outline(&ctx);
+    super::picture::finish(&ctx, window);
     if ctx.input(|i| i.viewport().maximized).unwrap_or(false) {
         return;
     }

@@ -36,6 +36,11 @@ by SnosMe (MIT, Copyright (c) 2020 Alexander Drozdov)
   ([poe2-filtre-data](https://github.com/kadircelebi/poe2-filtre-data), which
   states no licence). Downloaded on your PC, never part of this project.
 
+**[python-fsb5](https://github.com/HearthSim/python-fsb5)** by Simon Pinfold (MIT)
+- How the game's sound banks are laid out, for playing the loot filter's own
+  sounds. The Vorbis setup in `data/vorbis/` was made with
+  [libvorbis](https://xiph.org/vorbis/) (BSD, Xiph.Org Foundation).
+
 **[NeverSink's filter for PoE2](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2)**
 (MIT, Copyright (c) 2026 NeverSink)
 - The loot filter the app writes is NeverSink's with price rules added on top. It

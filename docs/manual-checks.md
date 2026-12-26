@@ -1011,6 +1011,13 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       hybrids) and other weapons are hidden; evasion and energy shield
       pieces, rares and uniques still show. Equip a different weapon class
       in game and import the character: within seconds it is lit too and the filter written.
+- [ ] Looks and sounds: give a drop you'll see soon (Waystones, say) another
+      colour, beam, map icon and one of the game's sounds; after the next
+      loading screen it drops that way, with the sound Play played. Then an mp3 of yours from the
+      filter's folder: Play plays it in the window, and the game plays it.
+      Rename the file: the usual sound is back. The game takes each filter
+      without an error (`CustomAlertSoundOptional` is on GGG's page of
+      filter commands, but no filter we know uses it in Path of Exile 2).
 - [ ] Leave the app running past "Update every": the file's time changes.
 - [ ] Valuable bases: after a write the window says "... prices from MrW's
       published scan". In the filter file, the "VALUABLE EXCEPTIONAL BASES"
@@ -2191,6 +2198,21 @@ Claude. What needs a person, and a real key (it costs money):
       the game all work.
 - [ ] The bug report service, once set up (`relay/README.md`): a report arrives
       as an issue labelled `from-app`.
+
+### Share a picture (the camera on every window)
+
+The harness script `share_picture` presses it on the price panel and checks
+that names are covered; it never touches the PC's clipboard. By hand:
+
+- [ ] On the price panel and on each window: the camera, then Ctrl+V in
+      Discord and in Paint. The picture is the whole window, sharp, with
+      neither the note nor a tip in it, and the panel opens nothing by itself
+      (the app's own copy isn't priced).
+- [ ] With part of the window behind another program or off the screen, the
+      picture still has all of it.
+- [ ] My shop and a Bulk offers tip: account names are covered; "Copy with
+      names" shows them. "Save as a file", then "Open the folder".
+- [ ] At 125% and 150% scaling the covers sit on the names.
 
 ### Flips (the Market's Flips tab)
 

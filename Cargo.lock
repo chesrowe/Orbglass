@@ -2815,6 +2815,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "lewton"
+version = "0.10.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030"
+dependencies = [
+ "byteorder",
+ "tinyvec",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3784,7 +3794,7 @@ checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
 
 [[package]]
 name = "pricer-app"
-version = "0.1.273"
+version = "0.1.275"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3826,9 +3836,10 @@ dependencies = [
 
 [[package]]
 name = "pricer-bundle"
-version = "0.1.273"
+version = "0.1.275"
 dependencies = [
  "ddsfile",
+ "lewton",
  "oozextract",
  "png",
  "pricer-core",
@@ -3840,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "pricer-core"
-version = "0.1.273"
+version = "0.1.275"
 dependencies = [
  "flate2",
  "insta",
@@ -3855,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "pricer-net"
-version = "0.1.273"
+version = "0.1.275"
 dependencies = [
  "anthropic",
  "flate2",
@@ -5094,6 +5105,12 @@ dependencies = [
  "displaydoc",
  "zerovec",
 ]
+
+[[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
