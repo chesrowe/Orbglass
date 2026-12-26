@@ -1497,9 +1497,12 @@ impl App {
     }
 
     /// The Market's My shop tab: whose shop it is, and its next request.
-    /// Nothing is asked for while the tab isn't on screen.
+    /// Nothing is asked for while the tab isn't on screen, unless the phone
+    /// page asked for a reading.
     fn ask_shop(&mut self, ctx: &egui::Context, config: &pricer_core::Config) {
-        if !self.market.shows_shop() {
+        let presses = self.phone.presses();
+        let shown = self.market.shows_shop();
+        if !shown && presses.is_empty() && !self.market.shop.wanted_unseen() {
             self.shop_signed_in = None;
             return;
         }
@@ -1521,6 +1524,14 @@ impl App {
         };
         let league = config.league.trim().to_owned();
         self.market.shop.configure(account, &league);
+        for (press, reply) in presses {
+            let how = self.market.shop.press(&press);
+            self.phone.answer(reply, how);
+        }
+        // An answer to "Did this sell?" alone sends nothing.
+        if !shown && !self.market.shop.wanted_unseen() {
+            return;
+        }
         match self.market.shop.next_ask(std::time::SystemTime::now()) {
             Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league),
             Some(shop::Ask::Price(listing)) => self.worker.price_shop_item(listing),

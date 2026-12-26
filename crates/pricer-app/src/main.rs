@@ -37,6 +37,7 @@ mod maps;
 mod optimize;
 mod passives;
 mod paths;
+mod phone;
 mod planner;
 mod pob;
 mod pob_calc;
@@ -1292,6 +1293,14 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// The phone page without the overlay, until stopped (Ctrl+C): on this PC
+    /// alone, with a code printed to sign in with. In the overlay it is
+    /// turned on in the Settings.
+    Phone {
+        /// The port (default: the config's; 0: any free one).
+        #[arg(long)]
+        port: Option<u16>,
+    },
     /// Your own items for sale, as the trade site lists them (one search,
     /// then ten listings a fetch, spaced out).
     Shop {
@@ -1763,6 +1772,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 rotation,
                 json,
             })?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::Phone { port }) => {
+            let config = load_config(&config_path)?.config;
+            let port = port.unwrap_or(config.phone_port);
+            phone::run(config, config_path.clone(), paths.cache_dir.clone(), port)?;
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Flips {

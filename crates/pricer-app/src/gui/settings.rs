@@ -52,6 +52,8 @@ pub enum Outcome {
     ForgetSession,
     /// Open this page (a release).
     OpenUrl(String),
+    /// Turn the phone page on or off now.
+    PhonePage(bool),
     /// Ask GitHub now whether a newer release is out.
     CheckForUpdates,
     /// Fetch and check PoB's newest release now, even one held back.
@@ -154,6 +156,7 @@ pub const MIN_SIZE: [f32; 2] = [420.0, 360.0];
 pub(super) fn contents(
     ui: &mut egui::Ui,
     s: &mut Settings,
+    phone: &mut super::phone::PhonePage,
     paths: &Paths,
     hotkey_status: &str,
 ) -> Outcome {
@@ -581,6 +584,8 @@ pub(super) fn contents(
             );
         }
     }
+
+    super::phone::section(ui, phone, &s.config, &mut outcome);
 
     super::look::separator(ui);
     super::look::heading(ui, "Try an item");

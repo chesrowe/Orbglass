@@ -91,6 +91,12 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
 10. **If the trade site starts answering with HTML 403 challenge pages,
     report a clear error.** Don't spoof a browser.
 
+11. **The phone page (`phone/`) stays private.** Off by default, it listens on
+    127.0.0.1 only and never opens a port to the network or the internet: the
+    player's own Tailscale carries it to their phone. It has a sign-in of its
+    own, and never shows or serves a key, a session, a token or an account's
+    name (Ches, 2026-12-26).
+
 ## Privacy
 
 The user's own email address must never appear in the repository, in a test,
@@ -356,6 +362,9 @@ crates/
     compare.rs                         `compare`: the build and named variants (pob-edit changes,
                                        own rotation) side by side, on a scratch copy; for agents
     waystone.rs                        `waystone`: what a waystone's mods do to the build
+    phone/                             the phone page: server.rs (127.0.0.1 only), sign_in.rs (a code
+                                       once, then a cookie), view.rs (all it says, from the kept
+                                       files), tailscale.rs (passes it on), page.html/.css/.js; `phone`
     paths.rs, config_file.rs           where files live; config load/save
     gui/ (Windows only)                hotkey, capture, panel, tray, settings,
                                        the Market window; app_windows.rs: what each window
@@ -391,6 +400,8 @@ crates/
                                        rotation.rs: the Skill rotation window
                                        (pack_grid.rs: its layout picker and grid picture);
                                        dropdown.rs: long drop-down lists with a search box;
+                                       phone.rs: the phone page kept up, its presses, its
+                                       section of the Settings (Tailscale, adding a phone);
                                        ask.rs: the Ask Claude window (the key's screen, the
                                        chat, the boxes that ask before a change or a report);
                                        menu.rs: the floating

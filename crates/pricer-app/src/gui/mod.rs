@@ -40,6 +40,7 @@ mod no_build;
 mod optimizer;
 mod pack_grid;
 mod panel;
+mod phone;
 mod placed;
 mod pob_config;
 mod preview;
@@ -341,6 +342,8 @@ struct App {
     /// The account signed in to GGG, for the My shop tab, and when it was
     /// looked up.
     shop_signed_in: Option<(Instant, Option<String>)>,
+    /// The page on the player's phone, while its setting is on.
+    phone: phone::PhonePage,
     /// The crafting simulator: its window's state.
     craft: craft::Craft,
     /// The simulator's window has the exe's icon.
@@ -663,6 +666,7 @@ impl App {
             market: market::Market::new(shop, stash, flips),
             gem_scan,
             shop_signed_in: None,
+            phone: phone::PhonePage::new(&cache_dir, scripted, read_only),
             craft: craft::Craft::new(),
             craft_iconed: false,
             craft_window: Placed::default(),
@@ -2065,6 +2069,7 @@ impl App {
                                                 self.settings_clicked = Some(settings::contents(
                                                     ui,
                                                     s,
+                                                    &mut self.phone,
                                                     &self.paths,
                                                     &status,
                                                 ));
@@ -2992,6 +2997,7 @@ impl eframe::App for App {
             self.harness = Some(harness);
         }
         self.do_window_asks();
+        self.keep_phone_page(&ctx);
         self.show_menu(&ctx);
         self.show_market(&ctx);
         self.show_craft(&ctx);
@@ -3617,7 +3623,13 @@ impl App {
                     return;
                 };
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    outcome = Some(settings::contents(ui, s, &app.paths, &status));
+                    outcome = Some(settings::contents(
+                        ui,
+                        s,
+                        &mut app.phone,
+                        &app.paths,
+                        &status,
+                    ));
                 });
             });
             outcome
@@ -3793,6 +3805,12 @@ impl App {
                         .install_update(self.config().contact_email, *release, exe.clone());
                 }
                 self.settings = Some(settings);
+            }
+            settings::Outcome::PhonePage(on) => {
+                // Put back first: an open Settings window gets the change too,
+                // so that its Save doesn't undo it.
+                self.settings = Some(settings);
+                self.change_config("the phone page", |c| c.phone_page = on);
             }
             settings::Outcome::OpenUrl(url) => {
                 if let Some(harness) = &mut self.harness {
