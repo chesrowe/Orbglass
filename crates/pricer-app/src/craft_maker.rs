@@ -679,6 +679,35 @@ impl Maker {
     }
 }
 
+/// The item level's box while it is typed in or dragged. The new level is
+/// used only once the box is let go: every change starts the sums over.
+#[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct LevelBox(Option<u32>);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl LevelBox {
+    /// What the box is drawn with, where `now` is the level in use. Not
+    /// `now` itself while another is typed: the box says a level only when it
+    /// differs from what it was drawn with, so typing back to `now` would go
+    /// unnoticed.
+    pub fn shown(self, now: u32) -> u32 {
+        self.0.unwrap_or(now)
+    }
+
+    /// The box holds `level` after this frame; `changing` while it is still
+    /// typed in or dragged. The level to use from here on, if it is another.
+    pub fn holds(&mut self, level: u32, now: u32, changing: bool) -> Option<u32> {
+        if level != self.shown(now) {
+            self.0 = Some(level);
+        }
+        if changing {
+            return None;
+        }
+        self.0.take().filter(|new| *new != now)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -896,5 +925,21 @@ mod tests {
         // Another item doesn't get around the wait.
         m.start_over();
         assert!(m.wake().is_some());
+    }
+
+    /// Typing the level that is already in use goes past others on the way
+    /// ("8", then "82"). The box once kept the last one that differed, so
+    /// typing 82 over 82 made it level 8.
+    #[test]
+    fn the_same_level_typed_again_changes_nothing() {
+        let mut held = LevelBox::default();
+        assert_eq!(held.holds(8, 82, true), None);
+        assert_eq!(held.holds(82, 82, true), None);
+        assert_eq!(held.holds(held.shown(82), 82, false), None);
+        // Another level is used once the box is let go, and only once.
+        assert_eq!(held.holds(7, 82, true), None);
+        assert_eq!(held.holds(75, 82, true), None);
+        assert_eq!(held.holds(held.shown(82), 82, false), Some(75));
+        assert_eq!(held.holds(held.shown(75), 75, false), None);
     }
 }

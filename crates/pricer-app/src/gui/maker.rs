@@ -19,7 +19,7 @@ use super::craft::{self, Craft, item_art};
 use super::panel::{BAD, MUTED, PRICE, money};
 use super::textures::Icons;
 use super::{dropdown, look};
-use crate::craft_maker::{Answer, Buy, Maker, Row};
+use crate::craft_maker::{Answer, Buy, LevelBox, Maker, Row};
 
 /// A new modifier is asked for at this tier or better: good enough to want,
 /// without the price of the very best.
@@ -163,23 +163,17 @@ fn left(
             ui.label(caps(ui, &base.name, 19.0).color(HEADING));
             ui.horizontal(|ui| {
                 ui.label(RichText::new("item level").color(MUTED));
-                let mut level = m.item_level;
+                let id = egui::Id::unique("making level");
+                let mut held: LevelBox = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+                let mut level = held.shown(m.item_level);
                 let level_box = ui
                     .add(egui::DragValue::new(&mut level).range(1..=100))
                     .on_hover_text("The best tiers need a high item level: most of them 75 to 82");
                 // Not at each step of a drag: every change starts the sums
                 // over.
-                let settled = !level_box.dragged() && !level_box.has_focus();
-                let id = egui::Id::unique("making level");
-                if level != m.item_level {
-                    ui.data_mut(|d| d.insert_temp(id, level));
-                }
-                if settled
-                    && let Some(new) = ui.data_mut(|d| d.remove_temp::<u32>(id))
-                    && new != m.item_level
-                {
-                    act.level = Some(new);
-                }
+                let changing = level_box.dragged() || level_box.has_focus();
+                act.level = held.holds(level, m.item_level, changing);
+                ui.data_mut(|d| d.insert_temp(id, held));
             });
         });
     });
