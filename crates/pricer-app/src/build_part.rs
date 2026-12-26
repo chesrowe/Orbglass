@@ -18,7 +18,7 @@ use anyhow::{Context, Result};
 use pricer_core::Config;
 use pricer_core::pob::{Change, NewItem, SkillAt};
 use pricer_core::pob_items::{BuildItem, ItemsInfo};
-use pricer_core::pob_skills::SkillsInfo;
+use pricer_core::pob_skills::{SkillGem, SkillGroup, SkillsInfo};
 use pricer_core::pob_tree::{TreeLayout, TreeNode};
 use serde_json::{Value, json};
 
@@ -71,12 +71,12 @@ pub fn run(req: Request) -> Result<()> {
                     .with_context(|| format!("reading {}", from.display()))?
             };
             let changes: Vec<Change> = serde_json::from_str(&text).context("the changes")?;
-            let names = Names {
+            let mut names = Names {
                 skills: calc.skills(main)?,
                 items: calc.items(main)?,
                 tree: calc.tree()?,
             };
-            json!(changes.iter().map(|c| names.say(c)).collect::<Vec<_>>())
+            json!(names.say_all(&changes))
         }
     };
     println!("{}", serde_json::to_string_pretty(&out)?);
@@ -311,6 +311,132 @@ impl Names {
             .map_or_else(|| format!("gem {gem} of group {group}"), |g| named(&g.name))
     }
 
+    /// The changes in lines, each said as things are once the ones before
+    /// it are done: they are applied in order, and a gem taken out moves the
+    /// ones after it up. By the build as it is now, the second of two gems
+    /// taken out was told as another gem than the one that goes.
+    fn say_all(&mut self, changes: &[Change]) -> Vec<String> {
+        let mut said = Vec::new();
+        for change in changes {
+            said.push(self.say(change));
+            self.follow(change);
+        }
+        said
+    }
+
+    /// Does to the names what `change` does to the build's groups and gems
+    /// (driver.lua's `changes`). Only what is found by its place needs it:
+    /// passives and items have ids that stay. A change PoB will refuse (a
+    /// group that isn't there) moves nothing.
+    fn follow(&mut self, change: &Change) {
+        let groups = &mut self.skills.groups;
+        let at = |n: u32| (n as usize).wrapping_sub(1);
+        match change {
+            Change::AddGem { group: 0, name, .. } => groups.push(SkillGroup {
+                label: name.clone(),
+                gems: vec![SkillGem {
+                    name: name.clone(),
+                    ..SkillGem::default()
+                }],
+                ..SkillGroup::default()
+            }),
+            Change::AddGem {
+                group,
+                name,
+                replace,
+            } => {
+                let Some(g) = groups.get_mut(at(*group)) else {
+                    return;
+                };
+                let gem = SkillGem {
+                    name: name.clone(),
+                    ..SkillGem::default()
+                };
+                match replace {
+                    Some(r) => {
+                        if let Some(old) = g.gems.get_mut(at(*r)) {
+                            *old = gem;
+                        }
+                    }
+                    None => g.gems.push(gem),
+                }
+            }
+            Change::RemoveGem { group, gem } => {
+                if let Some(g) = groups.get_mut(at(*group))
+                    && at(*gem) < g.gems.len()
+                {
+                    g.gems.remove(at(*gem));
+                }
+            }
+            Change::RemoveGroup { group } => {
+                if at(*group) < groups.len() {
+                    groups.remove(at(*group));
+                }
+            }
+            Change::Group {
+                group,
+                label: Some(label),
+                ..
+            } if !label.trim().is_empty() => {
+                if let Some(g) = groups.get_mut(at(*group)) {
+                    g.label.clone_from(label);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// All a [`Change::Group`] does: its box says nothing of what it leaves
+    /// out.
+    fn group_change(
+        &self,
+        group: u32,
+        enabled: Option<bool>,
+        full_dps: Option<bool>,
+        label: Option<&str>,
+        sets: Option<&[u32]>,
+    ) -> String {
+        let name = self.group(group);
+        let mut out = Vec::new();
+        // The group is named once, in the first part.
+        let mut part = |first: String, then: String| {
+            out.push(if out.is_empty() { first } else { then });
+        };
+        if let Some(e) = enabled {
+            let to = if e { "on" } else { "off" };
+            part(format!("Turn {name} {to}"), format!("turn it {to}"));
+        }
+        if let Some(full) = full_dps {
+            let (count, into) = if full {
+                ("Count", "in")
+            } else {
+                ("Leave", "out of")
+            };
+            part(
+                format!("{count} {name} {into} the full DPS"),
+                format!("{} it {into} the full DPS", count.to_lowercase()),
+            );
+        }
+        if let Some(label) = label {
+            part(format!("Name {name} {label}"), format!("name it {label}"));
+        }
+        if let Some(sets) = sets.filter(|s| !s.is_empty()) {
+            let numbers: Vec<String> = sets.iter().map(ToString::to_string).collect();
+            let which = match &numbers[..] {
+                [one] => format!("weapon set {one} only"),
+                all => format!("weapon sets {}", all.join(" and ")),
+            };
+            part(
+                format!("Use {name} in {which}"),
+                format!("use it in {which}"),
+            );
+        }
+        if out.is_empty() {
+            return format!("Change nothing in {name}");
+        }
+        out.join(", ")
+    }
+
     /// The change in a line for the player. Skills and gems are marked the
     /// way Claude's own answers mark them, for their icons.
     fn say(&self, change: &Change) -> String {
@@ -358,10 +484,19 @@ impl Names {
                     self.group(*group)
                 )
             }
-            Change::Group { group, enabled, .. } => match enabled {
-                Some(e) => format!("Turn {} {}", self.group(*group), on(*e)),
-                None => format!("Change {}", self.group(*group)),
-            },
+            Change::Group {
+                group,
+                enabled,
+                full_dps,
+                label,
+                weapon_sets,
+            } => self.group_change(
+                *group,
+                *enabled,
+                *full_dps,
+                label.as_deref(),
+                weapon_sets.as_deref(),
+            ),
             Change::Equip { slot, item } => {
                 format!("Wear {} in {slot}", title(item))
             }
@@ -442,5 +577,72 @@ mod tests {
         assert!(w.fit("20% increased DAMAGE with Poison"));
         assert!(!w.fit("Poison"));
         assert!(Words::new(None).fit("") && !Words::new(None).any());
+    }
+
+    /// A build with one skill: Viper Strike and three supports.
+    fn one_skill() -> Names {
+        let gem = |name: &str| json!({ "name": name });
+        let gems = ["Viper Strike", "Envenom", "Comorbidity", "Swift Affliction"].map(gem);
+        Names {
+            skills: serde_json::from_value(json!({
+                "groups": [
+                    { "label": "Viper Strike", "gems": gems },
+                    { "label": "Shroud", "gems": [gem("Shroud")] },
+                ]
+            }))
+            .unwrap(),
+            items: ItemsInfo::default(),
+            tree: TreeLayout::default(),
+        }
+    }
+
+    fn said(changes: Value) -> Vec<String> {
+        let changes: Vec<Change> = serde_json::from_value(changes).unwrap();
+        one_skill().say_all(&changes)
+    }
+
+    /// The changes are done one after another, and taking a gem out moves
+    /// the ones after it up: the player agrees to what the app will do, so
+    /// each is said by where the gems are by then.
+    #[test]
+    fn a_change_is_said_with_the_ones_before_it_done() {
+        let out = said(json!([
+            { "kind": "remove_gem", "group": 1, "gem": 2 },
+            { "kind": "remove_gem", "group": 1, "gem": 3 },
+            { "kind": "add_gem", "group": 1, "name": "Unleash", "replace": 2 },
+            { "kind": "gem", "group": 1, "gem": 2, "level": 3 },
+        ]));
+        assert_eq!(out[0], "Take [[Envenom]] out of Viper Strike");
+        assert_eq!(out[1], "Take [[Swift Affliction]] out of Viper Strike");
+        assert_eq!(
+            out[2],
+            "Swap [[Comorbidity]] for [[Unleash]] (Viper Strike)"
+        );
+        assert_eq!(out[3], "Set [[Unleash]] to level 3");
+    }
+
+    /// A new skill's group has its number for the changes after it.
+    #[test]
+    fn a_support_for_a_new_skill_names_the_skill() {
+        let out = said(json!([
+            { "kind": "add_gem", "group": 0, "name": "Poison Trap" },
+            { "kind": "add_gem", "group": 3, "name": "Envenom" },
+            { "kind": "gem", "group": 3, "gem": 1, "quality": 20 },
+        ]));
+        assert_eq!(out[1], "Add [[Envenom]] to Poison Trap");
+        assert_eq!(out[2], "Set [[Poison Trap]] to quality 20");
+    }
+
+    /// All a change does to a skill's group is said, not that it changes.
+    #[test]
+    fn what_changes_in_a_skills_group_is_said() {
+        let out = said(json!([
+            { "kind": "group", "group": 2, "weapon_sets": [2] },
+            { "kind": "group", "group": 2, "enabled": false, "label": "Opener" },
+            { "kind": "group", "group": 2, "full_dps": true },
+        ]));
+        assert_eq!(out[0], "Use Shroud in weapon set 2 only");
+        assert_eq!(out[1], "Turn Shroud off, name it Opener");
+        assert_eq!(out[2], "Count Opener in the full DPS");
     }
 }

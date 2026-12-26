@@ -294,8 +294,6 @@ pub(super) fn breakdown_tip(ui: &mut Ui, b: Option<&Result<Breakdown, String>>) 
     }
 }
 
-/// The window's contents: in its window, or in the panel for a harness
-/// run. The stats are at most `height` tall.
 /// What the character's stats are drawn beside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Beside {
@@ -332,6 +330,8 @@ fn stat_icon(label: &str) -> Option<&'static str> {
     })
 }
 
+/// The window's contents: in its window, or in the panel for a harness
+/// run. The stats are at most `height` tall.
 pub fn contents(ui: &mut Ui, s: &mut Sheet, height: f32, beside: Beside) {
     if let Some(problem) = &s.problem {
         super::no_build::show(ui, problem);

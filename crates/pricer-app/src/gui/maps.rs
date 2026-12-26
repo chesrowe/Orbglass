@@ -37,8 +37,6 @@ struct Known {
     current: Option<Key>,
     /// Whether the player is in a town or hideout.
     resting: bool,
-    /// The last waystone price checked there: the next map's.
-    checked: Option<Waystone>,
     /// Counts up with every change, so the averages are worked out once a
     /// change and not once a frame.
     version: u64,
@@ -64,14 +62,26 @@ impl Teller {
         self.known.lock().unwrap().no_log = !found;
     }
 
-    /// Maps from before the app was looking: no waystone of now is theirs.
+    /// The log read from its start. The first time, its maps are from before
+    /// the app was looking, and no waystone of now is theirs. Later, a new
+    /// one in it was begun while the app was closed, and a waystone checked
+    /// before that was for it.
     pub fn history(&self, runs: Vec<Run>) {
         let mut k = self.known.lock().unwrap();
-        for run in runs {
-            k.journal.put(run);
-        }
+        let used = if k.ready {
+            k.told(runs)
+        } else {
+            for run in runs {
+                k.journal.put(run);
+            }
+            false
+        };
         k.ready = true;
         k.changed();
+        drop(k);
+        if used {
+            self.keep();
+        }
         self.ctx.request_repaint();
     }
 
@@ -84,9 +94,14 @@ impl Teller {
             return;
         }
         k.current = current;
-        let k = &mut *k;
-        k.journal.told(runs, &mut k.checked);
+        let used = k.told(runs);
         k.changed();
+        drop(k);
+        // A map can be read from the log again, its waystone can't: were the
+        // app restarted before the next minute's keeping, it would be gone.
+        if used {
+            self.keep();
+        }
         self.ctx.request_repaint();
     }
 
@@ -106,6 +121,18 @@ impl Teller {
 }
 
 impl Known {
+    /// Takes runs as they are played; whether one used up the waystone held.
+    fn told(&mut self, runs: Vec<Run>) -> bool {
+        // Out of the journal meanwhile: it is the journal's own runs that
+        // take it.
+        let mut held = self.journal.held.take();
+        let had = held.is_some();
+        self.journal.told(runs, &mut held);
+        let used = had && held.is_none();
+        self.journal.held = held;
+        used
+    }
+
     fn changed(&mut self) {
         self.version += 1;
         self.unsaved = true;
@@ -183,9 +210,14 @@ impl MapTracker {
             return;
         };
         let mut k = self.tell.known.lock().unwrap();
-        if k.resting {
-            k.checked = Some(Waystone::new(item, &check));
+        if !k.resting {
+            return;
         }
+        k.journal.held = Some(Waystone::new(item, &check));
+        k.changed();
+        drop(k);
+        // At once, as an update may restart the app before the map.
+        self.tell.keep();
     }
 
     /// The log is read (or can't be).
@@ -203,7 +235,7 @@ impl MapTracker {
             "view": self.view,
             "sort": self.sort,
             "resting": k.resting,
-            "checked": k.checked,
+            "checked": k.journal.held,
             "current": k.current.as_ref().map(|key| &key.1),
             "whole": self.worked.whole,
             "groups": self.worked.groups,
@@ -307,7 +339,7 @@ fn apply(k: &mut Known, change: Change) {
                 run.skipped = skipped;
             }
         }
-        Change::Forget => k.checked = None,
+        Change::Forget => k.journal.held = None,
     }
     k.changed();
 }
@@ -384,7 +416,7 @@ fn now(ui: &mut Ui, k: &mut Known) -> Option<Change> {
     let current = k.current.clone();
     let run = current.and_then(|key| k.journal.find(&key).cloned());
     let mut change = None;
-    ui.horizontal_wrapped(|ui| match (&run, &k.checked) {
+    ui.horizontal_wrapped(|ui| match (&run, &k.journal.held) {
         (Some(run), _) => {
             let mut text = format!("Now: {}", run.place());
             if let Some(w) = &run.waystone {
@@ -621,6 +653,52 @@ mod tests {
         assert_eq!(known, [false, false, true]);
         let w = kept.runs[2].waystone.as_ref().unwrap();
         assert_eq!((w.tier, w.mods.len()), (Some(15), 8));
+    }
+
+    /// The app restarts into its updates by itself, several times a day some
+    /// weeks: between the price check and the map, or just into the map.
+    /// The waystone's mods can't be had from the log again.
+    #[test]
+    fn a_waystone_checked_goes_with_its_map_through_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || MapTracker::new(&egui::Context::default(), dir.path(), true);
+        let mut m = start();
+        m.teller().history(vec![run(1)]);
+        m.teller().keep();
+        m.teller().tell(Vec::new(), None, Some(true));
+        m.checked(&item("waystone_dangerous.txt"));
+        // Before the map: still held for it.
+        let m = start();
+        let held = m.state()["checked"].clone();
+        assert_eq!(held["tier"], 15, "{held}");
+        // The map begins, and the app restarts before the minute's keeping.
+        m.teller().history(Vec::new());
+        m.teller()
+            .tell(vec![run(2)], Some(run(2).key()), Some(false));
+        let m = start();
+        m.with_journal(|j| {
+            assert_eq!(j.runs.len(), 2);
+            assert!(j.runs[1].waystone.is_some());
+        });
+        assert!(m.state()["checked"].is_null(), "used up");
+    }
+
+    /// The map was opened while the app was closed for its restart: the
+    /// first one the log has since is the one the waystone was checked for.
+    #[test]
+    fn a_waystone_held_goes_with_the_map_begun_during_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || MapTracker::new(&egui::Context::default(), dir.path(), true);
+        let mut m = start();
+        m.teller().history(vec![run(1)]);
+        m.teller().keep();
+        m.teller().tell(Vec::new(), None, Some(true));
+        m.checked(&item("waystone_dangerous.txt"));
+        let m = start();
+        m.teller().history(vec![run(2), run(3)]);
+        let with: Vec<bool> =
+            m.with_journal(|j| j.runs.iter().map(|r| r.waystone.is_some()).collect());
+        assert_eq!(with, [false, true, false]);
     }
 
     #[test]

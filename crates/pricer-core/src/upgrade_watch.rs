@@ -648,14 +648,14 @@ pub fn refused(before: &Facts, after: &Facts, worn: &Worn, least: f64) -> Vec<St
 /// off for it (an off-hand, for a two-handed weapon).
 pub fn notes(before: &Facts, after: &Facts, slot: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut lost: Vec<&str> = before
-        .build
-        .skills
-        .iter()
-        .map(|s| s.name.as_str())
-        .filter(|n| !after.build.skills.iter().any(|a| a.name == *n))
-        .collect();
-    lost.dedup();
+    // Each once: the same skill can be in two groups, others between them.
+    let mut lost: Vec<&str> = Vec::new();
+    for s in &before.build.skills {
+        let kept = after.build.skills.iter().any(|a| a.name == s.name);
+        if !kept && !lost.contains(&s.name.as_str()) {
+            lost.push(&s.name);
+        }
+    }
     for name in lost {
         out.push(format!("You lose {name}, which your old item gives"));
     }
@@ -1079,6 +1079,23 @@ mod tests {
         v["gems"][0]["usable"] = json!(false);
         let f = facts(v);
         assert!(refused(&f, &f, &worn(6.0), 5.0).is_empty());
+    }
+
+    /// Two copies of a skill, with others between them, are one loss.
+    #[test]
+    fn a_skill_lost_twice_is_said_once() {
+        let before = facts(json!({
+            "skills": [{ "name": "Malice", "group": 1, "active": 1 },
+                       { "name": "Viper Strike", "group": 2, "active": 1 },
+                       { "name": "Malice", "group": 3, "active": 1 }],
+        }));
+        assert_eq!(
+            notes(&before, &facts(json!({})), "Weapon 1"),
+            [
+                "You lose Malice, which your old item gives",
+                "You lose Viper Strike, which your old item gives"
+            ]
+        );
     }
 
     #[test]

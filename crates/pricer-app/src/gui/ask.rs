@@ -250,13 +250,22 @@ impl AskWindow {
         std::mem::take(&mut self.dos)
     }
 
+    fn sending(&self) -> bool {
+        matches!(&self.asked, Some(a) if matches!(a.card, Card::Report { sending: true, .. }))
+    }
+
+    /// Whether an answer, a change or a report is under way: a restart would
+    /// lose it, the paid part of an answer with it. One waiting for the
+    /// player's yes is under way too: Claude goes on from there.
+    pub fn busy(&self) -> bool {
+        self.running.is_some() || self.applying.is_some() || self.sending() || !self.dos.is_empty()
+    }
+
     /// Whether nothing is going on (a harness's "ready"). Waiting for the
     /// player is nothing going on.
     pub fn settled(&self) -> bool {
-        let sending =
-            matches!(&self.asked, Some(a) if matches!(a.card, Card::Report { sending: true, .. }));
         self.applying.is_none()
-            && !sending
+            && !self.sending()
             && (self.running.is_none() || self.asked.is_some())
             && self.dos.is_empty()
     }

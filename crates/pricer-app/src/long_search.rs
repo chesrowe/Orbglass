@@ -436,7 +436,9 @@ fn asked_to_clear(stop: &Path) -> bool {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn clear(state: &Path) -> Result<bool> {
     let kept = read(state);
-    if kept.as_ref().is_some_and(|s| s.alive(now())) {
+    // `runs`, not only heard from: a program killed a minute ago reads the
+    // note no more, and the search would stay in the window's list.
+    if kept.as_ref().is_some_and(|s| runs(s, now())) {
         crate::pob_calc::files::write_replacing(&stop_path(state), CLEAR)?;
         return Ok(false);
     }
@@ -2720,6 +2722,22 @@ mod tests {
         assert_eq!(states(dir.path()).len(), 1, "only the running one is left");
         // Gone already (cleared twice): nothing to do, no error.
         assert!(clear(&stopped).unwrap());
+    }
+
+    /// A search whose program was killed a moment ago still reads as heard
+    /// from, but nobody is there to read a note: its files go at once.
+    #[test]
+    fn a_search_killed_a_moment_ago_is_cleared_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let ask = OptimizeRequest::default();
+        let file = state_path(dir.path(), Path::new("b.xml"), &ask);
+        let mut s = LongState::new("b.xml".into(), "h".into(), ask, 5);
+        (s.status, s.heartbeat) = (Status::Running, now());
+        // No process has this number.
+        s.pid = Some(u32::MAX - 3);
+        write(&file, &s).unwrap();
+        assert!(clear(&file).unwrap());
+        assert!(!file.exists());
     }
 
     /// The tick to search while playing is read from the config's file as

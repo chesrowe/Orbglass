@@ -8,6 +8,7 @@
 
 const $ = (id) => document.getElementById(id);
 let view = null;   // the last answer
+let signingIn = false; // the code's form is shown: nothing draws over it
 let failed = "";   // why there is none newer
 let busy = false;
 let seen = "";     // when the last answer came, on the phone's clock
@@ -45,6 +46,7 @@ async function ask(path, body) {
 
 function take(answer) {
   view = answer;
+  signingIn = false;
   failed = "";
   seen = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -150,13 +152,15 @@ function draw() {
   const at = location.hash.slice(1);
   const screen = screens[at];
   $("back").hidden = !screen || !view;
-  $("again").hidden = !view;
+  // Also when the very first look failed: it is all there is to press then.
+  $("again").hidden = signingIn;
   $("title").textContent = screen && view ? screen.title : "My PC";
   $("main").replaceChildren(...(view ? (screen ? screen.draw(view) : home(view)) : []));
 }
 
 function signIn() {
   view = null;
+  signingIn = true;
   failed = "";
   draw();
   const box = el("input");
@@ -194,13 +198,14 @@ function signIn() {
 $("back").onclick = () => (location.hash = "");
 // On the shop's screen "again" has the PC read the shop; elsewhere the
 // newest is a moment old anyway.
-$("again").onclick = () => (location.hash === "#shop" ? press({ do: "read-shop" }) : look());
+$("again").onclick = () => (view && location.hash === "#shop" ? press({ do: "read-shop" }) : look());
 onhashchange = () => { if (view) { draw(); scrollTo(0, 0); } };
 // Whether the PC has the game's pictures, before the first drawing.
 const probe = new Image();
 probe.onload = look;
 probe.onerror = () => { document.body.classList.add("plain"); look(); };
 probe.src = "/art/button.normal.left.png";
-// Kept up to date while it is looked at, and on coming back to it.
-setInterval(() => { if (!document.hidden && view) look(); }, 30000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && view) look(); });
+// Kept up to date while it is looked at, and on coming back to it. Also with
+// nothing to show yet: the PC may have been asleep when the page was opened.
+setInterval(() => { if (!document.hidden && !signingIn) look(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !signingIn) look(); });

@@ -255,7 +255,9 @@ pub struct Advisor {
     /// Why the item brought can't be crafted.
     pub problem: Option<String>,
     priced: Option<Priced>,
-    costs_asked: bool,
+    /// The base whose currencies' prices were asked for, while they are:
+    /// another item can be brought before the answer comes.
+    costs_asked: Option<String>,
     /// What each base's items sell for, learned from real prices, and since
     /// when.
     markets: HashMap<String, (Market, Instant)>,
@@ -288,7 +290,7 @@ impl Advisor {
             item: None,
             problem: None,
             priced: None,
-            costs_asked: false,
+            costs_asked: None,
             markets: HashMap::new(),
             asking: None,
             count: 0,
@@ -541,10 +543,10 @@ impl Advisor {
         let base = &b.session.base.name;
         let costs = self.priced.as_ref().is_some_and(|p| p.holds(base));
         if !costs {
-            if self.costs_asked {
+            if self.costs_asked.is_some() {
                 return None;
             }
-            self.costs_asked = true;
+            self.costs_asked = Some(base.clone());
             return Some(Ask::Costs(advisor::currencies(kit, &b.session)));
         }
         // Not while an answer is being worked out: it may want another item.
@@ -568,15 +570,18 @@ impl Advisor {
     }
 
     pub fn costs_answered(&mut self, result: Result<(Costs, Rates), Refused>) {
-        self.costs_asked = false;
+        let asked = self.costs_asked.take();
         match result {
             Ok((costs, rates)) => {
                 self.note = None;
-                if let Some(s) = self.session() {
+                // For the base they were asked for, not the one in hand:
+                // another may have been brought meanwhile, and then its
+                // own are asked for next.
+                if let Some(base) = asked {
                     self.priced = Some(Priced {
                         costs: Arc::new(costs),
                         rates,
-                        base: s.base.name.clone(),
+                        base,
                         at: Instant::now(),
                     });
                 }
@@ -645,7 +650,7 @@ impl Advisor {
             return true;
         }
         self.waiting.is_none()
-            && !self.costs_asked
+            && self.costs_asked.is_none()
             && self.asking.is_none()
             && (self.wake().is_some()
                 || !self.has_budget()
@@ -798,6 +803,22 @@ pub(crate) mod tests {
         )));
         settle(&mut a, kit);
         a
+    }
+
+    /// Each base has essences and bones of its own: prices asked for one
+    /// don't hold for the item brought while they were on their way.
+    #[test]
+    fn prices_that_come_after_another_base_was_brought_are_not_its_own() {
+        let kit = kit();
+        let mut a = Advisor::new("1 divine", Duration::ZERO);
+        a.open = true;
+        a.bring(ring(80, ""));
+        a.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(a.ask(&kit), Some(Ask::Costs(_))));
+        // (The tests' game has one base: another by name is enough.)
+        a.item.as_mut().unwrap().session.base.name = "Gold Ring".into();
+        a.costs_answered(Ok((Costs::new(), rates())));
+        assert!(matches!(a.ask(&kit), Some(Ask::Costs(_))), "its own");
     }
 
     #[test]

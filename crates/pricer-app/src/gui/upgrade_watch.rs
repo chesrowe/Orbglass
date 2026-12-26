@@ -291,8 +291,12 @@ impl Upgrades {
                 if looked.slot.is_some() {
                     self.last_slot = looked.slot;
                 }
-                let ids = looked.found.iter().map(|f| f.listing.id.clone());
-                self.news.tell(ids);
+                // Switched off while it looked: the finds are listed, but
+                // no note comes over the game any more.
+                if self.settings.on {
+                    let ids = looked.found.iter().map(|f| f.listing.id.clone());
+                    self.news.tell(ids);
+                }
             }
             Err(why) => {
                 if matches!(why, Held::Failed(_)) {
@@ -337,6 +341,14 @@ impl Upgrades {
 
     pub fn has_note(&self) -> bool {
         self.news.is_up()
+    }
+
+    /// Whether there is a find to tell of, on screen or held back until a
+    /// town. A restart would forget it (the finds are kept, not which were
+    /// told of), so an update waits: half an hour at most, as an older find
+    /// isn't told of any more.
+    pub fn has_news(&self) -> bool {
+        self.has_note() || self.news.waiting() > 0
     }
 
     pub fn close_note(&mut self) {
@@ -801,6 +813,30 @@ mod tests {
         u.use_settings(&config);
         assert_eq!(config.upgrade_budget, "3 divine");
         assert_eq!(u.settings, Settings::of(&config));
+    }
+
+    /// Switched off while a look was under way: what it finds is kept for
+    /// when it is on again, and no note comes up over the game.
+    #[test]
+    fn a_look_that_ends_after_the_switch_off_brings_up_no_note() {
+        for on in [true, false] {
+            let mut u = upgrades();
+            found(&mut u, "a", unix_now());
+            let find = u.watch.finds[0].clone();
+            u.news.clear();
+            u.build = Some("a.xml".into());
+            u.looking = Some(unix_now());
+            u.settings.on = on;
+            let looked = Looked {
+                slot: Some("Ring 1".into()),
+                found: vec![find],
+                refused: Vec::new(),
+            };
+            let answer = ("a.xml".into(), u.watch.clone(), Ok(looked));
+            u.answers.0.send(answer).unwrap();
+            u.take_answer();
+            assert_eq!(u.noting(true), on);
+        }
     }
 
     /// What went wrong is told, and the next look isn't started at once.
