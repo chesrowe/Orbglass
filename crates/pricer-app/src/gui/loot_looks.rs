@@ -25,7 +25,7 @@ use crate::loot_filter as lf;
 
 /// Beside each other when the window is at least this wide; else the
 /// controls go under the list.
-const SIDE_BY_SIDE: f32 = 460.0;
+const SIDE_BY_SIDE: f32 = 530.0;
 /// How often the folder is looked at for sound files while this is on
 /// screen: a file just put there shows up without the player asking.
 const LOOK_FOR_FILES: Duration = Duration::from_secs(2);
@@ -163,6 +163,7 @@ pub fn contents(ui: &mut Ui, s: &mut Settings, picker: &mut Picker) {
         list(ui, s, picker);
         controls(ui, s, picker);
     }
+    ui.add_space(4.0);
     let changed = s.looks.len() + s.groups.iter().filter(|g| !g.look.is_usual()).count();
     if changed > 0
         && ui
@@ -780,6 +781,38 @@ mod tests {
             for (x, y) in points {
                 assert!(x.hypot(y) <= 1.15, "{shape:?} at {x}, {y}");
             }
+        }
+    }
+
+    /// The controls stay inside the window at its usual width, with the list
+    /// beside them, and at its narrowest, with the list above them.
+    #[test]
+    fn it_fits_the_windows_width() {
+        for width in [390.0, SIDE_BY_SIDE, 564.0] {
+            let ctx = egui::Context::default();
+            // As wide as the game's font, or wider.
+            ctx.all_styles_mut(|style| {
+                for font in style.text_styles.values_mut() {
+                    font.size *= 1.15;
+                }
+            });
+            let mut s = Settings::default();
+            let mut picker = Picker::new(false);
+            // A kind with a beam, a map icon and a sound: every row there.
+            picker.picked = Picked::Kind(Kind::Divine);
+            let mut used = 0.0;
+            // The second frame is laid out with the first one's sizes known.
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.set_max_width(width);
+                    let left = ui.min_rect().left();
+                    contents(ui, &mut s, &mut picker);
+                    used = ui.min_rect().right() - left;
+                });
+                // Nothing is drawn here; egui wants to be told so.
+                output.textures_delta.clear();
+            }
+            assert!(used <= width + 0.5, "{used} wide in {width}");
         }
     }
 }
