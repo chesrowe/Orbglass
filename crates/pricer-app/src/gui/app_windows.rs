@@ -197,6 +197,7 @@ impl App {
         }
         let config = self.config();
         self.upgrades.use_settings(&config);
+        self.upgrades.signed_in(self.importer.sign_ins);
         self.upgrades.take_answer();
         // Finding the build in use lists a folder: every few seconds is
         // enough, and not at all while nobody wants it.

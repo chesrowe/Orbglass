@@ -283,10 +283,6 @@ fn count(n: usize, one: &str) -> String {
 
 /// The four numbers everyone asks for.
 fn tiles(ui: &mut Ui, s: &Story) {
-    let deaths = match s.omens {
-        0 => if s.deaths == 1 { "death" } else { "deaths" }.to_owned(),
-        n => format!("deaths, {n} with an omen"),
-    };
     // Four beside each other only while their words fit; else two by two.
     let across = if ui.available_width() < 480.0 { 2 } else { 4 };
     let all = [
@@ -302,7 +298,7 @@ fn tiles(ui: &mut Ui, s: &Story) {
         ),
         (
             s.deaths.to_string(),
-            deaths,
+            s.deaths_words(),
             "The campaign's too. The Death journal has each of them.",
         ),
         (

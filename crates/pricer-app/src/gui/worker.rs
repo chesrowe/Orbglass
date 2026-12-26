@@ -1025,13 +1025,15 @@ impl Worker {
     ) {
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
-            let message = match install(&contact_email, &release, exe).await {
-                Ok(()) => ToUi::Installed {
-                    version: release.tag_name,
-                    asked: true,
-                },
-                Err(e) => ToUi::InstallFailed(e),
-            };
+            let message =
+                match crate::self_update::download_and_install(&contact_email, &release, exe).await
+                {
+                    Ok(()) => ToUi::Installed {
+                        version: release.tag_name,
+                        asked: true,
+                    },
+                    Err(e) => ToUi::InstallFailed(e.to_string()),
+                };
             worker.send(message);
         });
     }
@@ -1141,7 +1143,10 @@ impl Worker {
                         tracing::info!(version = %release.tag_name, "a newer release has no program to install");
                         return true;
                     }
-                    match install(&contact, &release, exe).await {
+                    let tried =
+                        crate::self_update::download_and_install(&contact, &release, exe).await;
+                    let go_on = crate::self_update::looks_on(&tried);
+                    match tried {
                         Ok(()) => {
                             tracing::info!(version = %release.tag_name, "update installed; restarting when idle");
                             worker.send(ToUi::Installed {
@@ -1151,9 +1156,7 @@ impl Worker {
                         }
                         Err(e) => tracing::warn!(error = %e, version = %release.tag_name, "update not installed"),
                     }
-                    // Installed, or couldn't be (it would only be
-                    // downloaded again): either way, no more checks.
-                    false
+                    go_on
                 }
             },
         ));
@@ -1270,24 +1273,6 @@ fn point_item_art(store: &Mutex<ItemArt>, next: &Mutex<Option<String>>, game_dir
             *next.lock().unwrap_or_else(PoisonError::into_inner) = Some(game_dir.to_owned());
         }
     }
-}
-
-/// Downloads `release`'s program and puts it in `exe`'s place.
-async fn install(
-    contact_email: &str,
-    release: &pricer_core::update::Release,
-    exe: PathBuf,
-) -> Result<(), String> {
-    let asset = pricer_core::update::exe_asset(release)
-        .ok_or_else(|| format!("{} has no program to install", release.tag_name))?;
-    let program = pricer_net::update::download(contact_email, asset)
-        .await
-        .map_err(|e| e.to_string())?;
-    let shown = exe.display().to_string();
-    tokio::task::spawn_blocking(move || crate::self_update::install(&exe, &program))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("couldn't replace {shown}: {e}"))
 }
 
 async fn load_craft(
