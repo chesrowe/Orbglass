@@ -1615,12 +1615,16 @@ impl App {
         if config.alert_move_pct > 0 && !config.market_favourites.is_empty() {
             ctx.request_repaint_after(ALERT_WAKE);
         }
-        let saved = [
+        let mut saved = [
             config.market_window_x,
             config.market_window_y,
             config.market_window_width,
             config.market_window_height,
         ];
+        if self.harness.is_some() {
+            // On the run's own screen, not in the user's way.
+            [saved[0], saved[1]] = [self.stage.0 + 40, self.stage.1 + 40];
+        }
         if self.market.open
             && let Some(used) = market::window(
                 ctx,
@@ -1628,6 +1632,10 @@ impl App {
                 &mut self.market,
                 &mut self.icons,
                 &mut self.market_window.fold,
+                self.window_shot
+                    .as_ref()
+                    .filter(|(window, _)| *window == menu::Entry::Market)
+                    .map(|(_, shot)| shot),
             )
         {
             self.market_use(used);

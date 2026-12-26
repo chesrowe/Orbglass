@@ -321,7 +321,7 @@ a currency's or gem's own. Each link lights up under the pointer.
 
 **Recent checks:** the last 50 items you priced, newest first, are kept
 (in `history.json` in the cache folder, so they last between runs) and
-listed in Market at a glance's last tab, "Recent checks": when, what, and
+listed in Market at a glance's tab "Recent checks": when, what, and
 the price found (the estimate and its fair price, poe.ninja's price, or the
 lowest listing). "Check again" prices one anew; "Clear" forgets them all.
 Checking an item again replaces its old entry. A price that comes after its
@@ -478,19 +478,21 @@ only covered where they hold one of those names, so look before you send.
 ### Market at a glance
 
 "Market at a glance" in the menu button's list (or
-the tray's) opens a window with the rates between divine, exalted
-and chaos, and a tab for each poe.ninja exchange category: Currency, Omens,
+the tray's) opens a window with six tabs: **Prices**, **Price charts**,
+**My shop**, **Stash search**, **Flips** and **Recent checks**. The rates
+between divine, exalted and chaos are at the top of each. Prices has a button
+for each poe.ninja exchange category: Currency, Omens,
 Soul Cores, Runes, Essences, Abyss, Forgemarks (Forgemarks & Bloodmarks),
 Breach, Delirium, Expedition, Fragments, Idols, Uncut Gems and Verisium, plus one for Runeshape rewards (below). Each lists what one of an item is worth,
 dearest first, with its icon, its change over the week and a small chart of
-it, and a box filters by name. A tab asks poe.ninja once when first shown and
+it, and a box searches them all by name. A category asks poe.ninja once when first shown and
 again when its answer is an hour old (answers are kept on disk, as for
 prices). The tray's "Market at a glance" opens it too. The gear in the window's title bar (the game's own options icon)
 opens the Settings, so they are a click away without leaving the game.
 
 **Favourites and the converter:** every row in Market at a glance has a
-star; starred rows (from any tab) are listed together in the first tab,
-"Favourites", and kept in the config (`market_favourites`). Under the key
+star; starred rows (from any category) are listed together under Prices'
+first button, "Favourites", and kept in the config (`market_favourites`). Under the key
 rates, a converter turns an amount of one thing into another: any two of
 the main currencies and the rows of the tabs loaded so far ("3 Omen of
 Light = 384 exalted"), with "swap". It uses the prices already fetched, so
@@ -2433,8 +2435,7 @@ they are. (The price panel, which closes by itself, doesn't fold.)
 The menu button is the game's own HUD menu button (three bars in its
 ornate gold frame), and the crafting simulator's orbs, omens and essences sit in the game's square
 gold-cornered slots. Market at a glance and the Settings are
-dressed as currency: the Market's header bar names the open tab, the
-Settings' bars name its sections. The font and the 4K tooltip art are extracted into the cache's `ui` folder when the
+dressed as currency: the Settings' bars name its sections. The font and the 4K tooltip art are extracted into the cache's `ui` folder when the
 overlay starts (about a second, once a patch) and never shipped. Untick
 "Use the game's fonts and tooltip frames" in Settings (`game_look`) for the
 plain look; without an install the panel looks plain anyway.

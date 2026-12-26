@@ -2047,6 +2047,7 @@ impl App {
                                 .inner;
                             look::set_dress(ui.ctx(), None);
                             look::separator(ui);
+                            market::tabs(ui, &mut self.market);
                             self.market_clicked =
                                 market::contents(ui, &mut self.market, &mut self.icons, 560.0);
                             if gear {

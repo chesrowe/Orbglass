@@ -25,6 +25,7 @@ use pricer_net::pricer::MarketQuote;
 use super::charts::ChartsTab;
 use super::flips::FlipsTab;
 use super::panel::{BAD, MUTED, PRICE, RISING, chart, money};
+use super::shell::Face;
 use super::shop::ShopTab;
 use super::stash_search::StashTab;
 use super::textures::Icons;
@@ -228,6 +229,9 @@ pub struct Market {
     pub open: bool,
     /// The tab shown: an index into [`TABS`], [`RECENT`] or [`FAVOURITES`].
     pub tab: usize,
+    /// The board the Prices tab shows, and comes back to from the others: an
+    /// index into [`TABS`], or [`FAVOURITES`].
+    pub board: usize,
     /// The starred rows (the config's `market_favourites`), kept in step by
     /// the app.
     pub favourites: Vec<String>,
@@ -292,6 +296,7 @@ impl Market {
             charts: ChartsTab::default(),
             open: false,
             tab: 0,
+            board: 0,
             favourites: Vec::new(),
             alert_pct: 0,
             baselines: Baselines::default(),
@@ -320,6 +325,9 @@ impl Market {
     /// search's results.
     pub fn show_tab(&mut self, tab: usize) {
         self.tab = tab;
+        if is_board(tab) {
+            self.board = tab;
+        }
         self.filter.clear();
     }
 
@@ -671,13 +679,14 @@ pub const WINDOW_TITLE: &str = "Market at a glance";
 
 /// The market window, when open, at `at` (its top left in screen pixels;
 /// the app puts it there exactly once it exists). Closing it sets `m.open`
-/// false.
+/// false. `shot`: a harness run wants its picture there.
 pub fn window(
     ctx: &egui::Context,
     at: (i32, i32),
     m: &mut Market,
     icons: &mut Icons,
     fold: &mut super::title_bar::Fold,
+    shot: Option<&super::shell::WindowShot>,
 ) -> Option<MarketUse> {
     // The builder takes points (scaled by the UI scale): near enough on a
     // monitor of another scale, and corrected in pixels when it is found.
@@ -686,7 +695,8 @@ pub fn window(
         .with_title(WINDOW_TITLE)
         .with_always_on_top()
         .with_position([at.0 as f32 / ppp, at.1 as f32 / ppp])
-        .with_inner_size([540.0, 620.0])
+        // Its six tabs in one row, the picture on each.
+        .with_inner_size([700.0, 720.0])
         .with_min_inner_size(fold.least([360.0, 300.0]));
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of("market"),
@@ -701,12 +711,16 @@ pub fn window(
                 // The gear is on the folded bar too.
                 return bar.settings.then_some(MarketUse::Settings);
             }
-            let used = egui::CentralPanel::default()
-                .show(ui, |ui| {
-                    super::look::across(ui, |ui| contents(ui, m, icons, f32::INFINITY))
-                })
-                .inner;
+            // As the app's other windows have them: the tabs across the top,
+            // and what they open in the game's frame.
+            super::shell::on_ground(ui, |ui| tabs(ui, m));
+            let used = super::shell::framed(egui::CentralPanel::default(), ui, |ui| {
+                super::look::across(ui, |ui| contents(ui, m, icons, f32::INFINITY))
+            });
             super::title_bar::resize_edges(ui);
+            if let Some(shot) = shot {
+                super::shell::read_painted(ui.ctx(), shot);
+            }
             // The gear: the Settings, without leaving the game.
             if bar.settings {
                 return Some(MarketUse::Settings);
@@ -716,17 +730,109 @@ pub fn window(
     )
 }
 
-/// The name of tab `tab`, as its button says.
-fn tab_name(tab: usize) -> &'static str {
-    match tab {
-        RECENT => "Recent checks",
-        FAVOURITES => "Favourites",
-        LIVE => "Live",
-        SHOP => "My shop",
-        STASH => "Stash search",
-        FLIPS => "Flips",
-        CHARTS => "Price charts",
-        i => TABS.get(i).map_or("Market at a glance", |t| t.label),
+/// Whether `tab` is one of the Prices tab's boards.
+fn is_board(tab: usize) -> bool {
+    tab < TABS.len() || tab == FAVOURITES
+}
+
+/// The Market's tabs, each with the game's picture on it: what the Market is
+/// for. poe.ninja's boards were in the same row until there were twenty-odd
+/// buttons in it; they are now under Prices ([`boards`]).
+fn faces(m: &Market) -> Vec<(usize, Face)> {
+    let mut all = vec![
+        (
+            m.board,
+            "Prices",
+            "coin",
+            "What currency and everything else on the exchange costs today",
+            0,
+        ),
+        (
+            CHARTS,
+            "Price charts",
+            "icon-statistics",
+            "What an item cost, and how many were traded, each day this league",
+            0,
+        ),
+        (
+            SHOP,
+            "My shop",
+            "icon-bag",
+            "What you have for sale, checked against today's prices",
+            0,
+        ),
+        (
+            STASH,
+            "Stash search",
+            "icon-search-mods",
+            "Text for the game's search box: light up the waystones or gear you want",
+            0,
+        ),
+        // Counted as the live alerts are: found since the tab was looked at.
+        (
+            FLIPS,
+            "Flips",
+            "icon-reroll",
+            "Things for sale under their price, to buy and sell on",
+            m.flips.unseen(),
+        ),
+        (
+            RECENT,
+            "Recent checks",
+            "icon-journal",
+            "What you price checked lately, to check again",
+            0,
+        ),
+    ];
+    if super::live_shown() {
+        let unseen = m.live.iter().map(|a| a.unseen).sum();
+        let tip = "New listings of the searches you watch";
+        all.push((LIVE, "Live", "icon-search", tip, unseen));
+    }
+    all.into_iter()
+        .map(|(tab, name, icon, tip, news)| {
+            let face = Face {
+                name,
+                icon,
+                tip: tip.to_owned(),
+                // While searching, no tab is picked: the results are every
+                // tab's.
+                current: !m.searching() && m.tab == tab,
+                news,
+                ..Face::default()
+            };
+            (tab, face)
+        })
+        .collect()
+}
+
+/// The row of tabs, in the window or in the panel.
+pub fn tabs(ui: &mut Ui, m: &mut Market) {
+    let (places, faces): (Vec<usize>, Vec<Face>) = faces(m).into_iter().unzip();
+    if let Some((at, _)) = super::shell::row_of(ui, &faces) {
+        m.show_tab(places[at]);
+    }
+}
+
+/// The Prices tab's boards: the starred rows, then poe.ninja's categories.
+fn boards(ui: &mut Ui, m: &mut Market) {
+    let mut asked = None;
+    let picked = |tab: usize| !m.searching() && m.tab == tab;
+    ui.horizontal_wrapped(|ui| {
+        let starred = ui
+            .selectable_label(picked(FAVOURITES), "Favourites")
+            .on_hover_text("The rows you starred, from every tab");
+        if starred.clicked() {
+            asked = Some(FAVOURITES);
+        }
+        for (i, tab) in TABS.iter().enumerate() {
+            if ui.selectable_label(picked(i), tab.label).clicked() {
+                asked = Some(i);
+            }
+        }
+    });
+    if let Some(tab) = asked {
+        m.show_tab(tab);
     }
 }
 
@@ -734,16 +840,8 @@ fn tab_name(tab: usize) -> &'static str {
 /// The list is at most `height` tall (it fills its window otherwise).
 pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> Option<MarketUse> {
     let mut used = None;
-    // Dressed as currency, in the game's look: its header bar names the tab.
+    // Dressed as currency, in the game's look.
     super::look::set_dress(ui.ctx(), None);
-    if super::look::current(ui.ctx()).is_some() {
-        let name = if m.searching() {
-            "Search, every tab"
-        } else {
-            tab_name(m.tab)
-        };
-        super::look::heading(ui, name);
-    }
     if !m.moves.is_empty() {
         used = moves(ui, &m.moves, m.alert_pct);
     }
@@ -752,76 +850,10 @@ pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> 
         converter(ui, m, &k, icons);
         ui.add_space(4.0);
     }
-    // While searching, no tab is picked: the results are every tab's.
-    let searching = m.searching();
-    let shown = m.tab;
-    let picked = move |tab: usize| !searching && shown == tab;
-    ui.horizontal_wrapped(|ui| {
-        if ui
-            .selectable_label(picked(FAVOURITES), "Favourites")
-            .on_hover_text("The rows you starred, from every tab")
-            .clicked()
-        {
-            m.show_tab(FAVOURITES);
-        }
-        if ui
-            .selectable_label(picked(CHARTS), "Price charts")
-            .on_hover_text("What an item cost, and how many were traded, each day this league")
-            .clicked()
-        {
-            m.show_tab(CHARTS);
-        }
-        if ui
-            .selectable_label(picked(SHOP), "My shop")
-            .on_hover_text("What you have for sale, checked against today's prices")
-            .clicked()
-        {
-            m.show_tab(SHOP);
-        }
-        if ui
-            .selectable_label(picked(STASH), "Stash search")
-            .on_hover_text(
-                "Text for the game's search box: light up the waystones or gear you want",
-            )
-            .clicked()
-        {
-            m.show_tab(STASH);
-        }
-        // Counted as the live alerts are: found since the tab was looked at.
-        let label = match m.flips.unseen() {
-            0 => "Flips".to_owned(),
-            n => format!("Flips ({n} new)"),
-        };
-        if ui
-            .selectable_label(picked(FLIPS), label)
-            .on_hover_text("Things for sale under their price, to buy and sell on")
-            .clicked()
-        {
-            m.show_tab(FLIPS);
-        }
-        for (i, tab) in TABS.iter().enumerate() {
-            if ui.selectable_label(picked(i), tab.label).clicked() {
-                m.show_tab(i);
-            }
-        }
-        if ui
-            .selectable_label(picked(RECENT), "Recent checks")
-            .clicked()
-        {
-            m.show_tab(RECENT);
-        }
-        if super::live_shown() {
-            let unseen: usize = m.live.iter().map(|a| a.unseen).sum();
-            let label = if unseen > 0 {
-                format!("Live ({unseen} new)")
-            } else {
-                "Live".to_owned()
-            };
-            if ui.selectable_label(picked(LIVE), label).clicked() {
-                m.show_tab(LIVE);
-            }
-        }
-    });
+    // During a search too: a board picked then ends it.
+    if m.searching() || is_board(m.tab) {
+        boards(ui, m);
+    }
     ui.add(
         egui::TextEdit::singleline(&mut m.filter)
             .hint_text("Search every tab by name")

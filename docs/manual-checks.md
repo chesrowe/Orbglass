@@ -246,8 +246,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       this PC's install; the title sits in the rarity's header bar (unique,
       rare, magic, normal and currency seen), sections parted by the
       rarity's separator, all text in Fontin SmallCaps; `game_look = false` gives the
-      plain look back. Market at a glance: the currency header bar names
-      the tab, and its sections are parted by the currency separator. The
+      plain look back. Market at a glance: its six tabs are the game's
+      stash tabs, each with its picture, what they show sits in the game's
+      frame, and its sections are parted by the currency separator. The
       Settings: header bars for Settings, Live search alerts and Try an
       item, and the currency separators.
 - [ ] The panel's close button is the game's own (`common/4k/buttonclose*`):
