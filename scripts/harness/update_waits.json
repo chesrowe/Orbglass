@@ -9,6 +9,7 @@
     {"expect_state": {"path": "/update_waits_for", "equals": "a boss being timed"}},
     {"wait_ms": 1200},
     {"click": "Stop: boss dead"},
+    {"wait_ms": 10500},
     {"expect_state": {"path": "/update_waits_for", "equals": "the panel"}},
     "ask",
     {"click": {"role": "PasswordInput", "nth": 0}},

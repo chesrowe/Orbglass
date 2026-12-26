@@ -623,6 +623,52 @@ mod tests {
         assert_eq!((w.tier, w.mods.len()), (Some(15), 8));
     }
 
+    /// The app restarts into its updates by itself, several times a day some
+    /// weeks: between the price check and the map, or just into the map.
+    /// The waystone's mods can't be had from the log again.
+    #[test]
+    fn a_waystone_checked_goes_with_its_map_through_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || MapTracker::new(&egui::Context::default(), dir.path(), true);
+        let mut m = start();
+        m.teller().history(vec![run(1)]);
+        m.teller().keep();
+        m.teller().tell(Vec::new(), None, Some(true));
+        m.checked(&item("waystone_dangerous.txt"));
+        // Before the map: still held for it.
+        let m = start();
+        let held = m.state()["checked"].clone();
+        assert_eq!(held["tier"], 15, "{held}");
+        // The map begins, and the app restarts before the minute's keeping.
+        m.teller().history(Vec::new());
+        m.teller()
+            .tell(vec![run(2)], Some(run(2).key()), Some(false));
+        let m = start();
+        m.with_journal(|j| {
+            assert_eq!(j.runs.len(), 2);
+            assert!(j.runs[1].waystone.is_some());
+        });
+        assert!(m.state()["checked"].is_null(), "used up");
+    }
+
+    /// The map was opened while the app was closed for its restart: the
+    /// first one the log has since is the one the waystone was checked for.
+    #[test]
+    fn a_waystone_held_goes_with_the_map_begun_during_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let start = || MapTracker::new(&egui::Context::default(), dir.path(), true);
+        let mut m = start();
+        m.teller().history(vec![run(1)]);
+        m.teller().keep();
+        m.teller().tell(Vec::new(), None, Some(true));
+        m.checked(&item("waystone_dangerous.txt"));
+        let m = start();
+        m.teller().history(vec![run(2), run(3)]);
+        let with: Vec<bool> =
+            m.with_journal(|j| j.runs.iter().map(|r| r.waystone.is_some()).collect());
+        assert_eq!(with, [false, true, false]);
+    }
+
     #[test]
     fn a_change_by_hand_stays_when_the_log_tells_more() {
         let dir = tempfile::tempdir().unwrap();

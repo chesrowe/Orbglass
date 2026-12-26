@@ -1,0 +1,11 @@
+{
+  "about": "A find made while the player is in a map waits for the hideout to be told. An installed update has to wait with it: after a restart it was never told of (audit of 2026-12-26).",
+  "steps": [
+    {"client_log": ["2026/12/25 10:00:00 1 a [DEBUG Client 1] Generating level 79 area \"MapOasis\" with seed 5"]},
+    {"wait_ms": 3000},
+    {"config": {"flip_watch": true, "flip_spend": "1 divine"}},
+    {"wait_ms": 8000},
+    {"expect_state": {"path": "/market/flips/waiting", "equals": 1}},
+    {"expect_state": {"path": "/update_waits_for", "equals": "the flip finder's note"}}
+  ]
+}

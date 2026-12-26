@@ -2677,7 +2677,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             .flatten()
             .map(|j| pricer_core::history::History::from_json(&j).entries.len()),
     });
-    json!({
+    let mut state = json!({
         "panel": panel,
         "craft": app.craft.state(),
         "advisor": app.advisor.state(),
@@ -2724,8 +2724,6 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         // The UI scale in place (1.0 = 100%).
         "ui_scale": app.zoom,
         "market": market,
-        // What an installed update would wait for before it restarts the app.
-        "update_waits_for": app.update_waits_for(),
         "settings_open": app.settings.is_some(),
         // The Settings' own status lines, apart: "No session saved." is
         // always shown and holds "saved.", so text alone can't tell a save.
@@ -2744,7 +2742,11 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         // The config file on disk (`--config` runs only).
         "config_file": saved,
         "hotkey": hotkey,
-    })
+    });
+    // What an installed update would wait for before it restarts the app.
+    // Put in afterwards: `json!` takes only so many lines in one go.
+    state["update_waits_for"] = app.update_waits_for().into();
+    state
 }
 
 /// Drops the OS's own pointer events, so only the script's pointer counts.
