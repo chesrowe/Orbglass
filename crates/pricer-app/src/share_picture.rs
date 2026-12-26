@@ -107,6 +107,9 @@ pub struct Picture {
 /// undone well enough to read a short word.
 const COVER: [u8; 4] = [74, 67, 54, 255];
 
+/// What is put behind what is see-through: about the price panel's colour.
+const GROUND: [u8; 3] = [21, 19, 15];
+
 /// A part of a picture, in its pixels: left, top, right, bottom (the last
 /// two not in it).
 pub type Part = [usize; 4];
@@ -143,10 +146,16 @@ impl Picture {
     }
 
     /// Nothing see-through left in it: a window has none, but the price
-    /// panel's round corners do. Its colours are already darkened by how
-    /// see-through they are (as OpenGL has them), so this puts it on black.
+    /// panel's round corners do. Put on the panel's own dark, not on black:
+    /// pasted on a white page, black corners looked like a fault (seen on
+    /// Ches's PC). Its colours are already darkened by how see-through they
+    /// are (as OpenGL has them), so only the ground's share is added.
     pub fn make_solid(&mut self) {
         for pixel in self.rgba.as_chunks_mut::<4>().0 {
+            let through = 255 - u16::from(pixel[3]);
+            for (colour, ground) in pixel.iter_mut().zip(GROUND) {
+                *colour = colour.saturating_add((u16::from(ground) * through / 255) as u8);
+            }
             pixel[3] = 255;
         }
     }
@@ -280,12 +289,23 @@ mod tests {
 
     #[test]
     fn the_clipboards_picture_is_bottom_up_blue_first_and_padded() {
-        let mut p = numbered(1, 2);
-        p.make_solid();
-        assert_eq!(p.rgba[3], 255);
-        let dib = p.dib();
+        let dib = numbered(1, 2).dib();
         assert_eq!(dib[..4], 40u32.to_le_bytes());
         assert_eq!(dib[40..], [200, 100, 1, 0, 200, 100, 0, 0]);
+    }
+
+    #[test]
+    fn what_is_see_through_is_put_on_the_panels_dark() {
+        let mut p = Picture {
+            width: 3,
+            height: 1,
+            // Not there at all, half there, and solid.
+            rgba: vec![0, 0, 0, 0, 100, 100, 100, 128, 7, 8, 9, 255],
+        };
+        p.make_solid();
+        assert_eq!(p.rgba[..4], [21, 19, 15, 255]);
+        assert_eq!(p.rgba[4..8], [110, 109, 107, 255]);
+        assert_eq!(p.rgba[8..], [7, 8, 9, 255]);
     }
 
     #[test]

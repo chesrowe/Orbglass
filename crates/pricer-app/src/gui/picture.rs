@@ -305,7 +305,15 @@ pub fn finish(ctx: &egui::Context, part: Rect) {
         .iter()
         .filter(|(w, f, _)| *w == asked.window && *f == frame);
     covered.extend(pictures.map(|(_, _, r)| *r));
-    asked.part = pixels(part.intersect(ctx.content_rect()), ppp);
+    // To the nearest pixel, as egui paints it: rounded outwards like a cover,
+    // the price panel (585.2 points high, say) had a row of nothing under it.
+    asked.part = [
+        part.left().max(0.0),
+        part.top().max(0.0),
+        part.right().min(ctx.content_rect().right()),
+        part.bottom().min(ctx.content_rect().bottom()),
+    ]
+    .map(|v| (v * ppp).round() as usize);
     asked.covers = covered
         .iter()
         .map(|r| r.intersect(part))
@@ -319,7 +327,7 @@ pub fn finish(ctx: &egui::Context, part: Rect) {
     ctx.request_repaint_of(egui::ViewportId::ROOT);
 }
 
-/// The whole pixels that `rect` (in points) touches.
+/// Every pixel that `rect` (in points) touches: no edge of a name is left.
 fn pixels(rect: Rect, ppp: f32) -> Part {
     let low = |v: f32| (v * ppp).floor().max(0.0) as usize;
     let high = |v: f32| (v * ppp).ceil().max(0.0) as usize;
