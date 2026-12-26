@@ -2286,3 +2286,7 @@ Claude. What needs a person, and a real key (it costs money):
   debuff (Poisoned, Necrotic Poison, Hindered...) the game's symbol, and
   none is the wrong picture. After a game patch, that they're still there
   (a renamed picture leaves only the words).
+- [ ] The Market's Price charts tab (2026-12-26) on the real site: pick an
+      omen from the list, click its rows and a small chart on another tab;
+      the price now agrees with the game's exchange, about. (The
+      `price_charts` script runs it on the stand-in.)

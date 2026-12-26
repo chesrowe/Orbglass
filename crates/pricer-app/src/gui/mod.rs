@@ -18,6 +18,7 @@ mod build_history;
 mod calcs;
 mod campaign;
 mod capture;
+mod charts;
 mod checkup;
 mod clip;
 mod craft;
@@ -1360,6 +1361,11 @@ impl App {
             ToUi::FlipLooked { watch, result } => self.market.flips.looked(*watch, result),
             ToUi::CurrencyFlips { made_for, result } => {
                 self.market.flips.currency_came(&made_for, result);
+            }
+            ToUi::PriceHistory { ask, result } => {
+                self.market
+                    .charts
+                    .came(&ask, result.map(|q| *q), std::time::Instant::now());
             }
             ToUi::ShopPriced { id, result } => {
                 self.market
@@ -3003,6 +3009,7 @@ impl eframe::App for App {
         self.show_trader(&ctx);
         self.show_upgrades(&ctx);
         self.show_flips(&ctx);
+        self.ask_for_charts();
         self.show_ask(&ctx);
         self.show_checkup(&ctx);
         self.show_sheet(&ctx);
@@ -3060,6 +3067,10 @@ impl App {
             market::MarketUse::Clear => {
                 self.market.history = Default::default();
                 self.save_history();
+            }
+            market::MarketUse::ShowChart(key) => {
+                self.market.charts.key = key;
+                self.market.show_tab(market::CHARTS);
             }
             market::MarketUse::Seen => self.market.seen(),
             market::MarketUse::Settings => self.open_settings(),

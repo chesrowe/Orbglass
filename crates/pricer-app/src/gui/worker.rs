@@ -116,6 +116,11 @@ pub enum ToUi {
         made_for: String,
         result: Result<pricer_net::pricer::CurrencyQuote, NetError>,
     },
+    /// An item's prices by day, for the Market's Price charts.
+    PriceHistory {
+        ask: super::charts::Ask,
+        result: Result<Box<pricer_net::pricer::HistoryQuote>, NetError>,
+    },
     /// poe.ninja's price of one of each socketable found in the check
     /// `id`'s item, in `socketables::Socketed::filled`'s order.
     SocketPrices {
@@ -678,6 +683,19 @@ impl Worker {
                 Err(message) => Err(NetError::NotReady(message)),
             };
             worker.send(ToUi::CurrencyFlips { made_for, result });
+        });
+    }
+
+    /// Reads an item's prices by day (poe.ninja only).
+    pub fn price_history(self: &Arc<Self>, ask: super::charts::Ask) {
+        let pricer = self.pricer();
+        let worker = Arc::clone(self);
+        self.runtime.spawn(async move {
+            let result = match pricer {
+                Ok(p) => p.price_history(ask.kind, &ask.id).await.map(Box::new),
+                Err(message) => Err(NetError::NotReady(message)),
+            };
+            worker.send(ToUi::PriceHistory { ask, result });
         });
     }
 

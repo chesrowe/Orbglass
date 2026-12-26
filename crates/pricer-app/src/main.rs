@@ -261,6 +261,10 @@ enum Command {
         /// Show at most this many items.
         #[arg(long, default_value_t = 25)]
         top: usize,
+        /// Instead of the board: what this item of it cost and how many were
+        /// traded, day by day this league.
+        #[arg(long, value_name = "NAME")]
+        history: Option<String>,
     },
     /// What the game's log (Client.txt) says lately: areas entered,
     /// level-ups, deaths, whispers and buyers, trades, rewards, NPC speech.
@@ -1492,13 +1496,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
             league,
             json,
             top,
+            history,
         }) => {
             let config = load_config(&config_path)?.config;
             let tab = pricer_core::market::tab(&tab).ok_or_else(|| {
                 let names: Vec<&str> = pricer_core::market::TABS.iter().map(|t| t.label).collect();
                 anyhow::anyhow!("no tab {tab:?}; try one of {}", names.join(", "))
             })?;
-            check::market(&config, &paths.cache_dir, tab, league, json, top)?;
+            match history {
+                Some(name) => {
+                    check::price_history(&config, &paths.cache_dir, tab, league, json, &name)?;
+                }
+                None => check::market(&config, &paths.cache_dir, tab, league, json, top)?,
+            }
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Harness {

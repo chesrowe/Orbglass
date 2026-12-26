@@ -22,6 +22,7 @@ use pricer_core::runeshape;
 use pricer_core::waystone::Mark;
 use pricer_net::pricer::MarketQuote;
 
+use super::charts::ChartsTab;
 use super::flips::FlipsTab;
 use super::panel::{BAD, MUTED, PRICE, RISING, chart, money};
 use super::shop::ShopTab;
@@ -44,6 +45,8 @@ pub const SHOP: usize = TABS.len() + 3;
 pub const STASH: usize = TABS.len() + 4;
 /// The Flips tab's index: what to buy and sell on (`super::flips`).
 pub const FLIPS: usize = TABS.len() + 5;
+/// The Price charts tab's index: an item's prices by day (`super::charts`).
+pub const CHARTS: usize = TABS.len() + 6;
 /// How many new listings an alert keeps.
 const HITS_KEPT: usize = 30;
 
@@ -182,6 +185,8 @@ pub enum MarketUse {
     Open(String),
     /// Show this account's shop (empty: the one signed in).
     ShopAccount(String),
+    /// Show this row's prices by day (`market::favourite_key`).
+    ShowChart(String),
     /// Put this search on the clipboard, for the game's search box.
     CopySearch(String),
     /// Mark a waystone mod to avoid, to want, or neither.
@@ -246,6 +251,8 @@ pub struct Market {
     pub stash: StashTab,
     /// The Flips tab.
     pub flips: FlipsTab,
+    /// The Price charts tab.
+    pub charts: ChartsTab,
     /// The recent checks, for the Recent tab.
     pub history: History,
     /// The Runeshape Rewards tab: only this kind of reward
@@ -282,6 +289,7 @@ impl Market {
             shop,
             stash,
             flips,
+            charts: ChartsTab::default(),
             open: false,
             tab: 0,
             favourites: Vec::new(),
@@ -323,6 +331,7 @@ impl Market {
         if self.boards_for == settings {
             return;
         }
+        self.charts.use_league(&settings.league);
         self.boards_for = settings;
         self.boards.clear();
         self.recheck();
@@ -333,6 +342,7 @@ impl Market {
     /// yet) or with the old one, is asked for again at once rather than
     /// after [`RETRY`]. Loaded boards stay.
     pub fn pricer_rebuilt(&mut self) {
+        self.charts.retry();
         self.boards
             .retain(|_, b| !matches!(b, Loaded::Failed { .. }));
         for board in self.boards.values_mut() {
@@ -489,6 +499,16 @@ impl Market {
                 .or_else(|| TABS.iter().find(|t| due(t)))
         } else if self.tab == FAVOURITES {
             favourite_due()
+        } else if self.tab == CHARTS {
+            // The item's own board, for the list's first rows and the rates
+            // above; the others once the list is opened, which offers all.
+            market::favourite(&self.charts.key)
+                .map(|(tab, _)| tab)
+                .filter(|t| due(t))
+                .or_else(|| {
+                    let listed = |t: &&Tab| t.kind != kalguuran::KIND && due(t);
+                    self.charts.picking.then(|| TABS.iter().find(listed))?
+                })
         } else {
             TABS.get(self.tab).filter(|t| due(t))
         };
@@ -530,6 +550,27 @@ impl Market {
     /// Whether the Flips tab is on screen.
     pub fn shows_flips(&self) -> bool {
         self.open && !self.searching() && self.tab == FLIPS
+    }
+
+    /// Whether the Price charts tab is on screen.
+    pub fn shows_charts(&self) -> bool {
+        self.open && !self.searching() && self.tab == CHARTS
+    }
+
+    /// What the Price charts can be of: every row poe.ninja keeps a page of,
+    /// on the boards read so far. (The Runeshape rewards are other tabs'
+    /// items, and gems priced on the trade site.)
+    fn chart_choices(&self) -> Vec<super::charts::Choice> {
+        let mut out = Vec::new();
+        for tab in TABS.iter().filter(|t| t.kind != kalguuran::KIND) {
+            if let Some(Loaded::Got { quote, .. }) = self.boards.get(tab.kind) {
+                out.extend(
+                    (quote.board.rows.iter())
+                        .map(|r| (market::favourite_key(tab, &r.id), r.name.clone())),
+                );
+            }
+        }
+        out
     }
 
     /// Whether the Kalguuran gems' tab has an answer that a newly found
@@ -606,6 +647,9 @@ impl Market {
         if self.tab == FLIPS {
             return self.flips.settled();
         }
+        if self.tab == CHARTS {
+            return self.charts.settled();
+        }
         if self.tab == LIVE {
             return self
                 .live
@@ -675,6 +719,7 @@ fn tab_name(tab: usize) -> &'static str {
         SHOP => "My shop",
         STASH => "Stash search",
         FLIPS => "Flips",
+        CHARTS => "Price charts",
         i => TABS.get(i).map_or("Market at a glance", |t| t.label),
     }
 }
@@ -712,6 +757,13 @@ pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> 
             .clicked()
         {
             m.show_tab(FAVOURITES);
+        }
+        if ui
+            .selectable_label(picked(CHARTS), "Price charts")
+            .on_hover_text("What an item cost, and how many were traded, each day this league")
+            .clicked()
+        {
+            m.show_tab(CHARTS);
         }
         if ui
             .selectable_label(picked(SHOP), "My shop")
@@ -788,6 +840,16 @@ pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> 
     }
     if m.tab == FLIPS {
         return super::flips::contents(ui, &mut m.flips, icons, height).or(used);
+    }
+    if m.tab == CHARTS {
+        let choices = m.chart_choices();
+        let waiting = TABS
+            .iter()
+            .filter(|t| t.kind != kalguuran::KIND)
+            .filter(|t| matches!(m.boards.get(t.kind), None | Some(Loaded::Asking)))
+            .count();
+        super::charts::contents(ui, &mut m.charts, &choices, waiting, icons, height);
+        return used;
     }
     if m.tab == FAVOURITES {
         return favourites(ui, m, &filter, icons, height).or(used);
@@ -1560,7 +1622,25 @@ fn board_grid(
                     }
                 }
                 match &r.sparkline {
-                    Some(trend) => chart(ui, trend, egui::vec2(48.0, 14.0), color),
+                    Some(trend) => {
+                        let small = chart(ui, trend, egui::vec2(48.0, 14.0), color);
+                        // The Runeshape rewards are other tabs' items, some
+                        // in stacks: poe.ninja has no page of one.
+                        if tab.kind != kalguuran::KIND {
+                            let small = small
+                                .interact(egui::Sense::click())
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Its price each day this league");
+                            let name = format!("Chart of {}", r.name);
+                            small.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, &name)
+                            });
+                            if small.clicked() {
+                                used =
+                                    Some(MarketUse::ShowChart(market::favourite_key(tab, &r.id)));
+                            }
+                        }
+                    }
                     None => {
                         ui.label("");
                     }

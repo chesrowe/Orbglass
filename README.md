@@ -17,7 +17,7 @@ way.
 **Trading**
 - **Price check:** press a key over an item to see what it would likely sell
   for, how sure that is, and the listings behind it.
-- **Market:** currency and item prices with charts, favourites and alerts.
+- **Market:** currency and item prices with charts by day (price and how many are traded), favourites and alerts.
 - **My shop:** which of your own listings ask too little or too much.
 - **Flips:** items and currency for sale well under their usual price.
 - **Stash search:** tick what you want and get the text for the game's search box.
