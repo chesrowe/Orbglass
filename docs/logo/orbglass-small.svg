@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Orbglass, for 16 to 24 pixels</title>
+  <!-- orbglass.svg drawn plainer for the tray: flat gold, a bigger orb, no marks and no halo,
+       because at 16 px a unit here is a sixteenth of a pixel and fine lines turn to mud.
+       The thin brown edge keeps the gold readable on a light taskbar. -->
+  <defs>
+    <radialGradient id="glass" gradientUnits="userSpaceOnUse" cx="146" cy="135" r="82.5">
+      <stop offset="0" stop-color="#f3e6ff"/><stop offset=".25" stop-color="#b58cff"/>
+      <stop offset=".6" stop-color="#4d2bb0"/><stop offset="1" stop-color="#130a35"/>
+    </radialGradient>
+  </defs>
+  <path d="M178.8 17.100A122 122 0 1 0 238.9 77.200A96 96 0 1 1 178.8 17.100Z" fill="#eeb04a" stroke="#8a5a1c" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="146" cy="112" r="66" fill="url(#glass)"/>
+  <path d="M93.7 104.700A52.8 52.8 0 0 1 157 60.400A67.3 67.3 0 0 0 93.7 104.700Z" fill="#fff" opacity=".95"/>
+</svg>

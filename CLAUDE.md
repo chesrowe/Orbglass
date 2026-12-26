@@ -423,7 +423,7 @@ fixtures/boss_watch/ a boss's bar and the "Map Completed" notice (drawn)
 fixtures/recap/   the game's Death Summary, cut from Ches's screenshot (recorded)
 fixtures/pob/     a Path of Building build and a GGG character answer (hand-written),
                   PoB 0.26.0's manifest.xml (recorded)
-docs/             spec.md, manual-checks.md; coverage.md: the running list of passives and
+docs/             spec.md, manual-checks.md; logo/: the logo (SVG); coverage.md: the running list of passives and
                   uniques the app counts, partly counts or misses (made by
                   scripts/coverage.py), coverage-notes.toml: what a person adds to it;
                   ui-art.md: the game's art for windows: how to use it, its colours
@@ -438,7 +438,7 @@ scripts/          mock_sites.py: stand-in trade site and poe.ninja;
                   harness_times.json: how long each takes on GitHub, to
                   share them out evenly over its machines;
                   fake_client_log.py: lines in Client.txt's format;
-                  draw_icon.py: draws the icon (Pillow), every size;
+                  draw_icon.py: makes the icon, every size, from docs/logo/;
                   coverage.py: makes docs/coverage.md, and its page
                   (coverage_page.html);
                   package.ps1: the release zip;
