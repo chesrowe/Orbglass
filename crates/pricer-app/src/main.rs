@@ -84,7 +84,7 @@ pub const NOT_AFFILIATED: &str =
 #[command(
     name = "poe2-pricer",
     version,
-    about = "Price-check Path of Exile 2 items",
+    about = "Orbglass: an overlay for Path of Exile 2 (prices, builds, crafting, progress)",
     after_help = NOT_AFFILIATED
 )]
 struct Cli {

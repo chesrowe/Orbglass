@@ -28,7 +28,7 @@ use crate::upgrade_watch::{Ask, Held, Looked, keep, kept, look, unix_now};
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
-const NOTE_TITLE: &str = "poe2-pricer: an upgrade";
+const NOTE_TITLE: &str = "Orbglass: an upgrade";
 /// How wide the note is, in points.
 const NOTE_WIDTH: f32 = 420.0;
 /// The least pause after a look the trade site's limits had no room for.

@@ -41,7 +41,9 @@ impl Asset {
 }
 
 /// The ending of the program's own file among a release's assets (beside
-/// the zip): `poe2-pricer-<version>-windows-x64.exe`.
+/// the zip): `Orbglass-<version>-windows-x64.exe`. Only the ending is looked
+/// for, so copies from when the app was called poe2-pricer find it too: never
+/// change the ending, or they stop updating.
 pub const EXE_SUFFIX: &str = "-windows-x64.exe";
 
 /// The program a release publishes for the updater: its Windows exe, with
@@ -269,14 +271,14 @@ mod tests {
         assert_eq!(exe_asset(&release), None);
         release.assets = vec![
             asset(
-                "poe2-pricer-0.2.0-windows-x64.zip",
+                "Orbglass-0.2.0-windows-x64.zip",
                 Some(&format!("sha256:{HEX}")),
             ),
-            asset("poe2-pricer-0.2.0-windows-x64.exe", None),
+            asset("Orbglass-0.2.0-windows-x64.exe", None),
         ];
         assert_eq!(exe_asset(&release), None, "no checksum, no install");
         release.assets.push(asset(
-            "poe2-pricer-0.2.0-windows-x64.exe",
+            "Orbglass-0.2.0-windows-x64.exe",
             Some(&format!("sha256:{}", HEX.to_uppercase())),
         ));
         let exe = exe_asset(&release).unwrap();

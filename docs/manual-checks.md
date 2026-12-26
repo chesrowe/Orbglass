@@ -552,7 +552,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       (`drivers_search_with_it` script, 2026-12-15). Whether the drivers
       make sense is a judgement.
 - [x] Packaging: `scripts/package.ps1` builds
-      `dist\poe2-pricer-0.1.0-windows-x64.zip` (the exe and README)
+      `dist\Orbglass-0.1.0-windows-x64.zip` (the exe and README)
       (2026-12-12).
 - [x] The release workflow: a merge to `main` commits "Version x.y.z" and
       publishes release vx.y.z with the zip; a docs-only merge makes none.

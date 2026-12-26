@@ -55,7 +55,7 @@ return {
 	config = {
 		{ after = "enemyIsBoss", var = "plagueStored", type = "count",
 			label = "Plague on the enemy (Plague Burst):", ifSkill = "Plague Burst",
-			tooltip = "Bursting Plague's Plague Burst deals Physical Damage equal to the Plague on the enemy that died (Poison from the supported skill adds its Damage per Second as Plague, up to 20% of the enemy's maximum Life).\nLeft empty: no burst damage here. The skill rotation works the Plague out itself.\n(Added by poe2-pricer: Path of Building doesn't model Plague yet.)",
+			tooltip = "Bursting Plague's Plague Burst deals Physical Damage equal to the Plague on the enemy that died (Poison from the supported skill adds its Damage per Second as Plague, up to 20% of the enemy's maximum Life).\nLeft empty: no burst damage here. The skill rotation works the Plague out itself.\n(Added by Orbglass: Path of Building doesn't model Plague yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Multiplier:PlagueStored", "BASE", val, "Config")
 			end },

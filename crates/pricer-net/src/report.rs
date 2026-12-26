@@ -55,7 +55,7 @@ pub async fn send(
     crate::user_agent(contact_email)?;
     http::install_crypto();
     let client = reqwest::Client::builder()
-        .user_agent(format!("poe2-pricer/{}", crate::VERSION))
+        .user_agent(format!("Orbglass/{}", crate::VERSION))
         .timeout(TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .build()

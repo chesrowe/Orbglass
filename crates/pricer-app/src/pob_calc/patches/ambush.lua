@@ -47,7 +47,7 @@ return {
 	config = {
 		{ after = "conditionOpeningBlow", var = "conditionAmbushing", type = "check",
 			label = "Is the hit Ambushing?", ifCond = "Ambushing",
-			tooltip = "An Attack is Ambushing if it is used while you are in Stealth and causes you to break Stealth.\nAny Hit from an Ambushing Attack is an Ambushing Hit.\n(Added by poe2-pricer: Path of Building doesn't read Ambushing yet.)",
+			tooltip = "An Attack is Ambushing if it is used while you are in Stealth and causes you to break Stealth.\nAny Hit from an Ambushing Attack is an Ambushing Hit.\n(Added by Orbglass: Path of Building doesn't read Ambushing yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Condition:Ambushing", "FLAG", true, "Config", { type = "Condition", var = "Combat" })
 			end },

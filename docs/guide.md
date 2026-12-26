@@ -1,8 +1,13 @@
-# The full guide
+# The full guide to Orbglass
 
 How every part of the app works, in detail. The short version, with the
 download, is the [README](../README.md); who the borrowed parts come from is
 in [CREDITS](../CREDITS.md).
+
+Orbglass was called poe2-pricer until December 2026. Its folders still are
+(`%APPDATA%\poe2-pricer`, `%LOCALAPPDATA%\poe2-pricer`), so nothing had to move,
+and so is the command below. From a download, type `Orbglass.exe` (or whatever
+your copy's file is called) in its place.
 
 **Contents**
 
@@ -36,9 +41,9 @@ in [CREDITS](../CREDITS.md).
 
 ## Installing
 
-Unzip `poe2-pricer-<version>-windows-x64.zip` (from a release, or made with
+Unzip `Orbglass-<version>-windows-x64.zip` (from a release, or made with
 `pwsh scripts\package.ps1`, which builds it into `dist\`) anywhere and run
-`poe2-pricer.exe`. The first run opens Settings: set a contact email (both
+`Orbglass.exe`. The first run opens Settings: set a contact email (both
 sites ask every tool for one) and save. For the build windows and the DPS
 numbers, also press Sign in under "Character import": the app imports the
 character you're playing and makes their build. Nothing else needs
@@ -47,9 +52,9 @@ installing, Path of Building included: the app fetches its own copy.
 **Updates install themselves.** A minute after start, and then every 30
 minutes, the app asks GitHub for the newest release (once the contact email is
 set). If there is a newer one, it downloads that release's
-`poe2-pricer-<version>-windows-x64.exe`, checks its size and SHA-256 against
+`Orbglass-<version>-windows-x64.exe`, checks its size and SHA-256 against
 what GitHub publishes, and puts it in place of the running exe (the old one
-is kept as `poe2-pricer.exe.old` until the next start deletes it). It then
+is kept as `Orbglass.exe.old` until the next start deletes it). It then
 restarts into the new version as soon as no price panel, Settings or Market
 window is open and no live alert is running. When it starts again, a small panel
 says "Updated to version x.y.z." and lists what changed: the "What's

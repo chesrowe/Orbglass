@@ -187,7 +187,7 @@ fn launch(
 ) -> Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("poe2-pricer")
+            .with_title("Orbglass")
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()
@@ -205,7 +205,7 @@ fn launch(
         ..Default::default()
     };
     eframe::run_native(
-        "poe2-pricer",
+        "Orbglass",
         options,
         Box::new(move |cc| {
             App::new(cc, config, paths, job, harness)
@@ -879,7 +879,7 @@ impl App {
         if config.contact().is_none() {
             app.open_settings();
         }
-        tracing::info!(hotkey = %config.hotkey, "poe2-pricer is running; the tray icon has its menu");
+        tracing::info!(hotkey = %config.hotkey, "Orbglass is running; the tray icon has its menu");
         Ok(app)
     }
 
@@ -4290,7 +4290,7 @@ fn tray(ctx: &egui::Context) -> (MenuIds, Option<TrayIcon>, Receiver<MenuEvent>)
         .ok();
     let mut builder = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip(format!("poe2-pricer {}", pricer_net::VERSION));
+        .with_tooltip(format!("Orbglass {}", pricer_net::VERSION));
     if let Some(icon) = icon {
         builder = builder.with_icon(icon);
     }

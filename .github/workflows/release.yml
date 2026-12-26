@@ -11,8 +11,8 @@ name: Release
 #      counts as the same; if main moved on since, the tests run).
 #   3. `windows` builds the overlay, at the same time as the tests.
 #   4. `publish` runs only once the build is there and no test failed: it makes
-#      release v<version> with poe2-pricer-<version>-windows-x64.zip, the
-#      bare poe2-pricer-<version>-windows-x64.exe (what the app's updater
+#      release v<version> with Orbglass-<version>-windows-x64.zip, the
+#      bare Orbglass-<version>-windows-x64.exe (what the app's updater
 #      installs, checked against the sha256 digest GitHub gives it), and
 #      notes from scripts/release_notes.py: "What's changed" from each
 #      merged PR's own "## What's changed" section (what a user notices),
@@ -202,7 +202,7 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.version }}
           target_commitish: ${{ needs.version.outputs.sha }}
-          name: poe2-pricer ${{ needs.version.outputs.version }}
+          name: Orbglass ${{ needs.version.outputs.version }}
           body: ${{ needs.version.outputs.notes }}
           fail_on_unmatched_files: true
           files: |

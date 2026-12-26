@@ -78,7 +78,7 @@ return {
 		},
 		["Modules/ConfigOptions.lua"] = {
 			{ find = [[label = "Total life pool of Sentinel of Radiance",]],
-				replace = [[label = "Your Shade's Life:", tooltip = "Perfect Crime: the Life of the Shade that takes part of each Hit for you.\nEmpty: worked out from the skill that makes your Shades (the weakest one's, if several do).\n(Added by poe2-pricer.)",]] },
+				replace = [[label = "Your Shade's Life:", tooltip = "Perfect Crime: the Life of the Shade that takes part of each Hit for you.\nEmpty: worked out from the skill that makes your Shades (the weakest one's, if several do).\n(Added by Orbglass.)",]] },
 		},
 	},
 	hooks = {

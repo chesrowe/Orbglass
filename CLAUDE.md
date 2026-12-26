@@ -1,4 +1,11 @@
-# CLAUDE.md: poe2-pricer
+# CLAUDE.md: Orbglass
+
+**The name:** Orbglass since 2026-12-26 (Ches's pick), poe2-pricer before. What a
+player reads says Orbglass. Kept under the old name on purpose, so that nobody
+loses anything: the folders (`paths.rs` says why), the cargo binary, the
+`POE2_PRICER_*` variables, and the loot filter's default file name (players have
+picked that file in the game). The updater finds a release's exe by its ending,
+`-windows-x64.exe`; never change that.
 
 A Windows price-check overlay for Path of Exile 2, in Rust. A hotkey copies
 the item under the cursor (the game's own Ctrl+Alt+C), the app parses it and
@@ -31,7 +38,7 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    trade response. On a 429 or an active penalty, stop all requests of that
    policy until `Retry-After` expires. Never retry in a loop. A wait over 10 s
    is refused ("Rate limited, try again in Ns"), never queued.
-5. **Every request names the app:** `User-Agent: poe2-pricer/<version>
+5. **Every request names the app:** `User-Agent: Orbglass/<version>
    (contact: <email>)`. No request is sent until `contact_email` is set.
 6. **Be gentle with poe.ninja.** Use ETags, keep answers on disk, refresh each
    one at most hourly, and send no more than about 30 requests an hour.

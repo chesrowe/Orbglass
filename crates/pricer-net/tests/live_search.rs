@@ -141,7 +141,7 @@ async fn new_listings_on_the_socket_are_fetched_and_reported() {
             (
                 "user-agent".to_owned(),
                 format!(
-                    "poe2-pricer/{} (contact: tester@example.com)",
+                    "Orbglass/{} (contact: tester@example.com)",
                     pricer_net::VERSION
                 )
             ),

@@ -33,7 +33,7 @@ return {
 	config = {
 		{ after = "darknessExpended", var = "multiplierShade", type = "count",
 			label = "Shades you have:", ifMult = "Shade",
-			tooltip = "Your Shades (3 at most, unless something raises the Shade Limit).\nEmpty: none, or your Shade Limit if your Shades last forever (Sorrowshroud).\n(Added by poe2-pricer: Path of Building doesn't count Shades yet.)",
+			tooltip = "Your Shades (3 at most, unless something raises the Shade Limit).\nEmpty: none, or your Shade Limit if your Shades last forever (Sorrowshroud).\n(Added by Orbglass: Path of Building doesn't count Shades yet.)",
 			apply = function(val, modList, enemyModList)
 				modList:NewMod("Multiplier:Shade", "BASE", val, "Config")
 				modList:NewMod("Condition:ShadeCountSet", "FLAG", true, "Config")

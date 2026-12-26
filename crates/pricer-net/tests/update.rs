@@ -200,3 +200,38 @@ async fn a_failed_download_is_an_error_and_no_contact_sends_nothing() {
         .unwrap_err();
     assert_eq!(e, pricer_net::NetError::NoContact);
 }
+
+/// If the repository is renamed on GitHub, copies that ask for it by its old
+/// name are sent on (301, to the repository's number), and must follow: that
+/// is how they go on updating. The release's exe has the app's new name and is
+/// still found.
+#[tokio::test]
+async fn a_renamed_repository_and_a_renamed_program_still_update() {
+    let github = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/repos/chesrowe/Poe2-price-checker/releases/latest"))
+        .respond_with(ResponseTemplate::new(301).insert_header(
+            "Location",
+            format!("{}/repositories/1/releases/latest", github.uri()),
+        ))
+        .expect(1)
+        .mount(&github)
+        .await;
+    let digest = format!("sha256:{}", "a".repeat(64));
+    Mock::given(method("GET"))
+        .and(path("/repositories/1/releases/latest"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tag_name": "v0.3.0", "html_url": "https://example.com/r/0.3.0", "body": "",
+            "assets": [{"name": "Orbglass-0.3.0-windows-x64.exe", "size": 3, "digest": digest,
+                        "browser_download_url": "https://example.com/Orbglass.exe"}]
+        })))
+        .expect(1)
+        .mount(&github)
+        .await;
+    let release = pricer_net::update::latest("tester@example.com", &github.uri())
+        .await
+        .unwrap()
+        .unwrap();
+    let exe = pricer_core::update::exe_asset(&release).unwrap();
+    assert_eq!(exe.name, "Orbglass-0.3.0-windows-x64.exe");
+}
