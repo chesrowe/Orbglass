@@ -225,6 +225,11 @@ pub fn sort(groups: &mut [Group], by: Sort) {
 pub struct Journal {
     #[serde(default)]
     pub runs: Vec<Run>,
+    /// The last waystone price checked in the hideout: the next map's
+    /// ([`Journal::told`]). Kept with the runs because nothing else knows it,
+    /// and an update restarts the app right there, in the hideout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Waystone>,
 }
 
 impl Journal {

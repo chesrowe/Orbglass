@@ -1574,8 +1574,13 @@ impl App {
         [
             // The note after a death waits for its picture.
             (self.deaths.noting(), "the note after a death"),
-            (self.upgrades.has_note(), "the upgrade watch's note"),
-            (self.market.flips.has_note(), "the flip finder's note"),
+            (self.upgrades.has_news(), "the upgrade watch's note"),
+            (self.market.flips.has_news(), "the flip finder's note"),
+            // Its start is known to nobody else. (Ten minutes at most: a
+            // clock running longer was forgotten.)
+            (self.boss_timer.showing_something(), "a boss being timed"),
+            // It goes on with its window closed.
+            (self.ask.busy(), "Claude's answer"),
             // A report under way would start over.
             (
                 self.build_win.history.patch.has_note() || self.build_win.history.patch.busy(),

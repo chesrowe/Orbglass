@@ -343,6 +343,14 @@ impl Upgrades {
         self.news.is_up()
     }
 
+    /// Whether there is a find to tell of, on screen or held back until a
+    /// town. A restart would forget it (the finds are kept, not which were
+    /// told of), so an update waits: half an hour at most, as an older find
+    /// isn't told of any more.
+    pub fn has_news(&self) -> bool {
+        self.has_note() || self.news.waiting() > 0
+    }
+
     pub fn close_note(&mut self) {
         self.news.close();
     }

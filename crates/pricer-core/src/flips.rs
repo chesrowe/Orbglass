@@ -110,6 +110,10 @@ const STEPS_A_MOD: u32 = 3;
 /// [`HUNTS`]', past the best there are.
 const START: u32 = 2;
 const STRICTEST: u32 = 8;
+/// How long a level found too strict is taken for one (seconds). Not for
+/// ever: a level with four rings in a league's first days has hundreds a week
+/// later, and the hunt would be left among the dross for the whole league.
+const TOO_STRICT_FOR: u64 = 24 * 3600;
 /// How long a rare waits its turn before it is let go: bought by then, or
 /// found again by the next hunt.
 const WAIT: u64 = 3600;
@@ -400,6 +404,9 @@ struct Strictness {
     /// The highest worth trying: one above it found hardly any, and without
     /// this the hunt would go back and forth between the two for ever.
     most: u32,
+    /// When that was found (unix seconds): see [`TOO_STRICT_FOR`].
+    #[serde(default)]
+    since: u64,
 }
 
 impl Default for Strictness {
@@ -407,6 +414,7 @@ impl Default for Strictness {
         Strictness {
             level: START,
             most: STRICTEST,
+            since: 0,
         }
     }
 }
@@ -932,9 +940,13 @@ impl Watch {
             if s.level > 0 {
                 s.level -= 1;
                 s.most = s.level;
+                s.since = r.now;
                 self.strict.insert(hunt.category.to_owned(), s);
             }
             return false;
+        }
+        if r.now.saturating_sub(s.since) >= TOO_STRICT_FOR {
+            s.most = STRICTEST;
         }
         let asks = by_ask(found.listings, r.rates);
         let typical = asks.get(asks.len() / 2).map(|(ask, _)| *ask);
@@ -1283,6 +1295,38 @@ mod tests {
         assert_eq!(w.level(hunt), START + 1);
         // Another kind has its own.
         assert_eq!(w.level(&HUNTS[1]), START);
+    }
+
+    /// In a league's first days there is next to nothing of a good roll. The
+    /// limit found then would keep the hunt among the dross ever after.
+    #[test]
+    fn a_hunt_that_was_too_strict_once_may_get_stricter_another_day() {
+        let rates = rates();
+        let hunt = &HUNTS[0];
+        let dross: Vec<_> = (0..10)
+            .map(|i| ring(&format!("a{i}"), 1.0, &GOOD))
+            .collect();
+        let mut w = Watch::default();
+        let mut found = |listings: &[FetchResult], total, now| {
+            let hunted = Hunted {
+                listings,
+                cheapest: true,
+                total,
+            };
+            w.hunted(
+                hunt,
+                &hunted,
+                &Rules {
+                    now,
+                    ..rules(&rates)
+                },
+            );
+            w.level(hunt)
+        };
+        assert_eq!(found(&dross[..4], 4, 1000), START - 1);
+        // Not back and forth between the two on the same day.
+        assert_eq!(found(&dross, 200, 1000 + 3600), START - 1);
+        assert_eq!(found(&dross, 200, 1000 + 25 * 3600), START);
     }
 
     #[test]
