@@ -106,9 +106,9 @@ impl Mechanic for Serpent {
     fn notes(&self, play: &Play<'_>, _cycles: usize, notes: &mut Vec<String>) {
         if self.kills > 0 && play.grid {
             notes.push(format!(
-                "Viper's Bite's serpent killed {} enemies: its bite reached {:.0}% more area by the end \
+                "Viper's Bite's serpent killed {}: its bite reached {:.0}% more area by the end \
                  (5% more for each, up to 50%).",
-                self.kills,
+                crate::words::enemies(self.kills as usize),
                 self.grown() * 100.0
             ));
         }

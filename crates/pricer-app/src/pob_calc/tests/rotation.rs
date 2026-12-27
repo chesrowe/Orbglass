@@ -3,6 +3,54 @@
 
 use super::*;
 
+/// A step whose settings PoB can't work with (a word where a number goes)
+/// is told as an error, and leaves the build as it was. The step's settings
+/// stayed in the build's Configuration instead: every later number counted
+/// them, and saving the build would have kept them.
+#[test]
+#[ignore]
+fn a_rotation_step_pob_fails_on_leaves_the_build_as_it_was() {
+    const LONG: Duration = Duration::from_secs(300);
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let mut calc = Calc::start(&pob, cache.path()).unwrap();
+    let at = calc
+        .load(&build)
+        .unwrap()
+        .skill_named("Fragmentation Rounds")
+        .unwrap();
+    // Everything PoB says of the build, its Configuration and the numbers.
+    let says = |calc: &mut Calc| -> (Value, Value) {
+        (
+            calc.ask(json!({ "op": "config" }), LONG).unwrap(),
+            calc.ask(json!({ "op": "stats" }), LONG).unwrap(),
+        )
+    };
+    let before = says(&mut calc);
+    // The first setting alone changes the numbers; the second fails.
+    let steps = json!([{ "group": at.group, "active": at.active, "variants": [
+        { "enemyLevel": 20, "multiplierCurrentLifePercentage": "lots" },
+    ] }]);
+    let e = calc
+        .ask(json!({ "op": "rotation", "steps": steps }), LONG)
+        .unwrap_err();
+    assert!(!format!("{e:#}").is_empty());
+    assert_eq!(says(&mut calc), before, "after the rotation itself");
+    // A try of it, as the passives' ranking and the optimizer make them:
+    // the ranking goes on without the rotation and says so.
+    let ranked = calc
+        .ask(
+            json!({ "op": "passives", "depth": 1, "rotation_steps": steps }),
+            LONG,
+        )
+        .unwrap();
+    assert!(ranked["rotation_problem"].is_string(), "{ranked}");
+    assert_eq!(says(&mut calc), before, "after a try of it");
+}
+
 /// A skill rotation with a step locked to weapon set 2, searched over
 /// both weapon sets: each step is worked out in the set its skill is
 /// used in, as the Skill rotation window works it out. The search
@@ -978,6 +1026,38 @@ fn a_copy_of_pobs_source_counts_poisons_on_the_enemy() {
         .filter_map(|t| t.outcome.stats_after.get(pricer_core::gems::ROTATION_DPS))
         .fold(0.0, |a: f64, b| a.max(*b));
     assert!(best > 1.3 * before, "{best} vs {before}");
+}
+
+/// Support gems for a rotation on a pack are ranked by what the whole pack
+/// takes, as the rotation itself is told: they went by its first enemy.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn gems_for_a_pack_are_ranked_by_the_whole_pack() {
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&find(&dir).unwrap(), cache.path()).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let b = calc.load(&build).unwrap().clone();
+    let main = b.skill_named("Fragmentation Rounds");
+    let mut info = calc.gems(main, None).unwrap();
+    let mut rotation = audit_rotation(&["Fragmentation Rounds"]);
+    rotation.pack = 5;
+    // Each hit reaches all of them.
+    rotation.steps[0].targets = 0;
+    let r = calc
+        .work_rotation_with(&b, &rotation, main, None)
+        .unwrap()
+        .result
+        .unwrap();
+    assert!(r.pack_dps > 1.5 * r.dps, "{} of {}", r.dps, r.pack_dps);
+    calc.rotate_gems(&mut info, main, &b, &rotation);
+    let base = info.stat_base[pricer_core::gems::ROTATION_DPS];
+    assert!(
+        (base - r.pack_dps).abs() <= 1e-6 * r.pack_dps,
+        "{base}, not {}",
+        r.pack_dps
+    );
 }
 
 /// Gems whose whole worth is Impales or Plague, which PoB doesn't have

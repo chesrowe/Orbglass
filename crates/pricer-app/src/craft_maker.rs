@@ -206,7 +206,9 @@ pub struct Maker {
     hand: Option<Session>,
     pub problem: Option<String>,
     priced: Option<Priced>,
-    costs_asked: bool,
+    /// The base whose currencies' prices were asked for, while they are:
+    /// another item can be brought before the answer comes.
+    costs_asked: Option<String>,
     /// What a Normal base costs, once the trade site has said.
     base_cost: Option<f64>,
     base_asked: Option<u64>,
@@ -238,7 +240,7 @@ impl Maker {
             hand: None,
             problem: None,
             priced: None,
-            costs_asked: false,
+            costs_asked: None,
             base_cost: None,
             base_asked: None,
             buy: Buy::NotAsked,
@@ -272,12 +274,15 @@ impl Maker {
     pub fn start_over(&mut self) {
         let (pause, open) = (self.pause, self.open);
         let priced = self.priced.take();
-        // The wait the trade site asked for outlives what was asked.
+        // The wait the trade site asked for outlives what was asked, and
+        // the currencies' prices on their way still come.
         let wait = self.not_before;
+        let costs_asked = self.costs_asked.take();
         *self = Maker {
             open,
             priced,
             not_before: wait,
+            costs_asked,
             count: self.count,
             ..Maker::new(pause)
         };
@@ -288,6 +293,19 @@ impl Maker {
         self.picks.clear();
         self.not_copied.clear();
         self.hand = None;
+        self.base_cost = None;
+        self.base_asked = None;
+        self.goal_changed();
+    }
+
+    /// The item level it should have (the box, or the item on its way).
+    pub fn set_level(&mut self, level: u32) {
+        if level == self.item_level {
+            return;
+        }
+        self.item_level = level;
+        // Its base is priced at this level: the price of another, or one
+        // still on its way, says nothing about it.
         self.base_cost = None;
         self.base_asked = None;
         self.goal_changed();
@@ -435,10 +453,7 @@ impl Maker {
         {
             // On its way. Its own level decides what it can roll, so the
             // next base should be as good.
-            if session.item.item_level != self.item_level {
-                self.item_level = session.item.item_level;
-                self.goal_changed();
-            }
+            self.set_level(session.item.item_level);
             if self.hand.as_ref().is_some_and(|h| h.item == session.item) {
                 return;
             }
@@ -487,10 +502,10 @@ impl Maker {
         }
         let base = self.base.clone()?;
         if !self.priced.as_ref().is_some_and(|p| p.holds(&base.name)) {
-            if self.costs_asked {
+            if self.costs_asked.is_some() {
                 return None;
             }
-            self.costs_asked = true;
+            self.costs_asked = Some(base.name.clone());
             let blank = Session::new(making::blank(&base, self.item_level), base);
             return Some(Ask::Costs(making::currencies(kit, &blank)));
         }
@@ -519,7 +534,7 @@ impl Maker {
 
     /// Something is out or due.
     fn asking(&self) -> bool {
-        self.costs_asked
+        self.costs_asked.is_some()
             || self.base_asked.is_some()
             || matches!(self.buy, Buy::Asking(_))
             || (!self.picks.is_empty()
@@ -532,15 +547,17 @@ impl Maker {
     }
 
     pub fn costs_answered(&mut self, result: Result<(Costs, Rates), Refused>) {
-        self.costs_asked = false;
+        let asked = self.costs_asked.take();
         match result {
             Ok((costs, rates)) => {
                 self.note = None;
-                if let Some(b) = &self.base {
+                // For the base they were asked for, not the one picked
+                // since: that one's own are asked for next.
+                if let Some(base) = asked {
                     self.priced = Some(Priced {
                         costs: Arc::new(costs),
                         rates,
-                        base: b.name.clone(),
+                        base,
                         at: Instant::now(),
                     });
                 }
@@ -617,7 +634,7 @@ impl Maker {
         !self.open
             || (self.waiting.is_none()
                 && (self.base.is_none()
-                    || (!self.costs_asked
+                    || (self.costs_asked.is_none()
                         && self.has_costs()
                         && !self.working()
                         && !self.asking())
@@ -662,6 +679,35 @@ impl Maker {
     }
 }
 
+/// The item level's box while it is typed in or dragged. The new level is
+/// used only once the box is let go: every change starts the sums over.
+#[derive(Debug, Clone, Copy, Default)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct LevelBox(Option<u32>);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl LevelBox {
+    /// What the box is drawn with, where `now` is the level in use. Not
+    /// `now` itself while another is typed: the box says a level only when it
+    /// differs from what it was drawn with, so typing back to `now` would go
+    /// unnoticed.
+    pub fn shown(self, now: u32) -> u32 {
+        self.0.unwrap_or(now)
+    }
+
+    /// The box holds `level` after this frame; `changing` while it is still
+    /// typed in or dragged. The level to use from here on, if it is another.
+    pub fn holds(&mut self, level: u32, now: u32, changing: bool) -> Option<u32> {
+        if level != self.shown(now) {
+            self.0 = Some(level);
+        }
+        if changing {
+            return None;
+        }
+        self.0.take().filter(|new| *new != now)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,6 +739,31 @@ mod tests {
             capped: false,
             worthless: false,
             basis: String::new(),
+        }
+    }
+
+    /// Each base has essences and bones of its own: prices asked for one
+    /// don't hold for the base picked while they were on their way, not
+    /// after starting over either.
+    #[test]
+    fn prices_that_come_after_another_base_was_picked_are_not_its_own() {
+        let kit = kit();
+        for start_over in [false, true] {
+            let mut m = Maker::new(Duration::ZERO);
+            m.open = true;
+            let iron = kit.data.bases[0].clone();
+            m.set_base(iron.clone());
+            assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))));
+            if start_over {
+                m.start_over();
+            }
+            m.set_base(BaseDef {
+                name: "Gold Ring".into(),
+                ..iron
+            });
+            m.costs_answered(Ok((costs(), rates())));
+            assert!(!m.has_costs(), "the Iron Ring's: {start_over}");
+            assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))), "its own");
         }
     }
 
@@ -741,6 +812,43 @@ mod tests {
         m.bring(ring(80, CHAOS));
         settle(&mut m, &kit);
         assert_eq!(steps(&m)[0].title, "The ring is done");
+    }
+
+    /// What a base costs goes by its item level: another level asks again,
+    /// and an answer for the level before isn't taken for the new one's.
+    #[test]
+    fn another_item_level_has_a_base_price_of_its_own() {
+        let kit = kit();
+        let mut m = Maker::new(Duration::ZERO);
+        m.open = true;
+        m.bring(ring(80, CHAOS));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))));
+        m.costs_answered(Ok((costs(), rates())));
+        // The next search is the base's, once what buying one costs is known.
+        let base_asked = |m: &mut Maker| loop {
+            settle(m, &kit);
+            match m.ask(&kit) {
+                Some(Ask::Buy(n, _)) => m.price_answered(n, Ok(None)),
+                Some(Ask::Price(n, item)) => return Some((n, item.item_level)),
+                _ => return None,
+            }
+        };
+        let (old, level) = base_asked(&mut m).unwrap();
+        assert_eq!(level, Some(80));
+        // Changed while that is on its way.
+        m.set_level(75);
+        let (n, level) = base_asked(&mut m).unwrap();
+        assert_eq!(level, Some(75));
+        m.price_answered(old, Ok(Some(worth(8.0))));
+        assert_eq!(m.base_cost, None);
+        m.price_answered(n, Ok(Some(worth(3.0))));
+        assert_eq!(m.base_cost, Some(3.0));
+        assert_eq!(base_asked(&mut m), None);
+        // Changed once it is known, by the item on its way as well.
+        m.bring(ring(82, CHAOS));
+        let (_, level) = base_asked(&mut m).unwrap();
+        assert_eq!(level, Some(82));
     }
 
     /// A roll from before a patch still names its tier; a modifier nothing
@@ -817,5 +925,21 @@ mod tests {
         // Another item doesn't get around the wait.
         m.start_over();
         assert!(m.wake().is_some());
+    }
+
+    /// Typing the level that is already in use goes past others on the way
+    /// ("8", then "82"). The box once kept the last one that differed, so
+    /// typing 82 over 82 made it level 8.
+    #[test]
+    fn the_same_level_typed_again_changes_nothing() {
+        let mut held = LevelBox::default();
+        assert_eq!(held.holds(8, 82, true), None);
+        assert_eq!(held.holds(82, 82, true), None);
+        assert_eq!(held.holds(held.shown(82), 82, false), None);
+        // Another level is used once the box is let go, and only once.
+        assert_eq!(held.holds(7, 82, true), None);
+        assert_eq!(held.holds(75, 82, true), None);
+        assert_eq!(held.holds(held.shown(82), 82, false), Some(75));
+        assert_eq!(held.holds(held.shown(75), 75, false), None);
     }
 }

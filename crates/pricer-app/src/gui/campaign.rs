@@ -11,12 +11,17 @@ use std::time::Duration;
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::campaign::{Bonus, Book, CampaignData, Character, QuestItem, Tracker};
 
+use crate::campaign::GameFolder;
+
 use super::panel::{BAD, MUTED, PRICE};
 
 pub const WINDOW_TITLE: &str = "Campaign";
 
 /// How often the log is looked at for new lines.
 const POLL: Duration = Duration::from_secs(1);
+
+/// How long before the game's tables are tried again after a failure.
+const RETRY_DATA: Duration = Duration::from_secs(600);
 
 /// The row of the area the player is in.
 const HERE: Color32 = Color32::from_rgb(120, 200, 120);
@@ -78,7 +83,7 @@ impl Campaign {
     pub fn start(
         &mut self,
         ctx: &egui::Context,
-        game_dir: String,
+        folder: GameFolder,
         cache_dir: PathBuf,
         save: bool,
         contact: Option<String>,
@@ -90,7 +95,7 @@ impl Campaign {
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("campaign".into())
-            .spawn(move || follow(&known, &ctx, &game_dir, &cache_dir, save, contact));
+            .spawn(move || follow(&known, &ctx, &folder, &cache_dir, save, contact));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "the campaign tracker didn't start");
         }
@@ -224,7 +229,7 @@ fn share_ticks(from: &Tracker, to: &mut Tracker) {
 fn follow(
     known: &Mutex<Known>,
     ctx: &egui::Context,
-    game_dir: &str,
+    folder: &GameFolder,
     cache_dir: &std::path::Path,
     save: bool,
     contact: Option<String>,
@@ -235,15 +240,20 @@ fn follow(
         k.failed = failed;
         ctx.request_repaint();
     };
-    let data = match crate::campaign::load_data(game_dir, cache_dir) {
-        Ok(d) => Arc::new(d),
-        Err(e) => {
-            tracing::warn!(error = format!("{e:#}"), "no campaign tracker");
-            set_status(
-                Some(format!("Can't read the game's quest rewards: {e:#}")),
-                true,
-            );
-            return;
+    let data = loop {
+        let game_dir = folder.get();
+        match crate::campaign::load_data(&game_dir, cache_dir) {
+            Ok(d) => break Arc::new(d),
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "no campaign tracker");
+                set_status(
+                    Some(format!("Can't read the game's quest rewards: {e:#}")),
+                    true,
+                );
+                // Tried again with another folder, or now and then: the game
+                // may have been installed or updating meanwhile.
+                folder.wait_for_another(&game_dir, RETRY_DATA);
+            }
         }
     };
     let mut tracker = crate::campaign::load_state(cache_dir);
@@ -273,6 +283,7 @@ fn follow(
     ctx.request_repaint();
     let mut said_missing = false;
     loop {
+        let game_dir = &folder.get();
         let Some(log) = crate::campaign::find_log(game_dir) else {
             if !std::mem::replace(&mut said_missing, true) {
                 set_status(
@@ -280,7 +291,7 @@ fn follow(
                     true,
                 );
             }
-            std::thread::sleep(POLL * 10);
+            folder.wait_for_another(game_dir, POLL * 10);
             continue;
         };
         // Ticks by hand made meanwhile are in the shared copy.
@@ -682,4 +693,46 @@ fn item_row(
         }
     });
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The game's files couldn't be read (another folder set, no install
+    /// found): the folder saved in the Settings is tried. The tracker had
+    /// given up for good.
+    #[test]
+    fn a_game_folder_set_later_is_read() {
+        let (cache, first, second) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        let name = |d: &tempfile::TempDir| d.path().display().to_string();
+        let folder = GameFolder::new(&name(&first));
+        let mut c = Campaign::new(false);
+        c.start(
+            &egui::Context::default(),
+            folder.clone(),
+            cache.path().to_path_buf(),
+            false,
+            None,
+        );
+        // Neither holds the game: what is said names the folder tried.
+        let says = |dir: &str| {
+            let since = std::time::Instant::now();
+            while since.elapsed() < Duration::from_secs(15) {
+                let status = c.known.lock().unwrap().status.clone();
+                if status.is_some_and(|s| s.contains(dir)) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(says(&name(&first)));
+        folder.set(&name(&second));
+        assert!(says(&name(&second)));
+    }
 }

@@ -1217,7 +1217,7 @@ fn setup_line(ask: &OptimizeRequest) -> String {
         let mut b: Vec<String> = by_budget
             .iter()
             .map(|(v, slots)| {
-                let v = pricer_core::pob::thousands(*v);
+                let v = ask.budget_text(*v);
                 if slots.len() > 3 {
                     format!("{v} each for {} slots", slots.len())
                 } else {
@@ -1226,10 +1226,7 @@ fn setup_line(ask: &OptimizeRequest) -> String {
             })
             .collect();
         if ask.budget > 0.0 {
-            b.push(format!(
-                "others {}",
-                pricer_core::pob::thousands(ask.budget)
-            ));
+            b.push(format!("others {}", ask.budget_text(ask.budget)));
         }
         b.join(", ")
     };
@@ -1358,11 +1355,7 @@ fn find_body(
         let busy = o.editing > 0 || !o.edits.is_empty();
         if ui
             .add_enabled(hold.is_none() && !busy, egui::Button::new("Put in plan"))
-            .on_hover_text(format!(
-                "Make its {} changes in the build's plan to try it; save or drop the plan after. \
-                 The search goes on meanwhile",
-                info.moves.len()
-            ))
+            .on_hover_text(pricer_core::words::put_in_plan(info.moves.len()))
             .on_disabled_hover_text(hold.unwrap_or("Being put in your plan"))
             .clicked()
         {

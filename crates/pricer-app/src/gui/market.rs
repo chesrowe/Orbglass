@@ -331,6 +331,16 @@ impl Market {
         self.filter.clear();
     }
 
+    /// Shows the Market window at tab `tab`, whatever way it was: closed, on
+    /// another tab or in a search. For a button elsewhere that says "see it
+    /// there" (a live alert, the waystone's Stash search, a flip's note).
+    pub fn bring_up(&mut self, tab: usize, fold: &mut super::title_bar::Fold) {
+        self.open = true;
+        // Folded up, only its title bar would come to the front.
+        fold.open_out();
+        self.show_tab(tab);
+    }
+
     /// Boards for these settings from now on: another league or display
     /// currency drops the boards loaded (they are asked for again), so the
     /// tabs never show the old league's prices and the price-move alerts
@@ -374,6 +384,23 @@ impl Market {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Why some of `tabs` have nothing to show: poe.ninja's error, in a line,
+    /// and which they are. For the lists made of several tabs, which would
+    /// otherwise look as if there were no such item.
+    fn failure(&self, tabs: &[&'static Tab]) -> Option<String> {
+        let failed = |t: &&&Tab| matches!(self.boards.get(t.kind), Some(Loaded::Failed { .. }));
+        let which: Vec<&str> = tabs.iter().filter(failed).map(|t| t.label).collect();
+        let error = tabs.iter().find_map(|t| match self.boards.get(t.kind) {
+            Some(Loaded::Failed { error, .. }) => Some(error),
+            _ => None,
+        })?;
+        Some(if which.len() == TABS.len() {
+            format!("No prices: {error}")
+        } else {
+            format!("No prices for {}: {error}", which.join(", "))
+        })
     }
 
     /// A tab's answer, made with the settings `made_for` (`None`: no pricer
@@ -1121,6 +1148,13 @@ fn favourites(
             ui.label("Asking poe.ninja...");
         });
     }
+    if let Some(why) = m.failure(&m.favourite_tabs()) {
+        ui.label(RichText::new(why).color(BAD));
+        // Nothing but the error to show: no "Nothing here." under it.
+        if rows.is_empty() {
+            return None;
+        }
+    }
     board(ui, &rows, filter, &m.favourites, icons, height)
 }
 
@@ -1369,10 +1403,14 @@ fn search(
             );
         });
     }
+    let failure = m.failure(&TABS.iter().collect::<Vec<_>>());
+    if let Some(why) = &failure {
+        ui.label(RichText::new(why).color(BAD));
+    }
     let rows = search_rows(m, filter);
     let checks = matching_checks(&m.history, filter);
     if rows.is_empty() && checks.is_empty() {
-        if waiting == 0 {
+        if waiting == 0 && failure.is_none() {
             ui.label(RichText::new("Nothing on any tab holds that.").color(MUTED));
         }
         return None;
@@ -1516,14 +1554,17 @@ fn rewards_header(ui: &mut Ui, quote: &MarketQuote, rewards: &runeshape::Status,
     list(
         "gems unpriced",
         format!(
-            "{} gems still to price, about one a minute",
-            gems.unpriced.len()
+            "{} still to price, about one a minute",
+            pricer_core::words::count(gems.unpriced.len(), "gem")
         ),
         &gems.unpriced,
     );
     list(
         "gems none listed",
-        format!("{} gems with none on sale", gems.none_listed.len()),
+        format!(
+            "{} with none on sale",
+            pricer_core::words::count(gems.none_listed.len(), "gem")
+        ),
         &gems.none_listed,
     );
     list(
@@ -1736,6 +1777,17 @@ mod tests {
     }
 
     #[test]
+    fn a_button_that_shows_a_tab_opens_out_a_folded_market() {
+        let mut m = market();
+        let mut fold = super::super::title_bar::Fold::folded_up();
+        m.open = true;
+        m.bring_up(STASH, &mut fold);
+        assert!(m.open);
+        assert_eq!(m.tab, STASH);
+        assert!(!fold.folded(), "only its title bar is to be seen");
+    }
+
+    #[test]
     fn new_listings_go_first_are_counted_and_only_the_latest_kept() {
         use pricer_net::live::Event;
         let mut a = LiveAlert::new(1, "t".into(), "Q".into(), "u".into());
@@ -1775,6 +1827,63 @@ mod tests {
         a.stop(None);
         a.heard(a.run, Event::Found(vec![fetched("S#2", 1.0)]));
         assert!(matches!(a.state, LiveState::Ended(None)));
+    }
+
+    /// The words `contents` draws.
+    fn words(m: &mut Market) -> String {
+        fn add(shape: &egui::Shape, out: &mut String) {
+            match shape {
+                egui::Shape::Text(t) => {
+                    out.push_str(t.galley.text());
+                    out.push('\n');
+                }
+                egui::Shape::Vec(all) => all.iter().for_each(|s| add(s, out)),
+                _ => {}
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut icons = Icons::new(std::path::PathBuf::new());
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            contents(ui, m, &mut icons, 600.0);
+        });
+        let mut out = String::new();
+        for s in &output.shapes {
+            add(&s.shape, &mut out);
+        }
+        // egui panics when a frame's textures are dropped unlooked at.
+        output.textures_delta.clear();
+        out
+    }
+
+    /// poe.ninja down: the favourites and the search say so, as a tab of
+    /// its own does. They said "Nothing here." and "Nothing on any tab
+    /// holds that.", as if there were no such item.
+    #[test]
+    fn favourites_and_search_say_when_poe_ninja_failed() {
+        let mut m = market();
+        m.favourites = vec![format!("{}:divine", TABS[0].kind)];
+        assert!(market::favourite(&m.favourites[0]).is_some());
+        for tab in TABS {
+            let failed = Loaded::Failed {
+                error: "poe.ninja is down".into(),
+                at: Instant::now(),
+            };
+            m.boards.insert(tab.kind, failed);
+        }
+        m.tab = FAVOURITES;
+        let said = words(&mut m);
+        assert!(said.contains("poe.ninja is down"), "{said}");
+        assert!(!said.contains("Nothing here"), "{said}");
+        m.filter = "divine".into();
+        let said = words(&mut m);
+        assert!(said.contains("poe.ninja is down"), "{said}");
     }
 
     /// The open list of the Price charts is made of every board.

@@ -7,6 +7,7 @@
 
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -168,6 +169,47 @@ pub fn load_data(game_dir: &str, cache_dir: &Path) -> Result<CampaignData> {
     let cached = Cached { source, data };
     icons::write_atomically(&path, &serde_json::to_vec(&cached)?)?;
     Ok(cached.data)
+}
+
+/// The game folder set in the Settings, shared with the threads that follow
+/// the game's log. They live as long as the app: handed the folder as it was
+/// at the start, they told the player to set it in the Settings and then
+/// never looked at what was set.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Default)]
+pub struct GameFolder(Arc<(Mutex<String>, Condvar)>);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl GameFolder {
+    pub fn new(dir: &str) -> GameFolder {
+        let folder = GameFolder::default();
+        folder.set(dir);
+        folder
+    }
+
+    /// The Settings were saved: whoever waits for another folder is woken.
+    pub fn set(&self, dir: &str) {
+        let (now, changed) = &*self.0;
+        let mut now = now.lock().unwrap_or_else(PoisonError::into_inner);
+        if *now != dir {
+            dir.clone_into(&mut now);
+            changed.notify_all();
+        }
+    }
+
+    pub fn get(&self) -> String {
+        let (now, _) = &*self.0;
+        now.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Waits until the folder is another than `seen`, at most `time`.
+    pub fn wait_for_another(&self, seen: &str, time: Duration) {
+        let (now, changed) = &*self.0;
+        let now = now.lock().unwrap_or_else(PoisonError::into_inner);
+        let waited = changed.wait_timeout_while(now, time, |now| now == seen);
+        // Only the waiting is wanted; a poisoned lock is no harm to a name.
+        drop(waited);
+    }
 }
 
 /// The log to follow: [`LOG_VAR`]'s, else the configured install's, else

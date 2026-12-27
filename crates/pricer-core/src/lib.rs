@@ -84,6 +84,7 @@ pub mod update;
 pub mod upgrade_watch;
 pub mod versus;
 pub mod waystone;
+pub mod words;
 
 pub use config::{Config, ConfigError, ListingStatus};
 pub use item::ParsedItem;

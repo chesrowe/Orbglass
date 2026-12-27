@@ -19,6 +19,7 @@ use quick_xml::events::{BytesStart, Event};
 use serde::{Deserialize, Serialize};
 
 use crate::pob::{PobError, PobItem};
+use crate::words::count;
 
 /// What makes a character what it is, out of a build's text: not PoB's
 /// numbers, nor its window's state, which differ from save to save.
@@ -382,14 +383,6 @@ fn skill_changes(a: &Facts, b: &Facts, out: &mut Vec<Change>) {
         gone.into_iter()
             .map(|s| Change::SkillGone { skill: s.name }),
     );
-}
-
-/// `2 passives`.
-fn count(n: usize, what: &str) -> String {
-    match n {
-        1 => format!("1 {what}"),
-        n => format!("{n} {what}s"),
-    }
 }
 
 /// The changes in a few words, for a line of the list: `Level 92, new Ring,

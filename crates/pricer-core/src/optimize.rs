@@ -408,6 +408,23 @@ impl OptimizeRequest {
         self.budget > 0.0 || self.slot_budgets.values().any(|b| *b > 0.0)
     }
 
+    /// A budget of this search in words, with its currency (`500 ex`,
+    /// `0.4 div`). Until the 2026-12-26 audit a kept long search's budgets
+    /// were whole numbers of nothing in particular: 0.4 divine read "0".
+    pub fn budget_text(&self, amount: f64) -> String {
+        // The window sends "nothing" as the least number there is: zero would
+        // mean no limit.
+        let amount = if amount < 1e-6 { 0.0 } else { amount };
+        if self.currency.is_empty() {
+            return crate::price::amount_text(amount);
+        }
+        crate::price::Money {
+            amount,
+            currency: self.currency.clone(),
+        }
+        .to_string()
+    }
+
     /// Whether poe.ninja's prices are wanted: some kind of change that a
     /// slot's budget holds by them is ticked. That is PoB's uniques (gear,
     /// flasks and charms, jewels), an anoint's emotions, the socketables,
@@ -570,6 +587,10 @@ pub struct OptimizeInfo {
     /// Stopped by the app before it was done.
     #[serde(default)]
     pub stopped: bool,
+    /// Path of Building failed in the middle of it, so nobody stopped it: this is
+    /// the best it had found by then (`broke_off`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut_short: bool,
     /// What the search was trying when it last said (`gems`, `uniques`,
     /// `rares`, `jewels`, `flasks`, `anoints`, `socketables`,
     /// `passives`), while it runs: the window's progress line names it.
@@ -1231,6 +1252,8 @@ pub enum Ending {
     Stopped,
     /// The time limit ran out; more might have been found.
     OutOfTime,
+    /// A fault ended it, not the player; more might have been found.
+    CutShort,
 }
 
 impl Move {
@@ -1517,13 +1540,23 @@ impl OptimizeInfo {
 
     /// How the search ended (see [`Ending`]).
     pub fn ending(&self) -> Ending {
-        if self.stopped {
+        if self.cut_short {
+            Ending::CutShort
+        } else if self.stopped {
             Ending::Stopped
         } else if self.out_of_time {
             Ending::OutOfTime
         } else {
             Ending::Finished
         }
+    }
+
+    /// Marks this as the best so far of a search that a fault ended. Until the
+    /// 2026-12-26 audit it only counted as stopped, and the window said
+    /// "Stopped by you" beside the fault.
+    pub fn broke_off(&mut self) {
+        self.stopped = true;
+        self.cut_short = true;
     }
 
     /// Where the moves' scores start from.
@@ -2730,5 +2763,26 @@ mod tests {
         // As the window and CLI send it, and the defaults read back.
         let back: WeaponSets = serde_json::from_str(r#"{"skill": "Viper Strike"}"#).unwrap();
         assert_eq!((back.goal.as_str(), back.weight), ("damage", 0.5));
+    }
+
+    #[test]
+    fn a_search_a_fault_ended_isnt_said_to_be_stopped_by_the_player() {
+        let mut best = OptimizeInfo::default();
+        best.broke_off();
+        assert_eq!(best.ending(), Ending::CutShort);
+    }
+
+    #[test]
+    fn a_searchs_budget_says_its_currency_and_keeps_its_tenths() {
+        let ask = |currency: &str| OptimizeRequest {
+            currency: currency.into(),
+            ..Default::default()
+        };
+        assert_eq!(ask("divine").budget_text(0.4), "0.4 div");
+        assert_eq!(ask("exalted").budget_text(1500.0), "1500 ex");
+        // What the window sends for a budget of nothing.
+        assert_eq!(ask("exalted").budget_text(f64::MIN_POSITIVE), "0 ex");
+        // Searches kept from before the currency was.
+        assert_eq!(ask("").budget_text(12.0), "12");
     }
 }

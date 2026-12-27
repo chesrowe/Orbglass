@@ -2743,20 +2743,23 @@ function changes.minion(b, c)
 	if not skill or not src then error("the main skill has no minions", 0) end
 	local choices = minion_choices(b)
 	if not choices then error("the main skill has no minions to pick", 0) end
+	-- Both are checked before either is changed (a refused edit changes nothing).
+	local picked
 	if c.minion ~= nil then
-		local found = false
 		for _, m in ipairs(choices.minions) do
-			if m.id == c.minion or m.label == c.minion then
-				src.skillMinion = m.id
-				src.skillMinionCalcs = m.id
-				found = true
-			end
+			if m.id == c.minion or m.label == c.minion then picked = m.id end
 		end
-		if not found then error("the main skill has no minion " .. tostring(c.minion), 0) end
+		if not picked then error("the main skill has no minion " .. tostring(c.minion), 0) end
+	end
+	local n = tonumber(c.skill) or 0
+	if c.skill ~= nil and (n < 1 or n > #choices.skills) then
+		error("the minion has no skill " .. tostring(c.skill), 0)
+	end
+	if picked then
+		src.skillMinion = picked
+		src.skillMinionCalcs = picked
 	end
 	if c.skill ~= nil then
-		local n = tonumber(c.skill) or 0
-		if n < 1 or n > #choices.skills then error("the minion has no skill " .. tostring(c.skill), 0) end
 		src.skillMinionSkill = n
 		src.skillMinionSkillCalcs = n
 	end
@@ -2768,11 +2771,11 @@ end
 function changes.group(b, c)
 	local group = (b.skillsTab.socketGroupList or {})[tonumber(c.group) or 0]
 	if not group then error("the build has no skill group " .. tostring(c.group), 0) end
-	if c.enabled ~= nil then group.enabled = c.enabled and true or false end
-	if c.full_dps ~= nil then group.includeInFullDPS = c.full_dps and true or false end
-	if type(c.label) == "string" then group.label = c.label end
 	-- The weapon sets it is used in (PoB keeps set1..set3, false for a set
-	-- left out); at least one, as PoB's own choice always has.
+	-- left out); at least one, as PoB's own choice always has. Checked
+	-- before anything is changed: a refused edit must change nothing, as it
+	-- gets no undo step (audit, 2026-12-26).
+	local on
 	if type(c.weapon_sets) == "table" and #c.weapon_sets > 0 then
 		-- PoB would quietly put these two kinds back as they were (its own
 		-- boxes are greyed out): say so instead, so a plan or an agent
@@ -2783,12 +2786,17 @@ function changes.group(b, c)
 		elseif fixed == "spirit" then
 			error("this skill reserves Spirit in every weapon set: it has to be on in all of them", 0)
 		end
-		local on = {}
+		on = {}
 		for _, set in ipairs(c.weapon_sets) do
 			set = tonumber(set)
 			if not set or set < 1 or set > 3 then error("weapon sets are 1 to 3", 0) end
 			on[set] = true
 		end
+	end
+	if c.enabled ~= nil then group.enabled = c.enabled and true or false end
+	if c.full_dps ~= nil then group.includeInFullDPS = c.full_dps and true or false end
+	if type(c.label) == "string" then group.label = c.label end
+	if on then
 		-- A set the build doesn't have (the third, for most) keeps its
 		-- tick unless asked for, as in PoB: turned off unseen, it would
 		-- leave the skill off that set if the build ever gets it.
@@ -2820,6 +2828,9 @@ function changes.add_gem(b, c)
 	local tab = b.skillsTab
 	local groups = tab.socketGroupList
 	local g = tonumber(c.group) or 0
+	-- Found before the new group is made: a gem PoB doesn't know left an
+	-- empty group in the build, with no undo step (audit, 2026-12-26).
+	local gemData = gem_named(b, c.name)
 	local group
 	if g == 0 then
 		group = { label = "", enabled = true, gemList = { } }
@@ -2829,7 +2840,6 @@ function changes.add_gem(b, c)
 		if not group then error("the build has no skill group " .. tostring(c.group), 0) end
 		if group.source then error("that group comes from an item", 0) end
 	end
-	local gemData = gem_named(b, c.name)
 	local gem = {
 		nameSpec = gemData.name, gemId = gemData.id, skillId = gemData.grantedEffectId,
 		-- PoE2's support gems have no quality (PoB's default is a PoE1 habit).
@@ -6505,6 +6515,11 @@ make_rotation_dps = function(b, rot_steps)
 		-- (rotation.rs): PoB's Speed must be the skill's own, not lowered
 		-- by the glory patch's single-skill guess.
 		quiet_hooks.glory_speed = true
+		-- Puts back what the step being worked out changed (its settings, the
+		-- gem's part), should PoB fail on it before the step does so itself:
+		-- left in, they'd count in every number after, and be saved with the
+		-- build.
+		local settings_back, part_back = nil, nil
 		local ok, err = pcall(function()
 			for i, step in ipairs(rot_steps) do
 				local g = tonumber(step.group) or 0
@@ -6514,7 +6529,7 @@ make_rotation_dps = function(b, rot_steps)
 					goto next_step
 				end
 				local variants = setmetatable({}, { __jsontype = "array" })
-				local put_back = use_part(rot_effect[i], step.part)
+				part_back = use_part(rot_effect[i], step.part)
 				if grp and actives_were[g] == nil then actives_were[g] = grp.mainActiveSkill or false end
 				if grp then grp.mainActiveSkill = tonumber(step.active) or 1 end
 				local list = step.variants
@@ -6529,6 +6544,9 @@ make_rotation_dps = function(b, rot_steps)
 					end
 					heard.asked = {}
 					local was, changed = {}, false
+					settings_back = function()
+						for var, old in pairs(was) do rot_input[var] = old.value end
+					end
 					for var, value in pairs(overrides) do
 						if pcall(config_var, var) then
 							was[var] = { value = rot_input[var] }
@@ -6568,13 +6586,15 @@ make_rotation_dps = function(b, rot_steps)
 						variants[v] = { name = "(gone)", use_time = 0, hit = 0,
 							ailments = setmetatable({}, { __jsontype = "array" }) }
 					end
-					for var, old in pairs(was) do rot_input[var] = old.value end
+					settings_back()
+					settings_back = nil
 					heard.poisons = nil
 					if changed then tab:BuildModList() end
 					done[#done + 1] = { overrides = overrides, asked = heard.asked, numbers = variants[v] }
 					::next_variant::
 				end
-				put_back()
+				part_back()
+				part_back = nil
 				answers[i] = { variants = variants }
 				::next_step::
 			end
@@ -6582,6 +6602,11 @@ make_rotation_dps = function(b, rot_steps)
 		quiet_hooks.extra_ailments = nil
 		quiet_hooks.glory_speed = nil
 		heard.poisons = nil
+		if settings_back then
+			settings_back()
+			tab:BuildModList()
+		end
+		if part_back then part_back() end
 		for g, active in pairs(actives_were) do groups[g].mainActiveSkill = active or nil end
 		if not ok then error(err, 0) end
 		reply({ ok = true, rotation_numbers = true, steps = answers })
@@ -10208,9 +10233,16 @@ function full_rage.optimize(req)
 					if tried > 0 and not gains[name] and not explained[name] then
 						explained[name] = true
 						local whys = {}
-						for why, n in pairs(refused or {}) do whys[#whys + 1] = string.format("%d would lower %s", n, why) end
+						-- One listing is said as one ("none of the 1
+						-- listings" read as a mistake).
+						local one = tried == 1
+						for why, n in pairs(refused or {}) do
+							whys[#whys + 1] = string.format("%s would lower %s", one and "it" or n, why)
+						end
 						table.sort(whys)
-						notes[#notes + 1] = string.format("%s: none of the %d listings did better%s.", name, tried,
+						local none = one and "the one listing did no better"
+							or string.format("none of the %d listings did better", tried)
+						notes[#notes + 1] = string.format("%s: %s%s.", name, none,
 							#whys > 0 and " (" .. table.concat(whys, ", ") .. ")" or "")
 					end
 				end
@@ -11046,6 +11078,10 @@ function full_rage.optimize(req)
 				else
 					local short_by = math.max(0, cost - points)
 					local refunds = {}
+					-- The tree as it was, to go back to. AllocNode wouldn't do:
+					-- it gives an attribute passive the attribute last picked,
+					-- and every passive the weapon set in use.
+					local before = spec:CreateUndoState()
 					if short_by > 0 and short_by <= respec then
 						local on_path = {}
 						for _, p in ipairs(path) do on_path[p] = true end
@@ -11059,8 +11095,10 @@ function full_rage.optimize(req)
 					end
 					if #refunds < short_by then
 						-- Not enough: put back what was refunded for it.
-						for i = #refunds, 1, -1 do spec:AllocNode(refunds[i].node) end
-						if #refunds > 0 then spec:BuildAllDependsAndPaths() end
+						if #refunds > 0 then
+							spec:RestoreUndoState(before)
+							spec:BuildAllDependsAndPaths()
+						end
 						notes[#notes + 1] = string.format(
 							"Not enough points for %s (%d needed): allow more points or refunds.", node.dn or "?", cost)
 					else
@@ -13789,6 +13827,11 @@ function ops.rotation(req)
 	-- (rotation.rs): PoB's Speed must be the skill's own, not lowered
 	-- by the glory patch's single-skill guess.
 	quiet_hooks.glory_speed = true
+	-- Puts back what the step being worked out changed (its settings, the
+	-- gem's part), should PoB fail on it before the step does so itself:
+	-- left in, they'd count in every number after, and be saved with the
+	-- build.
+	local settings_back, part_back = nil, nil
 	local ok, err = pcall(function()
 		-- Which skills each group has with the gem in (or off): the steps
 		-- below look them up, and only a whole frame lists them.
@@ -13825,7 +13868,7 @@ function ops.rotation(req)
 				answers[i] = { variants = none }
 				goto next_step
 			end
-			local put_back = use_part(display.activeEffect, step.part)
+			part_back = use_part(display.activeEffect, step.part)
 			pick_main(b, { group = tonumber(step.group), active = active })
 			local variants = setmetatable({}, { __jsontype = "array" })
 			-- Plague Burst deals "Physical Damage equal to 100% of Plague on
@@ -13848,6 +13891,9 @@ function ops.rotation(req)
 				end
 				heard.asked = {}
 				local was = {}
+				settings_back = function()
+					for var, old in pairs(was) do input[var] = old.value end
+				end
 				local stored
 				if is_burst then
 					stored = tonumber(overrides.plagueStored)
@@ -13943,12 +13989,14 @@ function ops.rotation(req)
 					got.keeps_stealth = true
 				end
 				variants[v] = got
-				for var, old in pairs(was) do input[var] = old.value end
+				settings_back()
+				settings_back = nil
 				heard.poisons = nil
 				done[#done + 1] = { overrides = overrides, asked = heard.asked, numbers = got }
 				::next_variant::
 			end
-			put_back()
+			part_back()
+			part_back = nil
 			answers[i] = { variants = variants }
 			::next_step::
 		end
@@ -13956,6 +14004,8 @@ function ops.rotation(req)
 	quiet_hooks.extra_ailments = nil
 	quiet_hooks.glory_speed = nil
 	heard.poisons = nil
+	if settings_back then settings_back() end
+	if part_back then part_back() end
 	if with_list then with_list[with_at] = with_old end
 	if with_off then with_off.enabled = with_old end
 	for g, group in ipairs(b.skillsTab.socketGroupList or {}) do

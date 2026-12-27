@@ -21,7 +21,7 @@ use super::kit::Kit;
 use super::omens::OmenKind;
 use super::orbs::{self, CraftItem, OrbKind, Rarity};
 use super::pool::ItemMod;
-use super::session::{Session, omen_name};
+use super::session::{BoneTakes, Session, omen_name};
 use super::{Affix, CraftData};
 use crate::quick;
 
@@ -67,6 +67,16 @@ pub fn noun(class: &str) -> String {
             let word = other.to_lowercase();
             word.strip_suffix('s').map(str::to_owned).unwrap_or(word)
         }
+    }
+}
+
+/// Words that go with an item's `noun`: one ring is "this ring" and "is", but
+/// boots and gloves are "these boots" and "are". `(this, is)`.
+pub fn this_is(noun: &str) -> (&'static str, &'static str) {
+    if matches!(noun, "boots" | "gloves") {
+        ("these", "are")
+    } else {
+        ("this", "is")
     }
 }
 
@@ -224,18 +234,7 @@ pub fn craft_steps(
             using(&def.name, note.into());
         }
         Use::Bone(def, bone) => {
-            let note = match bone.tier {
-                BoneTier::Ancient => "It adds a hidden modifier, one of the better ones.",
-                _ => "It adds a hidden modifier.",
-            };
-            // Said, since it can cost the player the best one.
-            let full = session.item.mods.len() >= 6;
-            let note = if full {
-                format!("{note} The item is full, so one modifier at random goes.")
-            } else {
-                note.to_owned()
-            };
-            using(&def.name, note);
+            using(&def.name, bone_does(session, bone.tier, &first.omens));
             out.push(at_the_well());
         }
         Use::Reforge(def, material) => {
@@ -269,15 +268,17 @@ fn omen_step(omen: OmenKind, data: &CraftData, costs: &Costs) -> Option<Step> {
 /// The one step left when no craft makes money.
 pub fn sell_step(session: &Session, now: f64) -> Step {
     let item = noun(&session.base.class);
+    let (this, is) = this_is(&item);
+    let it = if is == "are" { "they" } else { "it" };
     // Under an Exalted Orb nobody bothers to list it (`Market`).
     let (title, note) = if now > 0.0 {
         (
-            format!("Sell the {item} as it is"),
+            format!("Sell the {item} as {it} {is}"),
             "Anything you could use on it costs more than it adds, on average.",
         )
     } else {
         (
-            format!("Leave this {item}"),
+            format!("Leave {this} {item}"),
             "It sells for next to nothing, and nothing within your budget changes that.",
         )
     };
@@ -522,6 +523,33 @@ pub fn described(item: &CraftItem) -> String {
     format!("{rarity} {}, item level {}", item.base, item.item_level)
 }
 
+/// What a bone of `tier` does to the item in `session` with `omens` active.
+fn bone_does(session: &Session, tier: BoneTier, omens: &[OmenKind]) -> String {
+    let adds = match tier {
+        BoneTier::Ancient => "It adds a hidden modifier, one of the better ones.",
+        _ => "It adds a hidden modifier.",
+    };
+    // What goes is said, since it can cost the player the best one. The
+    // session answers it, so the words can't differ from what a bone does.
+    match session.bone_takes(omens) {
+        BoneTakes::Nothing => adds.to_owned(),
+        BoneTakes::Everything => "Every modifier becomes a hidden one.".into(),
+        BoneTakes::Mark(_) => {
+            format!("{adds} It takes the place of the Mark of the Abyssal Lord.")
+        }
+        BoneTakes::One(None) => {
+            format!("{adds} The item is full, so one modifier at random goes.")
+        }
+        BoneTakes::One(Some(side)) => {
+            let side = match side {
+                Affix::Prefix => "prefixes",
+                Affix::Suffix => "suffixes",
+            };
+            format!("{adds} The {side} are full, so one of them at random goes.")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,6 +575,16 @@ mod tests {
         ] {
             assert_eq!(in_ten(share), is, "{share}");
         }
+    }
+
+    /// The step said "Leave this boots" and "The boots is done".
+    #[test]
+    fn boots_and_gloves_are_spoken_of_as_a_pair() {
+        assert_eq!(this_is(&noun("Boots")), ("these", "are"));
+        assert_eq!(this_is(&noun("Gloves")), ("these", "are"));
+        assert_eq!(this_is(&noun("Rings")), ("this", "is"));
+        // One of these, though the word ends in an "s" too.
+        assert_eq!(this_is(&noun("Foci")), ("this", "is"));
     }
 
     #[test]
@@ -623,5 +661,47 @@ mod tests {
             omens: Vec::new(),
         };
         assert_eq!(short_name(&orb, &kit.data), "Greater Chaos Orb");
+    }
+
+    /// What a bone takes off is said as the bone does it: only when the
+    /// side it adds to has no room, only from that side with a side's omen,
+    /// and never a random modifier when the Mark of the Abyssal Lord is
+    /// there to be replaced.
+    #[test]
+    fn a_bone_says_what_it_takes_off() {
+        let kit = with::kit(&[]);
+        let does = |s: &Session, omens: &[OmenKind]| bone_does(s, BoneTier::Preserved, omens);
+        let left = OmenKind::SinistralNecromancy;
+        // Three prefixes and one suffix: room for a suffix only.
+        let mut s = with::session(&kit, Rarity::Rare, &["Life1", "Mana1", "Thorns1", "Light1"]);
+        assert_eq!(does(&s, &[]), "It adds a hidden modifier.");
+        assert_eq!(
+            does(&s, &[left]),
+            "It adds a hidden modifier. The prefixes are full, so one of them at random goes."
+        );
+        assert_eq!(
+            does(&s, &[OmenKind::DextralNecromancy]),
+            "It adds a hidden modifier."
+        );
+        for id in ["Regen1", "Chaos1"] {
+            s.item.add(kit.find(id).unwrap(), &[], &kit.descriptions);
+        }
+        assert_eq!(
+            does(&s, &[]),
+            "It adds a hidden modifier. The item is full, so one modifier at random goes."
+        );
+        assert_eq!(
+            does(&s, &[OmenKind::DextralNecromancy]),
+            "It adds a hidden modifier. The suffixes are full, so one of them at random goes."
+        );
+        // The omen's own step says that everything goes.
+        assert_eq!(
+            does(&s, &[OmenKind::Putrefaction]),
+            "Every modifier becomes a hidden one."
+        );
+        s.item.mods[4].id = Some("EssenceAbyssSuffix".into());
+        let mark = "It adds a hidden modifier. It takes the place of the Mark of the Abyssal Lord.";
+        assert_eq!(does(&s, &[]), mark);
+        assert_eq!(does(&s, &[left]), mark);
     }
 }

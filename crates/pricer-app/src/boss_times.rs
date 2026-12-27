@@ -73,6 +73,14 @@ pub fn read_picture(_file: &Path) -> Result<()> {
     anyhow::bail!("reading a picture needs Windows' own text reading")
 }
 
+/// Why the boss timer's key doesn't work, to be shown: nothing once the key
+/// has been taken off in Settings. `problem` is of the last key tried, and no
+/// key is tried in place of an emptied one, so it stood on until a restart.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn key_trouble<'a>(key: &str, problem: Option<&'a str>) -> Option<&'a str> {
+    problem.filter(|_| !key.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use pricer_core::boss_times::{Kill, Kind};
@@ -96,5 +104,12 @@ mod tests {
         std::fs::write(file(dir.path()), "{").unwrap();
         assert!(load(dir.path()).kills.is_empty());
         assert!(dir.path().join("boss_times.damaged.json").exists());
+    }
+
+    #[test]
+    fn a_key_taken_off_is_no_trouble() {
+        let why = Some("The key F7 doesn't work (in use already)");
+        assert_eq!(key_trouble("F7", why), why);
+        assert_eq!(key_trouble("", why), None);
     }
 }

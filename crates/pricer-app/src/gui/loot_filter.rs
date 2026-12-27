@@ -116,6 +116,9 @@ pub struct LootFilter {
     /// folder.
     may_write: bool,
     run: Arc<Mutex<Run>>,
+    /// The Settings the last update went by ([`goes_by`]); `None` before the
+    /// first.
+    went_by: Option<[String; 2]>,
     /// A change waits to be written until then.
     write_at: Option<Instant>,
     /// The text boxes adding an entry: the always-show list, the chance
@@ -144,6 +147,12 @@ pub struct LootFilter {
     looks: loot_looks::Picker,
 }
 
+/// What of the app's Settings an update's prices hang on: the league, and
+/// the contact, without which nothing is asked at all.
+fn goes_by(config: &Config) -> [String; 2] {
+    [config.league.clone(), config.contact_email.clone()]
+}
+
 impl LootFilter {
     /// `config_file`: the config's path (the settings sit beside it).
     /// `scripted`: a harness or preview run.
@@ -164,6 +173,7 @@ impl LootFilter {
             may_save,
             may_write,
             run: Arc::default(),
+            went_by: None,
             write_at: None,
             adding: Vec::new(),
             reload: Arc::default(),
@@ -274,6 +284,15 @@ impl LootFilter {
         }
         self.tick_scan(ctx, config, cache_dir);
         let now = Instant::now();
+        // Another league's prices, or a contact at last: not left until the
+        // next update, hours away.
+        if self
+            .went_by
+            .replace(goes_by(config))
+            .is_some_and(|was| was != goes_by(config))
+        {
+            self.write_at = Some(now + WRITE_AFTER_CHANGE);
+        }
         let due = {
             let run = self.run.lock().unwrap();
             if run.running {
@@ -654,11 +673,8 @@ fn status(ui: &mut Ui, lf: &mut LootFilter) {
     });
     match &last {
         Some(Ok(w)) => {
-            let ago = SystemTime::now()
-                .duration_since(w.at)
-                .map(pricer_core::price::age_text)
-                .unwrap_or_default();
-            ui.label(RichText::new(format!("Written {} ({ago} ago)", utc_text(w.at))).color(PRICE));
+            let ago = lf::how_long_ago(w.at, SystemTime::now());
+            ui.label(RichText::new(format!("Written {} ({ago})", utc_text(w.at))).color(PRICE));
             ui.label(
                 RichText::new(w.path.display().to_string())
                     .small()
@@ -691,12 +707,9 @@ fn status(ui: &mut Ui, lf: &mut LootFilter) {
         ui.label(RichText::new("Reloads in the game after the next loading screen.").small());
     }
     if let Some((at, outcome)) = &r.last {
-        let ago = SystemTime::now()
-            .duration_since(*at)
-            .map(pricer_core::price::age_text)
-            .unwrap_or_default();
+        let ago = lf::how_long_ago(*at, SystemTime::now());
         match outcome {
-            Ok(()) => ui.label(RichText::new(format!("Reloaded in the game {ago} ago")).small()),
+            Ok(()) => ui.label(RichText::new(format!("Reloaded in the game {ago}")).small()),
             Err(e) => ui.label(
                 RichText::new(format!(
                     "Not reloaded ({e}): tried again at the next loading screen"
@@ -1264,5 +1277,41 @@ mod tests {
         assert_eq!(color("255 0 10"), Some(Color32::from_rgb(255, 0, 10)));
         assert_eq!(color("0 0 0 0"), Some(Color32::TRANSPARENT));
         assert_eq!(color("nope"), None);
+    }
+
+    /// Another league (or a contact, without which nothing was written)
+    /// saved in the Settings writes the filter anew: it kept the old
+    /// league's prices until the next update, hours later.
+    #[test]
+    fn the_filter_is_written_again_for_another_league() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = LootFilter::new(
+            &dir.path().join("config.toml"),
+            false,
+            true,
+            Arc::new(ClipWatch::new(|| 0)),
+        );
+        f.settings.enabled = true;
+        f.saved = f.settings.clone();
+        f.may_write = true;
+        let ctx = egui::Context::default();
+        // With no contact an update ends at once, asking no one anything.
+        let mut config = Config::default();
+        config.contact_email.clear();
+        let tick = |f: &mut LootFilter, config: &Config| {
+            f.tick(&ctx, config, dir.path());
+            while !f.settled() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        tick(&mut f, &config);
+        assert!(f.run.lock().unwrap().last.is_some(), "the first update");
+        tick(&mut f, &config);
+        config.hotkey = "Ctrl+K".into();
+        tick(&mut f, &config);
+        assert!(f.write_at.is_none(), "nothing the filter goes by changed");
+        config.league = "Another League".into();
+        tick(&mut f, &config);
+        assert!(f.write_at.is_some());
     }
 }

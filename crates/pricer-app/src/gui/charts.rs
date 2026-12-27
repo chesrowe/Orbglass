@@ -102,9 +102,14 @@ impl ChartsTab {
     /// called while the tab is on screen.
     pub fn next_ask(&mut self, now: Instant) -> Option<Ask> {
         let old = |at: Instant, limit| now.saturating_duration_since(at) >= limit;
+        // An answer can come old already (the copy on disk, when poe.ninja
+        // is down or our requests to it are used up). It is still left a
+        // while, or it would be asked for again the moment it came, every
+        // frame.
+        let good_for = |age| GOOD_FOR.saturating_sub(age).max(FAILED_FOR);
         let kept = self.got.get(&self.key);
         if self.asking.is_some()
-            || kept.is_some_and(|(q, at)| !old(*at, GOOD_FOR.saturating_sub(q.age)))
+            || kept.is_some_and(|(q, at)| !old(*at, good_for(q.age)))
             || (self.failed.get(&self.key)).is_some_and(|(_, at)| !old(*at, FAILED_FOR))
         {
             return None;
@@ -253,9 +258,12 @@ fn pick(ui: &mut Ui, c: &mut ChartsTab, choices: &[Choice], waiting: usize) {
         |ui, search| {
             if waiting > 0 {
                 ui.label(
-                    RichText::new(format!("{waiting} more tabs to read..."))
-                        .small()
-                        .color(MUTED),
+                    RichText::new(format!(
+                        "{} to read...",
+                        pricer_core::words::count(waiting, "more tab")
+                    ))
+                    .small()
+                    .color(MUTED),
                 );
             }
             for (key, name) in choices {
@@ -580,6 +588,19 @@ mod tests {
         assert!(c.got.contains_key(&ask.key), "the old chart stays");
         assert_eq!(c.next_ask(later + Duration::from_secs(10)), None);
         assert!(c.next_ask(later + FAILED_FOR).is_some());
+    }
+
+    /// With poe.ninja down the kept answer comes back, hours old: asking for
+    /// a newer one at once would go round for ever.
+    #[test]
+    fn an_answer_that_came_old_isnt_asked_for_again_at_once() {
+        let mut c = ChartsTab::default();
+        c.use_league("L");
+        let now = Instant::now();
+        let ask = c.next_ask(now).unwrap();
+        c.came(&ask, Ok(quote(3 * 3600)), now);
+        assert_eq!(c.next_ask(now + Duration::from_secs(1)), None);
+        assert!(c.next_ask(now + FAILED_FOR).is_some());
     }
 
     #[test]

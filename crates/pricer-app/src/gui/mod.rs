@@ -365,6 +365,8 @@ struct App {
     advisor_press: Option<advisor::Press>,
     /// The campaign tracker: its window's state, and the log followed.
     campaign: campaign::Campaign,
+    /// The game folder, for the threads that follow the game's log.
+    game_folder: crate::campaign::GameFolder,
     /// The Road to 100: its window's state, and the log followed for it.
     road: road::RoadWindow,
     /// The Death journal, and the note after a death; the picture's key
@@ -694,6 +696,7 @@ impl App {
             advisor_press: None,
             maker: Maker::new(crate::shop::pause()),
             campaign: campaign::Campaign::new(config.campaign_hide_done),
+            game_folder: crate::campaign::GameFolder::new(&config.game_dir),
             road: road::RoadWindow::new(config.omen_reminders),
             deaths: deaths::DeathJournal::new(&ctx, &cache_dir, !read_only, config.death_pictures),
             recap_key: None,
@@ -803,7 +806,7 @@ impl App {
         // reward got while its window is closed is ticked too.
         app.campaign.start(
             &ctx,
-            config.game_dir.clone(),
+            app.game_folder.clone(),
             app.paths.cache_dir.clone(),
             !app.paths.user_data_read_only,
             // GGG's character answer, for the bonuses: never in a scripted
@@ -817,7 +820,7 @@ impl App {
         // reminders; a scripted run's experience comes from its script.
         app.road.start(
             &ctx,
-            config.game_dir.clone(),
+            app.game_folder.clone(),
             app.paths.cache_dir.clone(),
             !app.paths.user_data_read_only,
             road::Tellers {
@@ -1564,14 +1567,33 @@ impl App {
 
     /// Nothing the user is looking at or waiting on: a restart loses nothing.
     fn idle(&self) -> bool {
-        // The note after a death waits for its picture.
-        !self.deaths.noting()
-            && !self.upgrades.has_note()
-            && !self.market.flips.has_note()
+        self.update_waits_for().is_none()
+    }
+
+    /// What an installed update's restart waits for now, if anything. What
+    /// goes on with no window open comes first: the windows and the panel
+    /// are seen anyway, and a harness run always has its panel up.
+    fn update_waits_for(&self) -> Option<&'static str> {
+        [
+            // The note after a death waits for its picture.
+            (self.deaths.noting(), "the note after a death"),
+            (self.upgrades.has_news(), "the upgrade watch's note"),
+            (self.market.flips.has_news(), "the flip finder's note"),
+            // Its start is known to nobody else. (Ten minutes at most: a
+            // clock running longer was forgotten.)
+            (self.boss_timer.showing_something(), "a boss being timed"),
+            // It goes on with its window closed.
+            (self.ask.busy(), "Claude's answer"),
             // A report under way would start over.
-            && !self.build_win.history.patch.has_note()
-            && !self.build_win.history.patch.busy()
-            && restart_waits_for(
+            (
+                self.build_win.history.patch.has_note() || self.build_win.history.patch.busy(),
+                "the patch day report",
+            ),
+        ]
+        .into_iter()
+        .find_map(|(busy, what)| busy.then_some(what))
+        .or_else(|| {
+            restart_waits_for(
                 &self.menu_rows(),
                 self.open.is_some(),
                 self.market.live.iter().any(market::LiveAlert::running),
@@ -1579,7 +1601,7 @@ impl App {
                 self.importer.busy(),
                 self.pob_tree.finishing(),
             )
-            .is_none()
+        })
     }
 
     /// Starts the installed release and quits; it waits for this process
@@ -2483,8 +2505,8 @@ impl App {
                 });
             }
             Some(Action::StashSearch) => {
-                self.market.open = true;
-                self.market.show_tab(market::STASH);
+                self.market
+                    .bring_up(market::STASH, &mut self.market_window.fold);
                 self.market.stash.show_waystones();
                 // A harness run shows the Market in the panel.
                 if harnessed {
@@ -3325,9 +3347,8 @@ impl App {
             ));
             self.start_live(id);
         }
-        self.market.open = true;
-        self.market_window.fold.open_out();
-        self.market.show_tab(market::LIVE);
+        self.market
+            .bring_up(market::LIVE, &mut self.market_window.fold);
     }
 
     /// Opens live alert `id`'s socket, unless too many are open.

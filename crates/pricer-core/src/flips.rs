@@ -110,6 +110,10 @@ const STEPS_A_MOD: u32 = 3;
 /// [`HUNTS`]', past the best there are.
 const START: u32 = 2;
 const STRICTEST: u32 = 8;
+/// How long a level found too strict is taken for one (seconds). Not for
+/// ever: a level with four rings in a league's first days has hundreds a week
+/// later, and the hunt would be left among the dross for the whole league.
+const TOO_STRICT_FOR: u64 = 24 * 3600;
 /// How long a rare waits its turn before it is let go: bought by then, or
 /// found again by the next hunt.
 const WAIT: u64 = 3600;
@@ -400,6 +404,9 @@ struct Strictness {
     /// The highest worth trying: one above it found hardly any, and without
     /// this the hunt would go back and forth between the two for ever.
     most: u32,
+    /// When that was found (unix seconds): see [`TOO_STRICT_FOR`].
+    #[serde(default)]
+    since: u64,
 }
 
 impl Default for Strictness {
@@ -407,6 +414,7 @@ impl Default for Strictness {
         Strictness {
             level: START,
             most: STRICTEST,
+            since: 0,
         }
     }
 }
@@ -932,9 +940,13 @@ impl Watch {
             if s.level > 0 {
                 s.level -= 1;
                 s.most = s.level;
+                s.since = r.now;
                 self.strict.insert(hunt.category.to_owned(), s);
             }
             return false;
+        }
+        if r.now.saturating_sub(s.since) >= TOO_STRICT_FOR {
+            s.most = STRICTEST;
         }
         let asks = by_ask(found.listings, r.rates);
         let typical = asks.get(asks.len() / 2).map(|(ask, _)| *ask);
@@ -1021,7 +1033,14 @@ impl Watch {
     /// something new to tell.
     pub fn found(&mut self, look: &Look, find: Option<Find>, now: u64) -> bool {
         let same = |f: &Find| match look {
-            Look::Named(t) => f.name == t.name,
+            // The base too: a unique that comes on several is looked for on
+            // one at a time, and a look at one says nothing of the others.
+            Look::Named(t) => {
+                f.name == t.name
+                    && t.base
+                        .as_ref()
+                        .is_none_or(|base| f.listing.item.base_type == *base)
+            }
             Look::Rare(c) => f.listing.id == c.listing.id,
             Look::Hunt(_) => false,
         };
@@ -1285,6 +1304,38 @@ mod tests {
         assert_eq!(w.level(&HUNTS[1]), START);
     }
 
+    /// In a league's first days there is next to nothing of a good roll. The
+    /// limit found then would keep the hunt among the dross ever after.
+    #[test]
+    fn a_hunt_that_was_too_strict_once_may_get_stricter_another_day() {
+        let rates = rates();
+        let hunt = &HUNTS[0];
+        let dross: Vec<_> = (0..10)
+            .map(|i| ring(&format!("a{i}"), 1.0, &GOOD))
+            .collect();
+        let mut w = Watch::default();
+        let mut found = |listings: &[FetchResult], total, now| {
+            let hunted = Hunted {
+                listings,
+                cheapest: true,
+                total,
+            };
+            w.hunted(
+                hunt,
+                &hunted,
+                &Rules {
+                    now,
+                    ..rules(&rates)
+                },
+            );
+            w.level(hunt)
+        };
+        assert_eq!(found(&dross[..4], 4, 1000), START - 1);
+        // Not back and forth between the two on the same day.
+        assert_eq!(found(&dross, 200, 1000 + 3600), START - 1);
+        assert_eq!(found(&dross, 200, 1000 + 25 * 3600), START);
+    }
+
     #[test]
     fn a_stricter_hunt_asks_for_more() {
         let first = |level| HUNTS[0].search(500.0, level)["query"]["stats"][0].clone();
@@ -1457,6 +1508,27 @@ mod tests {
         let mut w = Watch::default();
         w.found(&look, find(), 1000);
         w.found(&look, None, 1100);
+        assert!(w.finds.is_empty());
+    }
+
+    /// Some uniques come on several bases (Grand Spectrum on three jewels),
+    /// each priced and looked for by itself.
+    #[test]
+    fn a_look_at_one_base_leaves_the_find_on_another_base() {
+        let rates = rates();
+        let belt = target(1000.0);
+        let found = asking(&[200.0, 400.0, 400.0, 400.0, 400.0, 400.0]);
+        let mut w = Watch::default();
+        let find = judge(&belt, &found, 6, &rules(&rates), "");
+        assert!(w.found(&Look::Named(belt.clone()), find, 1000));
+        let other = Target {
+            base: Some("Utility Belt".into()),
+            ..belt.clone()
+        };
+        w.found(&Look::Named(other), None, 1100);
+        assert_eq!(w.finds.len(), 1, "the other base's look saw nothing of it");
+        // The find's own base, now sold.
+        w.found(&Look::Named(belt), None, 1200);
         assert!(w.finds.is_empty());
     }
 

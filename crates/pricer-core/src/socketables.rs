@@ -357,12 +357,18 @@ pub fn max_sockets(class: &str) -> u32 {
         "Two Hand Axes",
         "Two Hand Maces",
         "Talismans",
+        "Traps",
     ];
     const ONE: &[&str] = &[
         "Helmets",
         "Gloves",
         "Boots",
+        // The one class every shield but a buckler had before 1.0.1, and the
+        // three it was split into.
         "Shields",
+        "Tower Shields",
+        "Crest Shields",
+        "Targes",
         "Bucklers",
         "Foci",
         "Wands",
@@ -825,6 +831,17 @@ mod tests {
         assert_eq!(max_sockets("Bows"), 2);
         assert_eq!(max_sockets("Helmets"), 1);
         assert_eq!(max_sockets("Rings"), 0);
+    }
+
+    /// The crafting simulator reads its classes from the game's own tables,
+    /// which name every kind of shield apart since 1.0.1: each had no
+    /// sockets at all there, nor had a trap (audit loop of 2026-12-26).
+    #[test]
+    fn every_kind_of_shield_holds_one_and_a_trap_two() {
+        for class in ["Shields", "Tower Shields", "Crest Shields", "Targes"] {
+            assert_eq!(max_sockets(class), 1, "{class}");
+        }
+        assert_eq!(max_sockets("Traps"), 2);
     }
 
     /// Audit (2026-12-18), finding 3a: targes are their own base category

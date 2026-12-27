@@ -858,10 +858,10 @@ class Mock:
                     return
                 if p.startswith("/poe2/api/economy/"):
                     return self.ninja(p)
-                if p.endswith("/repos/chesrowe/Poe2-price-checker/releases/latest"):
+                if p.endswith("/repos/chesrowe/Orbglass/releases/latest"):
                     latest = json.loads((ROOT / "github" / "releases.json").read_bytes())[0]
                     return self.send(json.dumps(latest).encode(), trade=False)
-                if p.endswith("/repos/chesrowe/Poe2-price-checker/releases"):
+                if p.endswith("/repos/chesrowe/Orbglass/releases"):
                     return self.send((ROOT / "github" / "releases.json").read_bytes(),
                                      trade=False)
                 if p.endswith("/repos/kadircelebi/poe2-filtre-data/releases/tags/data"):

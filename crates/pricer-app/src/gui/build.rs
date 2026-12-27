@@ -67,6 +67,8 @@ pub struct BuildWindow {
     /// line to show: where it went, or why it didn't).
     asking_planner: Option<u64>,
     planner: Option<Result<String, String>>,
+    /// `planner` is of "Clear from in-game planner", not of a build sent.
+    clearing: bool,
     queue: Queue,
     /// The notes as typed, and as the build had them when typing began.
     draft: String,
@@ -99,6 +101,7 @@ impl BuildWindow {
             asking_code: None,
             asking_planner: None,
             planner: None,
+            clearing: false,
             queue: Queue::new(BUILD),
             draft: String::new(),
             held: String::new(),
@@ -141,7 +144,11 @@ impl BuildWindow {
         self.link = None;
         // The same for one still on its way: its answer isn't waited for.
         self.asking_code = None;
-        self.share = None;
+        // Pressed this very frame and not sent yet: no answer will come, so
+        // none is waited for (the button would stay off for ever).
+        if self.share.take().is_some() {
+            self.sharing = false;
+        }
         self.old_share = self.sharing;
         // "Sent" was the old build's (or the old plan's): sending again is
         // up to the player.
@@ -187,6 +194,7 @@ impl BuildWindow {
         if self.asking_planner == Some(id) {
             self.asking_planner = None;
             self.planner = Some(planner_line(answer));
+            self.clearing = false;
             return;
         }
         if self.asking_code == Some(id) {
@@ -507,6 +515,7 @@ fn planner_section(ui: &mut Ui, b: &mut BuildWindow, planned: bool) {
             )
             .clicked()
         {
+            b.clearing = true;
             b.planner = Some(match crate::planner::remove_all(None) {
                 Ok(gone) if gone.is_empty() => {
                     Ok("Nothing of this app's was in the in-game planner.".to_owned())
@@ -528,7 +537,7 @@ fn planner_section(ui: &mut Ui, b: &mut BuildWindow, planned: bool) {
             ui.label(RichText::new(line).color(super::panel::RISING));
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Not sent: {e}"));
+            ui.colored_label(BAD, crate::planner::trouble(b.clearing, e));
         }
         None => {}
     }
@@ -612,6 +621,22 @@ mod tests {
         assert!(b.state().get("link").is_none());
         assert!(!b.sharing);
         // The next one is this build's.
+        b.sharing = true;
+        b.shared(Ok("https://pobb.in/new".into()));
+        assert_eq!(b.state()["link"], "https://pobb.in/new");
+    }
+
+    /// Share pressed, and the build changed before the app took the press:
+    /// nothing goes out, so nothing comes back to wait for.
+    #[test]
+    fn a_share_not_yet_sent_when_the_build_changes_is_not_waited_for() {
+        let mut b = BuildWindow::new(HistoryTab::new(std::path::PathBuf::new(), false));
+        b.share = Some((ShareSite::ALL[0], "the old build".into()));
+        b.sharing = true;
+        b.build_changed(true);
+        assert!(b.take_share().is_none());
+        assert!(!b.sharing, "the button stayed off for ever");
+        // One pressed for the new build is its own.
         b.sharing = true;
         b.shared(Ok("https://pobb.in/new".into()));
         assert_eq!(b.state()["link"], "https://pobb.in/new");

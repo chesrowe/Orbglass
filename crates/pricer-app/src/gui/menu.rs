@@ -18,7 +18,7 @@ pub struct Floating {
     /// egui's name for its window.
     pub id: &'static str,
     pub tip: &'static str,
-    /// The tip while it shows a count (favourites moved).
+    /// The tip while it shows a count (what is new, of any kind).
     pub tip_news: &'static str,
 }
 
@@ -27,7 +27,7 @@ pub const MENU_BUTTON: Floating = Floating {
     title: "Orbglass menu button",
     id: "menu-button",
     tip: "Market, Campaign, Trader, Settings... (drag to move)",
-    tip_news: "Market at a glance: favourites moved (drag to move)",
+    tip_news: "Something new: open the list to see what (drag to move)",
 };
 
 /// The button's size, in points: the game's menu button's shape.
@@ -803,6 +803,13 @@ mod tests {
         for entry in Entry::ROWS.iter().chain(tabs) {
             assert!(crate::ui_art::piece(entry.icon()).is_some(), "{entry:?}");
         }
+    }
+
+    /// The count on the menu button is of flips, upgrades, live listings and
+    /// the patch report too. Its tip named only the favourites.
+    #[test]
+    fn the_button_s_tip_doesn_t_name_one_kind_of_news() {
+        assert!(!MENU_BUTTON.tip_news.contains("favourites"));
     }
 
     #[test]

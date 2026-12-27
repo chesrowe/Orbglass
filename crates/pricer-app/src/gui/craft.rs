@@ -159,6 +159,57 @@ enum Priced {
     Done(Result<Price, String>),
 }
 
+/// Prices of the item as it has been, by the item (the checked item's
+/// JSON): going back to a state shows its price again, unasked.
+#[derive(Default)]
+struct Prices {
+    by_item: HashMap<String, Priced>,
+    /// How many were asked for: each answer comes back with its number.
+    asked: u64,
+}
+
+impl Prices {
+    fn get(&self, item: &str) -> Option<&Priced> {
+        self.by_item.get(item)
+    }
+
+    fn asking(&self) -> bool {
+        self.by_item
+            .values()
+            .any(|p| matches!(p, Priced::Asking(_)))
+    }
+
+    /// Which price to ask for now, and its number: the item's as it is
+    /// (`now`), or, once that is in, its price as it came (`found`), which
+    /// "As found" shows. Asking stops the check before it (the worker runs
+    /// one at a time), whose answer never comes: that state is forgotten, to
+    /// be asked again when it is next wanted.
+    fn ask<'a>(&mut self, now: &'a str, found: &'a str) -> Option<(u64, &'a str)> {
+        let which = match self.by_item.get(now) {
+            None => now,
+            // Never in the place of the price being waited for.
+            Some(Priced::Asking(_)) => return None,
+            Some(Priced::Done(_)) if !self.by_item.contains_key(found) => found,
+            Some(Priced::Done(_)) => return None,
+        };
+        self.by_item.retain(|_, p| !matches!(p, Priced::Asking(_)));
+        self.asked += 1;
+        self.by_item
+            .insert(which.to_owned(), Priced::Asking(self.asked));
+        Some((self.asked, which))
+    }
+
+    fn answered(&mut self, n: u64, result: Result<Price, String>) {
+        if let Some(p) = self
+            .by_item
+            .values_mut()
+            .find(|p| matches!(p, Priced::Asking(a) if *a == n))
+        {
+            *p = Priced::Done(result);
+        }
+    }
+}
+
 pub struct Craft {
     pub open: bool,
     pub load: Load,
@@ -184,12 +235,9 @@ pub struct Craft {
     /// The base whose uniques' pictures were asked for (an Orb of Chance's
     /// list shows them).
     unique_art_base: Option<String>,
-    /// Prices of the item as it has been, by the item (the checked item's
-    /// JSON): going back to a state shows its price again, unasked.
-    prices: HashMap<String, Priced>,
+    prices: Prices,
     /// The item last changed: it is priced once it rests.
     changed_at: Instant,
-    next_price: u64,
     /// What Path of Building says the crafted item does to the build.
     pub pob: CraftPob,
     /// Starting from a base: the picker shown, its find box, the item
@@ -224,9 +272,39 @@ pub struct CraftPob {
     before: Option<PobCalc>,
     /// A skill picked in the dropdown, for the app to keep (`pob_skill`).
     pub picked_skill: Option<String>,
+    /// What the numbers are of, besides the item ([`CraftPob::look_at`]).
+    about: Option<PobAbout>,
+    /// The build changed since PoB was asked: the same item is asked about
+    /// again. (`asked` itself isn't emptied, as an answer on its way would
+    /// then be nobody's, and the rows say "working" until the next orb.)
+    again: bool,
 }
 
+/// The build's file, when it was saved, and the skill PoB counts.
+pub type PobAbout = (std::path::PathBuf, Option<SystemTime>, String);
+
 impl CraftPob {
+    /// The build in use, each frame: another one, saved again, or with
+    /// another skill picked (in any window), its numbers are asked again.
+    pub fn look_at(&mut self, about: Option<PobAbout>) {
+        if self.about != about {
+            self.about = about;
+            self.build_changed();
+        }
+    }
+
+    /// The build changed without its file saying so (planned on, or a
+    /// patch to PoB turned on or off).
+    pub fn build_changed(&mut self) {
+        self.again = true;
+    }
+
+    /// Whether PoB is to be asked about `text`: another item than the last,
+    /// or the build changed since.
+    fn due(&self, text: &str) -> bool {
+        self.again || self.asked.as_ref().is_none_or(|(_, t)| t != text)
+    }
+
     /// What to draw: the answer, or while PoB works out a new one, the
     /// last it gave (`true`: out of date).
     fn shown(&self) -> Option<(&PobCalc, bool)> {
@@ -239,6 +317,7 @@ impl CraftPob {
     /// PoB asked about `text` as job `id`: its last answer stays shown
     /// until the new one comes.
     fn ask(&mut self, id: u64, text: String) {
+        self.again = false;
         self.asked = Some((id, text));
         if let Some(got @ PobCalc::Got(_)) = self.answer.replace(PobCalc::Asking) {
             self.before = Some(got);
@@ -284,9 +363,8 @@ impl Craft {
             omen_art_asked: false,
             more_art: Vec::new(),
             unique_art_base: None,
-            prices: HashMap::new(),
+            prices: Prices::default(),
             changed_at: Instant::now(),
-            next_price: 1,
             pob: CraftPob::default(),
             base_picker: false,
             base_find: String::new(),
@@ -354,8 +432,7 @@ impl Craft {
             return None;
         }
         let text = item_copy(o);
-        let asked = self.pob.asked.as_ref().is_some_and(|(_, t)| *t == text);
-        (!asked).then_some(text)
+        self.pob.due(&text).then_some(text)
     }
 
     /// Path of Building's answer for the job `id`, kept if it's the newest.
@@ -368,9 +445,12 @@ impl Craft {
     /// window's to say.
     pub fn open_item(&mut self, item: ParsedItem, price: Option<Price>) {
         self.problem = None;
-        self.prices.clear();
+        // "Put in the build's plan" was said of the item here before.
+        self.put = None;
+        self.prices.by_item.clear();
         if let Some(p) = price {
             self.prices
+                .by_item
                 .insert(price_key(&checked_copy(&item)), Priced::Done(Ok(p)));
         }
         self.changed_at = Instant::now();
@@ -386,25 +466,15 @@ impl Craft {
             return None;
         }
         let item = self.checked()?;
-        let key = price_key(&item);
-        if self.prices.contains_key(&key) {
-            return None;
-        }
-        let n = self.next_price;
-        self.next_price += 1;
-        self.prices.insert(key, Priced::Asking(n));
-        Some((n, item))
+        let found = checked_copy(&self.opened.as_ref()?.found);
+        let (now, came) = (price_key(&item), price_key(&found));
+        let (n, which) = self.prices.ask(&now, &came)?;
+        Some((n, if which == now { item } else { found }))
     }
 
     /// The price check's answer for the item asked about as `n`.
     pub fn priced(&mut self, n: u64, result: Result<Price, String>) {
-        if let Some(p) = self
-            .prices
-            .values_mut()
-            .find(|p| matches!(p, Priced::Asking(a) if *a == n))
-        {
-            *p = Priced::Done(result);
-        }
+        self.prices.answered(n, result);
     }
 
     /// The item in the simulator as the price check sees it (between orbs).
@@ -431,7 +501,7 @@ impl Craft {
     /// The item as it is now hasn't been priced: it will be once it rests.
     fn price_coming(&self) -> bool {
         self.checked()
-            .is_some_and(|item| !self.prices.contains_key(&price_key(&item)))
+            .is_some_and(|item| self.prices.get(&price_key(&item)).is_none())
     }
 
     /// The loaded kit, for the advisor.
@@ -511,7 +581,7 @@ impl Craft {
 
     /// The data isn't being loaded, nor a price or Path of Building asked.
     pub fn settled(&self) -> bool {
-        let asking = self.prices.values().any(|p| matches!(p, Priced::Asking(_)));
+        let asking = self.prices.asking();
         (!matches!(self.load, Load::Loading | Load::NotAsked)
             && !asking
             && !matches!(self.pob.answer, Some(PobCalc::Asking))
@@ -713,7 +783,7 @@ impl Craft {
                     Some(Err(e)) => serde_json::json!({ "failed": e }),
                 },
                 "now": now,
-                "asked": self.next_price - 1,
+                "asked": self.prices.asked,
             },
             "pob": self.pob.answer.as_ref().map(PobCalc::json),
             // While PoB works out a new answer, its last one stays drawn.
@@ -2809,6 +2879,53 @@ mod tests {
         })
     }
 
+    /// "Put in the build's plan" is said of the item that was put there. It
+    /// stayed beside the next item brought in, which nobody had put anywhere.
+    #[test]
+    fn what_became_of_one_item_isn_t_said_of_the_next() {
+        let text = include_str!("../../../../fixtures/items/ee2_rare_item.txt");
+        let item = pricer_core::parse::parse(text).unwrap();
+        let mut c = Craft::new();
+        c.edit_answered(&Err("no room".to_owned()));
+        assert!(c.put.is_some());
+        c.open_item(item, None);
+        assert_eq!(c.put, None);
+    }
+
+    /// Asking for a price stops the check before it, whose answer then
+    /// never comes. Going back to that state asks again: it once said
+    /// "pricing..." for ever.
+    #[test]
+    fn a_price_whose_check_was_stopped_is_asked_again() {
+        let down = || Err("down".to_owned());
+        let mut p = Prices::default();
+        assert_eq!(p.ask("came", "came"), Some((1, "came")));
+        assert_eq!(p.ask("came", "came"), None, "it is on its way");
+        // An orb before the answer, then undone.
+        assert_eq!(p.ask("orb", "came"), Some((2, "orb")));
+        assert_eq!(p.ask("came", "came"), Some((3, "came")));
+        p.answered(2, down());
+        assert!(
+            p.asking(),
+            "an answer to a stopped check counts for nothing"
+        );
+        p.answered(3, down());
+        assert!(!p.asking());
+        assert_eq!(p.ask("came", "came"), None);
+
+        // Not undone: the price it came with, which "As found" shows, is
+        // asked once the crafted one is in, not in its place.
+        let mut p = Prices::default();
+        p.ask("came", "came");
+        p.ask("orb", "came");
+        assert_eq!(p.ask("orb", "came"), None);
+        p.answered(2, down());
+        assert_eq!(p.ask("orb", "came"), Some((3, "came")));
+        p.answered(3, down());
+        assert_eq!(p.ask("orb", "came"), None);
+        assert!(!p.asking());
+    }
+
     /// Undo or an orb asks PoB again: its last answer stays drawn (out of
     /// date) instead of a one-line "working" row, so the orbs below don't
     /// jump up ~80 points and back down when the answer comes (seen as
@@ -2842,5 +2959,45 @@ mod tests {
         assert!(pob.shown().is_none());
         pob.ask(5, "new item".into());
         assert!(matches!(pob.shown(), Some((PobCalc::Asking, false))));
+    }
+
+    /// The numbers beside the item being crafted are the build's too: they
+    /// stayed those of the build before when it was saved, switched or
+    /// planned on (as "Put in build" does), until the next orb (audit,
+    /// 2026-12-26).
+    #[test]
+    fn pob_is_asked_again_when_the_build_changes() {
+        let build = |name: &str, saved: u64, skill: &str| {
+            let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(saved);
+            Some((name.into(), Some(at), skill.to_owned()))
+        };
+        let mut pob = CraftPob::default();
+        pob.look_at(build("a.xml", 1, ""));
+        pob.ask(1, "ring".into());
+        pob.answered(1, got(100.0));
+        pob.look_at(build("a.xml", 1, ""));
+        assert!(!pob.due("ring"), "nothing changed");
+
+        let changes = [
+            ("saved", build("a.xml", 2, "")),
+            ("another skill", build("a.xml", 2, "Whirling Slash")),
+            ("another build", build("b.xml", 2, "Whirling Slash")),
+            ("no build", None),
+            ("a build again", build("b.xml", 2, "Whirling Slash")),
+        ];
+        for (n, (why, now)) in (2..).zip(changes) {
+            pob.look_at(now.clone());
+            assert!(pob.due("ring"), "{why}");
+            pob.ask(n, "ring".into());
+            pob.look_at(now);
+            assert!(!pob.due("ring"), "{why}: asked once");
+        }
+
+        // Planned on while PoB works: the answer on its way still counts,
+        // and the build as it is now is asked about.
+        pob.build_changed();
+        assert!(pob.due("ring"));
+        pob.answered(6, got(120.0));
+        assert_eq!(dps(pob.shown()), Some((Some(120.0), false)));
     }
 }

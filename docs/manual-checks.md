@@ -27,7 +27,7 @@ since 2026-12-26 (CI's Windows `test` job), so it needn't be run by hand.
 ## Setup (once)
 
 1. Install Rust (1.94.1 or newer) from <https://rustup.rs>, with the MSVC build tools it offers.
-2. `git clone https://github.com/chesrowe/Poe2-price-checker` and `cd` into it.
+2. `git clone https://github.com/chesrowe/Orbglass` and `cd` into it.
 3. `cargo run --release -p pricer-app -- config` writes the default config and
    prints its path (`%APPDATA%\poe2-pricer\config.toml`). Set `contact_email`
    in it: it goes in every request's User-Agent, as both sites ask.
@@ -1059,7 +1059,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       anywhere else) closes the list; dragging the button moves it (and
       closes the list), and it comes back there after a restart.
       Unticking "Show the menu button" in Settings hides it. The red dot
-      (favourites moved) shows on the button and on the Market row.
+      (something new: favourites moved, flips, upgrades, live listings, a
+      patch report) shows on the button and on the row it belongs to.
       Partly automated: the list's rows and what they open
       (`scripts/harness/menu_button.json`, in the panel); the button over
       the game (stand-in game test).
@@ -1226,6 +1227,9 @@ Its list is a tab of Progress, beside the Road to 100.
 
 ### Character window (PoB's sidebar)
 
+- [ ] (Harness, `sheet_window`) With the stats beside My character's tabs
+      there is no second window of them; the arrow opens one, and closing it
+      puts them back beside the tabs.
 - [ ] With the game open and Next passives ranking by a skill rotation
       (the passive tree window says it is working), open the Character
       window: its numbers come within a few seconds. A second
@@ -2326,9 +2330,11 @@ that names are covered; it never touches the PC's clipboard. By hand:
 - [ ] (Harness, `phone_page`) Off until turned on in the Settings, which say
       it needs Tailscale and link its download page; "Add a phone" shows a
       square and a code; the shop is read and priced with the Market closed.
-- [ ] With real Tailscale on the PC and the phone: step 1 turns from "Get
+- [x] With real Tailscale on the PC and the phone: step 1 turns from "Get
       Tailscale" to signed in by itself, the phone's camera opens the page
       from the square and is signed in, on mobile data too.
+      (2026-12-26: Ches says the page works on their phone, with real
+      Tailscale; mobile data wasn't mentioned.)
 - [ ] After a restart of the PC, and after an update of the app, the page
       opens on the phone again with nothing pressed.
 - [ ] Pause, Resume, Stop and Continue on the phone do what they say to a

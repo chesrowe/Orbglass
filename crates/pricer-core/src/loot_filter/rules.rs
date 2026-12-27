@@ -238,7 +238,11 @@ impl ItemList {
 
 /// Reads a list of the player's. Stack entries ("Verisium|x500") are left
 /// to the stack rules, which come before everything.
-fn resolve(list: &[String], unique_to_base: &HashMap<String, String>, known: &Known) -> ItemList {
+fn resolve(
+    list: &[String],
+    unique_to_base: &HashMap<String, Vec<String>>,
+    known: &Known,
+) -> ItemList {
     let mut l = ItemList::default();
     for raw in list {
         let e = ListEntry::parse(raw);
@@ -246,8 +250,8 @@ fn resolve(list: &[String], unique_to_base: &HashMap<String, String>, known: &Kn
             continue;
         }
         let lower = e.name.to_lowercase();
-        if let Some(base) = unique_to_base.get(&lower) {
-            l.unique.push(base.clone());
+        if let Some(bases) = unique_to_base.get(&lower) {
+            l.unique.extend(bases.iter().cloned());
         } else if let Some((_, class)) = CLASS_ONLY.iter().find(|(k, _)| *k == lower) {
             l.classes.push((*class).to_owned());
         } else if let Some(name) = known.canon(e.name) {
@@ -262,6 +266,13 @@ fn resolve(list: &[String], unique_to_base: &HashMap<String, String>, known: &Kn
         }
     }
     l
+}
+
+/// What's said of a stack entry ("Verisium|x500") where it does nothing:
+/// only the show groups have rules for stacks ([`stack_groups`]), and left
+/// unsaid the player would think it works.
+fn stack_ignored(raw: &str, place: &str) -> String {
+    format!("\"{raw}\" in \"{place}\" does nothing: a stack size only works in a show group.")
 }
 
 /// Our block, from the player's settings and the league's prices.
@@ -375,7 +386,9 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     }
 
     // ---- unique bases ----------------------------------------------------
-    let mut unique_to_base: HashMap<String, String> = HashMap::new();
+    // A unique's name (lower case) -> every base it comes on: some come on
+    // several (Grand Spectrum is three jewels), and naming it means them all.
+    let mut unique_to_base: HashMap<String, Vec<String>> = HashMap::new();
     // A base as the filter writes it -> its uniques' prices.
     let mut base_info: HashMap<String, &super::prices::UniqueBase> = HashMap::new();
     let mut valuable_uniques: Vec<String> = Vec::new();
@@ -385,7 +398,10 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
             continue;
         };
         for u in &ub.uniques {
-            unique_to_base.insert(u.name.to_lowercase(), name.to_owned());
+            unique_to_base
+                .entry(u.name.to_lowercase())
+                .or_default()
+                .push(name.to_owned());
         }
         base_info.insert(name.to_owned(), ub);
         if let Some(i) = tier_for(&tiers, ub.max_ex) {
@@ -469,11 +485,23 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     // ---- 1. the player's hide groups (first: they really are unconditional)
     for g in s.groups.iter().filter(|g| g.mode == GroupMode::Hide) {
         let mut keep: Vec<String> = Vec::new();
+        // The bases of the uniques it names, those that may be hidden.
+        let mut uniques: Vec<String> = Vec::new();
         for raw in &g.items {
-            let name = ListEntry::parse(raw).name.to_lowercase();
-            if let Some(base) = unique_to_base.get(&name) {
+            let e = ListEntry::parse(raw);
+            // A stack entry does nothing here, and says so below.
+            if e.min_stack > 0 {
+                st.warnings.push(stack_ignored(raw, &g.name));
+                continue;
+            }
+            let name = e.name.to_lowercase();
+            let Some(bases) = unique_to_base.get(&name) else {
+                keep.push(raw.clone());
+                continue;
+            };
+            for base in bases {
                 // Never hide a base for one junk unique when another unique
-                // on it is valuable.
+                // on it is valuable. Its other bases still go.
                 if let Some(ub) = base_info.get(base)
                     && valuable(&tiers, ub.max_ex)
                     && !ub.top_name.eq_ignore_ascii_case(&name)
@@ -482,12 +510,15 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
                         "\"{raw}\" in \"{}\" isn't hidden: {base} can also be {}, which is valuable.",
                         g.name, ub.top_name
                     ));
-                    continue;
+                } else {
+                    uniques.push(base.clone());
                 }
             }
-            keep.push(raw.clone());
         }
-        let l = resolve(&keep, &unique_to_base, known);
+        let mut l = resolve(&keep, &unique_to_base, known);
+        // The uniques' bases first, as they are the more particular ask.
+        uniques.append(&mut l.unique);
+        l.unique = uniques;
         for raw in &l.unknown {
             st.warnings.push(format!(
                 "\"{raw}\" in \"{}\" names no item the filter knows.",
@@ -754,8 +785,8 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     // ---- 7. chance bases (Orb of Chance needs a normal item) ---------------
     let mut chance: Vec<String> = Vec::new();
     for raw in &s.chance_bases {
-        if let Some(base) = unique_to_base.get(&raw.trim().to_lowercase()) {
-            chance.push(base.clone());
+        if let Some(bases) = unique_to_base.get(&raw.trim().to_lowercase()) {
+            chance.extend(bases.iter().cloned());
         } else if let Some(name) = known.canon(raw) {
             chance.push(name.to_owned());
         } else {
@@ -901,6 +932,11 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
     show_groups(&mut b, s, &unique_to_base, known, false);
 
     // ---- 8.8 "always show": never hidden, shown plainly --------------------
+    for raw in &s.always_show {
+        if ListEntry::parse(raw).min_stack > 0 {
+            st.warnings.push(stack_ignored(raw, "Always show"));
+        }
+    }
     let always = resolve(&s.always_show, &unique_to_base, known);
     for raw in &always.unknown {
         st.warnings.push(format!(
@@ -1174,7 +1210,7 @@ fn currency_looks(s: &Settings, category: &str) -> (Dressed, Dressed) {
 fn show_groups(
     b: &mut Builder,
     s: &Settings,
-    unique_to_base: &HashMap<String, String>,
+    unique_to_base: &HashMap<String, Vec<String>>,
     known: &Known,
     always: bool,
 ) {

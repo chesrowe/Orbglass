@@ -72,7 +72,9 @@
 //!                                     // look at, the other steps don't reach it; `wait
 //!                                     // ready` is about the panel, so wait for these with
 //!                                     // `wait_ms` or `expect_state`). "Market at a glance"
-//!                                     // for the Market's
+//!                                     // for the Market's, "Character (PoB)" for the
+//!                                     // character's stats lifted out
+//!   {"close_real_window": "My character"},  // that real window's close button
 //!   {"window_shot": {"tab": "Items", "to": "items.png"}},  // that window as drawn (no screen needed)
 //!   {"tree": "widgets.json"},         // every labelled or clickable widget: role, label, value, bounds
 //!                                     // (`.txt`: one line a widget, easier to read)
@@ -324,6 +326,8 @@ pub enum Step {
     /// with this tab up. The widgets the other steps read and click are
     /// still the panel's: this is to look at a window, frame and all.
     Window(String),
+    /// The close button of one of those windows, by the window's name.
+    CloseRealWindow(String),
     /// A picture of the window that tab is in, as it is on the screen.
     WindowShot {
         tab: String,
@@ -1966,6 +1970,13 @@ impl Harness {
                     self.fail(app, ctx, format!("no window has a tab {tab:?}"));
                 }
             }
+            Step::CloseRealWindow(name) => {
+                if app.close_real_window(&name) {
+                    self.next(&name);
+                } else {
+                    self.fail(app, ctx, format!("no window {name:?} is up"));
+                }
+            }
             Step::WindowShot { tab, to } => {
                 let path = self.path(&to);
                 match app.window_picture(&tab) {
@@ -2677,7 +2688,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             .flatten()
             .map(|j| pricer_core::history::History::from_json(&j).entries.len()),
     });
-    json!({
+    let mut state = json!({
         "panel": panel,
         "craft": app.craft.state(),
         "advisor": app.advisor.state(),
@@ -2742,7 +2753,13 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         // The config file on disk (`--config` runs only).
         "config_file": saved,
         "hotkey": hotkey,
-    })
+    });
+    // What an installed update would wait for before it restarts the app.
+    // Put in afterwards: `json!` takes only so many lines in one go.
+    state["update_waits_for"] = app.update_waits_for().into();
+    // The app's real windows that are up (after a `window` step).
+    state["windows"] = app.windows_up().into();
+    state
 }
 
 /// Drops the OS's own pointer events, so only the script's pointer counts.

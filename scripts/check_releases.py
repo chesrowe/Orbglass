@@ -4,10 +4,10 @@
 - every "Version x.y.z" commit the workflow made has release vx.y.z, with
   Orbglass-x.y.z-windows-x64.zip;
 - every push to main that changed more than docs is followed by such a
-  commit before the next push, or is released as it is (a version with no
-  tag yet);
-- a push that changed only docs (`*.md`, `docs/`, `.github/release-notes/`)
-  is not.
+  commit, or is released as it is (a version with no tag yet). Pushes made
+  while a release was running share the next one;
+- such a commit has something to release: pushes that changed only docs
+  (`*.md`, `docs/`, `.github/release-notes/`) make none.
 
     python scripts/check_releases.py [--since 623ecf7]
 
@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 
-REPO = "chesrowe/Poe2-price-checker"
+REPO = "chesrowe/Orbglass"
 BOT = "github-actions[bot]"
 # The commit that added the workflow: releases are made from here on.
 FIRST = "623ecf7"
@@ -31,6 +31,16 @@ def api(path):
     if done.returncode != 0:
         sys.exit(f"gh api {path}: {done.stderr.strip()}")
     return json.loads(done.stdout)
+
+
+def pages(path):
+    """Every page of a list. GitHub gives 100 at most at a time: with only the
+    first, each release older than the newest hundred was called missing."""
+    out, page = [], 1
+    while batch := api(f"{path}?per_page=100&page={page}"):
+        out += batch
+        page += 1
+    return out
 
 
 def docs_only(files):
@@ -53,13 +63,20 @@ def main():
     if start is None:
         sys.exit(f"{a.since} isn't on main")
     commits = list(reversed(commits[: start + 1]))  # oldest first
-    releases = {r["tag_name"]: r for r in api(f"repos/{REPO}/releases?per_page=100")}
+    releases = {r["tag_name"]: r for r in pages(f"repos/{REPO}/releases")}
     # A push whose version had no tag yet is released as it is, unbumped.
-    tagged = {t["commit"]["sha"]: t["name"] for t in api(f"repos/{REPO}/tags?per_page=100")
+    tagged = {t["commit"]["sha"]: t["name"] for t in pages(f"repos/{REPO}/tags")
               if t["name"] in releases}
 
     bad = []
-    for i, c in enumerate(commits):
+
+    def say(ok, sha, text):
+        print(f"{'ok ' if ok else 'BAD'} {sha} {text}")
+        if not ok:
+            bad.append(sha)
+
+    waiting = []  # pushes no release has yet
+    for c in commits:
         sha, title = c["sha"][:7], c["commit"]["message"].splitlines()[0]
         author = (c.get("author") or {}).get("login") or c["commit"]["author"]["name"]
         version = VERSION.match(title)
@@ -69,35 +86,27 @@ def main():
             r = releases.get(tag)
             assets = [x["name"] for x in r["assets"]] if r else []
             ok = r is not None and any(a.endswith(zip_name) for a in assets)
-            print(f"{'ok ' if ok else 'BAD'} {sha} {title}: release {tag} {'with' if ok else 'without'} {zip_name}")
-            if not ok:
-                bad.append(sha)
+            of = ", ".join(sha for sha, _ in waiting)
+            say(ok, sha, f"{title}: release {tag} {'with' if ok else 'without'} {zip_name}, for {of or 'nothing'}")
+            # The first commit looked at has what it releases before it.
+            if not waiting and c is not commits[0]:
+                say(False, sha, f"{title}: released with only docs changed")
+            waiting = []
             continue
         if author == BOT or "[bot]" in author:
             continue
         files = [f["filename"] for f in api(f"repos/{REPO}/commits/{c['sha']}").get("files", [])]
-        later = commits[i + 1:]
-        # The next push's commits: up to the next one not the bot's.
-        bumped = None
-        for n in later:
-            t = n["commit"]["message"].splitlines()[0]
-            if VERSION.match(t):
-                bumped = t
-                break
-            if "[bot]" not in ((n.get("author") or {}).get("login") or ""):
-                break
         if docs_only(files):
-            ok = bumped is None
-            note = "docs only: no release" if ok else f"docs only, but released ({bumped})"
+            say(True, sha, f"{title[:60]}: docs only")
+        elif own := tagged.get(c["sha"]):
+            say(True, sha, f"{title[:60]}: released as it is ({own})")
+            waiting = []
         else:
-            last = i == len(commits) - 1
-            own = tagged.get(c["sha"])
-            ok = bumped is not None or own is not None or last
-            note = bumped or (f"released as it is ({own})" if own else None) or (
-                "the newest push: its release may still be running" if last else "no release")
-        print(f"{'ok ' if ok else 'BAD'} {sha} {title[:60]}: {note}")
-        if not ok:
-            bad.append(sha)
+            waiting.append((sha, title[:60]))
+    for sha, title in waiting:
+        # Only what the newest push brought may still be on its way.
+        newest = sha == waiting[-1][0]
+        say(newest, sha, f"{title}: " + ("its release may still be running" if newest else "no release"))
     print(f"\n{len(bad)} wrong" if bad else "\nall as the workflow says")
     sys.exit(1 if bad else 0)
 

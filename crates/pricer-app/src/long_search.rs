@@ -436,7 +436,9 @@ fn asked_to_clear(stop: &Path) -> bool {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn clear(state: &Path) -> Result<bool> {
     let kept = read(state);
-    if kept.as_ref().is_some_and(|s| s.alive(now())) {
+    // `runs`, not only heard from: a program killed a minute ago reads the
+    // note no more, and the search would stay in the window's list.
+    if kept.as_ref().is_some_and(|s| runs(s, now())) {
         crate::pob_calc::files::write_replacing(&stop_path(state), CLEAR)?;
         return Ok(false);
     }
@@ -800,6 +802,31 @@ fn trouble_text(all: u32, at_work: u32, waiting: bool, for_memory: bool) -> Stri
         text += " It's being started again; nothing found is lost.";
     }
     text
+}
+
+/// Waits until the first worker's seed is in and the others may start with
+/// it. No: the first one ended before that (stopped, failed), so there is
+/// nothing to start them for; whoever joins it sees why.
+///
+/// Not while the search is held, though the seed is in: each new worker
+/// loads a Path of Building of its own and works out a whole step before it
+/// first looks whether to pause, so a search said to be paused went on (seen
+/// on GitHub, 2026-12-26: a calculation more counted while paused).
+fn others_may_start(
+    seed_known: &dyn Fn() -> bool,
+    held: &dyn Fn() -> bool,
+    ended: &dyn Fn() -> bool,
+    look: Duration,
+) -> bool {
+    loop {
+        std::thread::sleep(look);
+        if seed_known() && !held() {
+            return true;
+        }
+        if ended() {
+            return false;
+        }
+    }
 }
 
 /// Holds a worker until its helper may start again: `wait` long, then
@@ -1436,18 +1463,16 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
             handles.push(spawn(w)?);
         }
         if first < at_once {
-            loop {
-                std::thread::sleep(SEED_LOOK);
-                if seed_known() {
-                    for w in first..at_once {
-                        handles.push(spawn(w)?);
-                    }
-                    break;
-                }
-                // The first one ended before its seed (stopped, failed):
-                // the others aren't started; the loop below sees why.
-                if handles.iter().all(|h| h.is_finished()) {
-                    break;
+            // Held the way a worker at work is: by a pause asked for, or by
+            // the game in front.
+            let held = || {
+                pause_path(&file).exists()
+                    || long.pause && game_in_front(&title) && !plays_on(long.config_file.as_deref())
+            };
+            let ended = || handles.iter().all(|h| h.is_finished());
+            if others_may_start(&seed_known, &held, &ended, SEED_LOOK) {
+                for w in first..at_once {
+                    handles.push(spawn(w)?);
                 }
             }
         }
@@ -2479,6 +2504,32 @@ mod tests {
         );
     }
 
+    /// The other workers wait for the first one's seed, and for a pause to
+    /// be over: one started while the search was held worked out a step
+    /// before it paused.
+    #[test]
+    fn the_other_workers_dont_start_while_the_search_is_held() {
+        use std::cell::Cell;
+        let looks = Cell::new(0);
+        // The seed is in from the second look, the pause over at the fifth.
+        let look = |of: u32| looks.get() >= of;
+        let seed = || {
+            looks.set(looks.get() + 1);
+            look(2)
+        };
+        let start = |held: &dyn Fn() -> bool, ended: &dyn Fn() -> bool| {
+            looks.set(0);
+            others_may_start(&seed, held, ended, Duration::ZERO)
+        };
+        assert!(start(&|| false, &|| false));
+        assert_eq!(looks.get(), 2);
+        assert!(start(&|| !look(5), &|| false));
+        assert_eq!(looks.get(), 5, "started while held");
+        // Stopped while held, or before the seed: they never start.
+        assert!(!start(&|| true, &|| look(7)));
+        assert!(!start(&|| false, &|| true));
+    }
+
     /// The memory the PC has, as the test below has it.
     #[cfg(target_os = "linux")]
     static MEMORY_LEFT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(8192);
@@ -2720,6 +2771,22 @@ mod tests {
         assert_eq!(states(dir.path()).len(), 1, "only the running one is left");
         // Gone already (cleared twice): nothing to do, no error.
         assert!(clear(&stopped).unwrap());
+    }
+
+    /// A search whose program was killed a moment ago still reads as heard
+    /// from, but nobody is there to read a note: its files go at once.
+    #[test]
+    fn a_search_killed_a_moment_ago_is_cleared_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let ask = OptimizeRequest::default();
+        let file = state_path(dir.path(), Path::new("b.xml"), &ask);
+        let mut s = LongState::new("b.xml".into(), "h".into(), ask, 5);
+        (s.status, s.heartbeat) = (Status::Running, now());
+        // No process has this number.
+        s.pid = Some(u32::MAX - 3);
+        write(&file, &s).unwrap();
+        assert!(clear(&file).unwrap());
+        assert!(!file.exists());
     }
 
     /// The tick to search while playing is read from the config's file as
