@@ -37,7 +37,12 @@ impl Verdict {
 /// Makes `plan` a base search: the base type named, at least the item's
 /// level, every mod, total, damage and defence filter off. `false` (and
 /// nothing changed) when the plan has no base to name.
+///
+/// Not of a finished item ([`can_be_one`]).
 pub fn as_base(plan: &mut QueryPlan) -> bool {
+    if !can_be_one(plan) {
+        return false;
+    }
     let Some(base) = plan.item_base.clone() else {
         return false;
     };
@@ -57,6 +62,12 @@ pub fn as_base(plan: &mut QueryPlan) -> bool {
         d.enabled = false;
     }
     true
+}
+
+/// Whether the plan's item is anything to a crafter: one that is corrupted,
+/// mirrored or sanctified can't be crafted on.
+pub fn can_be_one(plan: &QueryPlan) -> bool {
+    !plan.finished
 }
 
 /// Whether `plan` is a base search: a named base of gear, by item level,
@@ -95,7 +106,7 @@ pub fn verdict(
     rates: Option<&Rates>,
     min_exalted: u32,
 ) -> Option<Verdict> {
-    if !is_base_search(plan) {
+    if !is_base_search(plan) || !can_be_one(plan) {
         return None;
     }
     let Some(e) = &summary.estimate else {
@@ -154,6 +165,28 @@ mod tests {
             worthless_why: None,
             drivers: Vec::new(),
         }
+    }
+
+    /// No crafter buys a corrupted base (nor a mirrored one): nothing can be
+    /// put on it.
+    #[test]
+    fn a_finished_item_is_no_base_to_craft_on() {
+        let text = std::fs::read_to_string(format!(
+            "{}/../../fixtures/items/ee2_normal_item.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        for flag in ["Corrupted", "Mirrored", "Sanctified"] {
+            let item = crate::parse(&format!("{}\n--------\n{flag}\n", text.trim_end())).unwrap();
+            let plan = build(&item, &QueryOptions::from_config(&Config::default(), None));
+            assert!(plan.finished, "{flag}");
+        }
+        let mut plan = plan_of("ee2_normal_item.txt");
+        let good = |plan: &QueryPlan| verdict(plan, &summary(Some(50.0), 9), None, 10);
+        assert!(good(&plan).is_some());
+        plan.finished = true;
+        assert_eq!(good(&plan), None);
+        assert!(!as_base(&mut plan));
     }
 
     #[test]

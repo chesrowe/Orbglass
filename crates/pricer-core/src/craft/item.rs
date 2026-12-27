@@ -134,6 +134,7 @@ pub fn from_parsed<'a>(
             rarity,
             mods,
             corrupted: item.flags.corrupted,
+            twice_corrupted: item.flags.twice_corrupted,
             unique: None,
             destroyed: false,
             enchants,
@@ -347,7 +348,8 @@ pub fn copy_text(copied: &str, item: &CraftItem) -> String {
         })
     };
     let fractured_flag = |s: &[&str]| s.len() == 1 && s[0].trim() == "Fractured Item";
-    let corrupted_flag = |s: &[&str]| s.len() == 1 && s[0].trim() == "Corrupted";
+    let corrupted_flag =
+        |s: &[&str]| s.len() == 1 && matches!(s[0].trim(), "Corrupted" | "Twice Corrupted");
     let enchant = |s: &[&str]| {
         s.iter().any(|l| {
             l.ends_with("(enchant)")
@@ -579,7 +581,16 @@ fn finish(head: Vec<String>, kept: Vec<Vec<String>>, at: usize, item: &CraftItem
         out.push(mods.join("\n"));
     }
     if item.corrupted {
-        out.push("Corrupted".to_owned());
+        // As the game words it, so that a copy pasted back stays so.
+        let twice = item.twice_corrupted;
+        out.push(
+            if twice {
+                "Twice Corrupted"
+            } else {
+                "Corrupted"
+            }
+            .to_owned(),
+        );
     }
     if item.mods.iter().any(|m| m.fractured) {
         out.push("Fractured Item".to_owned());
@@ -619,6 +630,7 @@ mod tests {
             rarity: Rarity::Unique,
             mods: Vec::new(),
             corrupted: false,
+            twice_corrupted: false,
             unique: Some("Blackheart".into()),
             destroyed: false,
             enchants: Vec::new(),
@@ -651,6 +663,7 @@ mod tests {
                 item_mod(Affix::Suffix, "of the Seal", &["+30% to Cold Resistance"]),
             ],
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),
@@ -701,6 +714,7 @@ mod tests {
             rarity: Rarity::Rare,
             mods: Vec::new(),
             corrupted: true,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),
@@ -754,6 +768,7 @@ mod tests {
             rarity: Rarity::Rare,
             mods: Vec::new(),
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),
@@ -796,6 +811,7 @@ mod tests {
                 item_mod(Affix::Suffix, "of Acclaim", &["18% increased Attack Speed"]),
             ],
             corrupted: true,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             // The copy's enchantment, as opening it reads it.
@@ -884,6 +900,7 @@ mod tests {
             rarity: Rarity::Normal,
             mods: Vec::new(),
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),

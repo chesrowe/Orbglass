@@ -69,6 +69,11 @@ pub struct QueryPlan {
     pub rarity: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub corrupted: Option<FlagFilter>,
+    /// Nothing can be changed on the item any more (corrupted, mirrored,
+    /// sanctified...: [`crate::item_rules::is_finished`]): it is no base to a
+    /// crafter. No filter of the search, so it isn't in what's printed.
+    #[serde(skip)]
+    pub finished: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identified: Option<bool>,
     /// A weapon's physical and elemental DPS, each kind it has, the larger
@@ -385,6 +390,7 @@ pub fn build(item: &ParsedItem, options: &QueryOptions) -> QueryPlan {
         category: category.map(str::to_owned),
         rarity: None,
         corrupted: None,
+        finished: item.flags.finished(),
         identified: None,
         dps: Vec::new(),
         defences: Vec::new(),

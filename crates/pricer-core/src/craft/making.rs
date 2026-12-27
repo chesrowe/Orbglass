@@ -280,6 +280,7 @@ pub fn blank(base: &BaseDef, item_level: u32) -> CraftItem {
         rarity: Rarity::Normal,
         mods: Vec::new(),
         corrupted: false,
+        twice_corrupted: false,
         unique: None,
         destroyed: false,
         enchants: Vec::new(),

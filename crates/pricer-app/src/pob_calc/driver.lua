@@ -6435,6 +6435,7 @@ function ops.checkup(req)
 				local types = ge and ge.skillTypes or {}
 				local fact = {
 					name = name, level = tonumber(first.level) or 0, best_level = best,
+					corrupted = first.corrupted and true or nil,
 					shown_level = shown or nil,
 					reserves = types[SkillType.HasReservation] and not types[SkillType.ReservationBecomesCost] or nil,
 					main = tonumber(b.mainSocketGroup) == g or nil,

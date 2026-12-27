@@ -1317,6 +1317,7 @@ fn base_button(ui: &mut Ui, plan: &mut QueryPlan, searching: bool) -> Option<Act
     // off.
     if pricer_core::base::is_base_search(plan)
         || plan.item_base.is_none()
+        || !pricer_core::base::can_be_one(plan)
         || plan.identified == Some(false)
     {
         return None;
