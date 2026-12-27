@@ -208,7 +208,7 @@ itself. The app never sees your password, only the session (POESESSID) the
 site gives once you're in. When the site stops taking that session, the
 next press opens the window again; if the site still remembers you there,
 it closes without asking. Then press Travel once more. Settings has the
-same "Log in to pathofexile.com" button, under "Travel login".
+same "Log in to pathofexile.com" button, under "Travel".
 The window needs Microsoft Edge WebView2, which Windows 11 has.
 GGG's terms don't allow giving the session to tools, and
 GGG has reportedly locked an account over a tool that travelled this way:
@@ -475,7 +475,7 @@ Upgrades has Optimizer and Trade for items. Progress has the campaign and
 what the game's log tells of your maps, deaths and bosses. Settings has the
 loot filter beside the app's settings, which are on six short pages: Basics,
 Price checks, In game (the menu button, hotkeys, boss timer and death
-journal), Character import, Travel login and Phone page. The app's version
+journal), Character import, Travel and Phone. The app's version
 and Save stay in view on all of them. The menu opens a window on
 the tab it was left on; a tab's own hotkey opens it on that tab, moves an
 open window to it, and closes the window when that tab is showing. The
@@ -665,7 +665,7 @@ with the app running.
 It needs [Tailscale](https://tailscale.com/download), a separate free program
 that doesn't come with this app. It links your own PC and phone privately, so
 the page is never on the internet and nobody else can reach it. To set it up,
-open Settings > Phone page:
+open Settings > Phone:
 
 1. Press **Turn on the phone page**, then **Get Tailscale**. Install it and
    sign in.
@@ -808,7 +808,7 @@ watches it for new listings, which appear in Market at a glance's "Live"
 tab (newest first: price, item, seller; the menu button's dot counts
 them). The trade site only does this for a logged-in account, so it needs
 your **POESESSID** (the session cookie of pathofexile.com). Under
-Settings > Travel login, "Log in to pathofexile.com" opens a small
+Settings > Travel, "Log in to pathofexile.com" opens a small
 browser window that gets it once you've logged in. It is a browser of the
 app's own (its profile is the `browser` folder beside the cache folder): it
 never reads your Chrome's, Edge's or Firefox's. Or paste it by hand: "Or
@@ -2687,7 +2687,7 @@ key (`alert_move_pct: invalid type …`).
 | `upgrade_budget` | `""` | The most to pay for one, such as `3 divine` (exalted, chaos or divine); empty = no looks |
 | `upgrade_least` | `5` | The least an upgrade must gain, in percent, 1 to 100 |
 | `upgrade_skip` | `[]` | Slots not looked at ("Slots..." beside it) |
-| `phone_page` | `false` | Serve the phone page (Settings > Phone page), to this PC and, through Tailscale, your own devices |
+| `phone_page` | `false` | Serve the phone page (Settings > Phone), to this PC and, through Tailscale, your own devices |
 | `phone_port` | `8471` | The port it is served on, on this PC only |
 | `flip_watch` | `false` | Look for things for sale too cheap in the background (the tick in the Market's Flips tab) |
 | `flip_spend` | `""` | The most to pay for one, such as `5 divine` (exalted, chaos or divine); empty = no looks |

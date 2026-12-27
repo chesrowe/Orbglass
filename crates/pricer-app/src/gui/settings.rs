@@ -78,8 +78,8 @@ impl Page {
             Page::Prices => "Price checks",
             Page::InGame => "In game",
             Page::Import => "Character import",
-            Page::Travel => "Travel login",
-            Page::Phone => "Phone page",
+            Page::Travel => "Travel",
+            Page::Phone => "Phone",
         }
     }
 }
@@ -404,15 +404,17 @@ fn basics(ui: &mut egui::Ui, s: &mut Settings, paths: &Paths, outcome: &mut Outc
                         *outcome = Outcome::PobGoBack;
                     }
                 });
-                if let Some(why) = &s.pob_copy.held_back {
-                    ui.label(RichText::new(why).small().weak());
-                }
-                if let Some(note) = &s.pob_note {
-                    ui.label(RichText::new(note).small());
-                }
             });
             ui.end_row();
         });
+    // Under the grid, not in it: a grid's cells don't wrap, so a sentence
+    // there stretched the page past the window.
+    if let Some(why) = &s.pob_copy.held_back {
+        ui.label(RichText::new(why).small().weak());
+    }
+    if let Some(note) = &s.pob_note {
+        ui.label(RichText::new(note).small());
+    }
     ui.checkbox(&mut c.game_look, "Use the game's fonts and tooltip frames")
         .on_hover_text("Read from the game's files, like the icons. Off: the plain look.");
 
@@ -609,19 +611,20 @@ fn character_import(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) 
     if !s.pob_import_status.is_empty() {
         ui.add(egui::Label::new(RichText::new(&s.pob_import_status).small()).wrap());
     }
+    // Only says which: the app follows the character being played, so there is
+    // nothing to pick (Ches, 2026-12-23). A line that wraps, not a grid's row:
+    // a long character name made the page wider than the window.
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Build").on_hover_text(
+            "The build of the character you're playing. The app makes it when it \
+             imports them",
+        );
+        ui.label(RichText::new(&s.pob_found).small());
+    });
     egui::Grid::new("settings: import")
         .num_columns(2)
         .spacing([12.0, 6.0])
         .show(ui, |ui| {
-            // Only says which: the app follows the character being played, so
-            // there is nothing to pick (Ches, 2026-12-23).
-            ui.label("Build").on_hover_text(
-                "The build of the character you're playing. The app makes it when it \
-                 imports them",
-            );
-            // Small, so a long character name still fits beside the scrollbar.
-            ui.label(RichText::new(&s.pob_found).small());
-            ui.end_row();
             ui.label("Import every").on_hover_text(
                 "Once you are signed in, your character is imported at \
                  start and then this often while the game is open. \

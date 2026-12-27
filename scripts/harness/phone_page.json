@@ -4,7 +4,7 @@
   "steps": [
     "settings",
     {"wait": "ready"},
-    {"click": "Phone page"},
+    {"click": {"label": "Phone", "exact": true}},
     {"expect_state": {"path": "/phone/on", "equals": false}},
     {"move_to": [200, 300]},
     {"scroll": [0, -5000]},

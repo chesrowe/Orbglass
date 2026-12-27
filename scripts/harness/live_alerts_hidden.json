@@ -23,7 +23,7 @@
     {
       "wait": "ready"
     },
-    {"click": "Travel login"},
+    {"click": {"label": "Travel", "exact": true}},
     {
       "expect_no_text": "Live search alerts"
     },

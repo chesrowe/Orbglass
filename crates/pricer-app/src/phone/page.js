@@ -177,7 +177,7 @@ function signIn() {
   }
   const go = act("Sign in", {}, true);
   go.onclick = null;
-  const form = el("form", el("p", "In the app on your PC, open Settings > Phone page and press “Add a phone”. Scan the square it shows with this phone's camera, or type the code under it:"), box, go);
+  const form = el("form", el("p", "In the app on your PC, open Settings > Phone and press “Add a phone”. Scan the square it shows with this phone's camera, or type the code under it:"), box, go);
   form.onsubmit = async (e) => {
     e.preventDefault();
     go.disabled = true;

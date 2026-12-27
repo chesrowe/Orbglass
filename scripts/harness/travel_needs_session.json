@@ -12,7 +12,7 @@
     {"expect_requests": {"method": "POST", "path": "/", "count": 0}},
     "settings",
     {"wait": "ready"},
-    {"click": "Travel login"},
+    {"click": {"label": "Travel", "exact": true}},
     {"expect_text": "pathofexile.com session"}
   ]
 }

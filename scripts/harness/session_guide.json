@@ -6,7 +6,7 @@
     {
       "wait": "ready"
     },
-    {"click": "Travel login"},
+    {"click": {"label": "Travel", "exact": true}},
     {
       "move_to": [
         200,
