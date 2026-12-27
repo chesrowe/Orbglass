@@ -471,6 +471,7 @@ pub fn doing(tool: &str) -> &'static str {
         "change_build" => "Preparing a change to your build",
         "add_rotation" => "Preparing a skill rotation",
         "report_bug" => "Writing a bug report",
+        super::WEB_SEARCH => "Searching the web",
         _ => "Working",
     }
 }
