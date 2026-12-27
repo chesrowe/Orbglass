@@ -15,6 +15,10 @@
 //! need the room for. As with the Market's gems
 //! (`gem_scan`), every step is started by the app's own tick, so a tab
 //! left simply stops and one shown again carries on.
+//!
+//! The pricing can be switched off (`shop_auto_price`): for someone whose
+//! limits are tight, or who only wants to see what sold. The shop is still
+//! read, as that is one search now and then, and an item pressed for priced.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -98,6 +102,9 @@ pub struct ShopTab {
     /// the shop is then read and priced with the tab not on screen.
     unseen: Option<Instant>,
     pub pause: Duration,
+    /// Whether items are priced by themselves (`shop_auto_price`, from the
+    /// app each frame), or only the one pressed for.
+    pub auto: bool,
     /// Whether requests may be sent: not from a harness or preview run on
     /// the real site (it would spend the user's quota).
     may_ask: bool,
@@ -145,6 +152,7 @@ impl ShopTab {
             skip: HashMap::new(),
             unseen: None,
             pause: if stand_in { Duration::ZERO } else { PAUSE },
+            auto: true,
             may_ask: !scripted || stand_in,
             file,
             keep,
@@ -237,10 +245,7 @@ impl ShopTab {
                 return Some(Ask::Price(Box::new(listing)));
             }
         }
-        let next = self
-            .shop()
-            .and_then(|s| s.next(now, |id| self.skip.contains_key(id)));
-        let Some(next) = next else {
+        let Some(next) = self.next_by_itself(now) else {
             // All priced: what the phone asked for is done.
             self.unseen = None;
             return None;
@@ -249,6 +254,12 @@ impl ShopTab {
         self.pressed = false;
         self.pricing = Some(listing.id.clone());
         Some(Ask::Price(Box::new(listing)))
+    }
+
+    /// The item to price without a press: none with that switched off.
+    fn next_by_itself(&self, now: SystemTime) -> Option<&Item> {
+        let shop = self.shop().filter(|_| self.auto)?;
+        shop.next(now, |id| self.skip.contains_key(id))
     }
 
     /// Whether the item [`Self::next_ask`] just named was pressed for.
@@ -510,10 +521,9 @@ impl ShopTab {
             && (self.account.is_none()
                 || !self.may_ask
                 || waiting
-                || !(self.read_due(now)
-                    || self
-                        .shop()
-                        .is_some_and(|s| s.next(now, |id| self.skip.contains_key(id)).is_some())))
+                || !(!self.wanted.is_empty()
+                    || self.read_due(now)
+                    || self.next_by_itself(now).is_some()))
     }
 
     /// The window's state, for the harness.
@@ -522,6 +532,7 @@ impl ShopTab {
         let shop = self.shop();
         json!({
             "account": self.account,
+            "auto": self.auto,
             "league": shop.map(|s| &s.league),
             "failed": self.failed.as_ref().map(Failure::text),
             "missing": shop.map(|s| s.missing),
@@ -553,7 +564,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
         return name_box(ui, s);
     }
     let now = SystemTime::now();
-    head(ui, s, icons, now);
+    let switched = head(ui, s, icons, now);
     if let Some(f) = &s.failed {
         ui.colored_label(BAD, f.text());
     }
@@ -564,7 +575,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
                 ui.label("Looking up what you have for sale...");
             });
         }
-        return None;
+        return switched;
     };
     if shop.missing > 0 {
         ui.label(
@@ -608,7 +619,9 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
                 }
                 let working = s.pricing.as_deref() == Some(&item.listing.id);
                 let why = s.skip.get(&item.listing.id).map(|(_, why)| why.as_str());
-                row(ui, shop, item, judged, working, why, icons, now, &mut used);
+                row(
+                    ui, shop, item, judged, working, why, s.auto, icons, now, &mut used,
+                );
             }
             if let Some((share, sales)) = shop.lean() {
                 super::look::separator(ui);
@@ -629,7 +642,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
         }
         None => {}
     }
-    None
+    switched
 }
 
 /// Whose shop it is, when the app doesn't know (or is told another).
@@ -685,8 +698,9 @@ fn whole_name(name: &str) -> bool {
     })
 }
 
-/// The first lines: whose shop, how much is in it, when it was read.
-fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) {
+/// The first lines: whose shop, how much is in it, when it was read, and
+/// whether it is priced by itself (a change of that is returned).
+fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) -> Option<MarketUse> {
     let account = s.account.clone().unwrap_or_default();
     let mut read_again = false;
     ui.horizontal_wrapped(|ui| {
@@ -724,7 +738,9 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) {
             ui.label(format!("{} for sale, asking", shop.items.len()));
             super::panel::money(ui, icons, &shop.shown(all), PRICE, None);
             ui.label("in all.");
-            if left > 0 {
+            if left > 0 && !s.auto {
+                ui.label(RichText::new(format!("{left} not priced yet.")).color(MUTED));
+            } else if left > 0 {
                 let mut text = format!("{left} still to price, about one a minute.");
                 if s.making_way {
                     text = format!("{left} still to price, once your own price checks leave room.");
@@ -736,9 +752,18 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) {
             }
         });
     }
+    let mut auto = s.auto;
+    let switched = ui
+        .checkbox(&mut auto, "Price them by itself")
+        .on_hover_text(
+            "While this tab is open. Off, the app looks no prices up here until you press \
+             \"Price it\" on an item; it still shows what is for sale and asks about what left",
+        )
+        .changed();
     if read_again {
         s.read_now();
     }
+    switched.then_some(MarketUse::ShopAutoPrice(auto))
 }
 
 fn colour(v: Verdict) -> egui::Color32 {
@@ -843,6 +868,7 @@ fn row(
     judged: Judged,
     working: bool,
     failed: Option<&str>,
+    auto: bool,
     icons: &mut Icons,
     now: SystemTime,
     used: &mut Option<Used>,
@@ -879,6 +905,14 @@ fn row(
                     Some(None) => facts.push("nothing like it to compare".to_owned()),
                     Some(Some(w)) => facts.push(worth_text(shop, w)),
                 }
+                // Priced by itself it is never over half a day old.
+                if !auto && item.worth.is_some() {
+                    let age = Duration::from_secs(secs.saturating_sub(item.priced));
+                    facts.push(match age_text(age) {
+                        t if t == "now" => "priced just now".to_owned(),
+                        t => format!("priced {t} ago"),
+                    });
+                }
                 ui.label(RichText::new(facts.join(" · ")).small().color(MUTED));
                 if let Some(why) = failed {
                     ui.label(
@@ -890,7 +924,11 @@ fn row(
                 if working {
                     ui.spinner();
                 } else if ui
-                    .small_button("Price again")
+                    .small_button(if item.worth.is_none() {
+                        "Price it"
+                    } else {
+                        "Price again"
+                    })
                     .on_hover_text("A trade search for this item now")
                     .clicked()
                 {
@@ -1093,6 +1131,29 @@ mod tests {
         s.spent(2);
         s.priced("a", Ok((None, None)), now);
         assert_eq!(left(&s), 120);
+    }
+
+    /// Switched off, the shop is still read and an item pressed for priced,
+    /// and nothing else; the phone's reading then ends with the shop read.
+    #[test]
+    fn switched_off_only_an_item_pressed_for_is_priced() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let mut s = opened(dir.path());
+        s.auto = false;
+        assert_eq!(s.press(&Press::ReadShop), Ok(()));
+        assert_eq!(s.next_ask(now), Some(Ask::Read("Me#1".into())));
+        s.read("Me#1", "", Ok(quote(&["a", "bb"])), now);
+        assert_eq!(s.next_ask(now), None);
+        assert!(s.settled() && !s.wanted_unseen());
+        s.wanted.push("bb".into());
+        assert!(!s.settled());
+        assert!(matches!(s.next_ask(now), Some(Ask::Price(l)) if l.id == "bb"));
+        s.priced("bb", Ok((None, None)), now);
+        assert_eq!(s.next_ask(now), None);
+        // On again, the other one's turn comes.
+        s.auto = true;
+        assert!(matches!(s.next_ask(now), Some(Ask::Price(l)) if l.id == "a"));
     }
 
     /// No room besides the user's own checks: waited for without a word of

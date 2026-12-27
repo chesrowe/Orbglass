@@ -1742,6 +1742,7 @@ impl App {
         };
         let league = config.league.trim().to_owned();
         self.market.shop.configure(account, &league);
+        self.market.shop.auto = config.shop_auto_price;
         for (press, reply) in presses {
             let how = self.market.shop.press(&press);
             self.phone.answer(reply, how);

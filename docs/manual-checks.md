@@ -1270,6 +1270,8 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `shop`) With nobody signed in it asks whose shop; then the
       made-up shop's three items come up judged, an item that left is asked
       about, and a reading that failed takes nothing for gone.
+- [ ] (Harness, `shop_by_hand`) With "Price them by itself" off, the shop is
+      listed and nothing is priced until an item's "Price it" is pressed.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every
       item you have for sale on instant buyout, nobody else's, and nothing
       from a tab priced for whispers.

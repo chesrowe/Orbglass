@@ -564,6 +564,10 @@ whispers is left out.
   is changed in the game, in your shop tab: the app only looks.
 - **Compare** opens the trade search the item was priced by, and **Price
   again** prices it now.
+- **Price them by itself** is on to begin with. Untick it and the app looks no
+  prices up on its own: your items are still listed, what left is still asked
+  about, and **Price it** or **Price again** prices the one you press. Prices
+  found before stay, with how old they are.
 - An item the trade site won't search for says why, and the others go on.
   "Worth roughly" means the prices found are few, far apart, or cut short
   (the site stops counting at 10,000 matches); "Can't tell" means they are
@@ -2605,6 +2609,7 @@ key (`alert_move_pct: invalid type …`).
 | `market_window_x`, `market_window_y` | `400`, `120` | Where Market at a glance opens (its top left, in pixels; kept on the nearest screen); moving the window sets them |
 | `market_window_width`, `market_window_height` | `0`, `0` | Its size in pixels (0: its own size); resizing the window sets them |
 | `shop_account` | `""` | Whose shop the Market's My shop tab shows (`Name#1234`); empty = the account signed in to GGG |
+| `shop_auto_price` | `true` | Price what's in your shop by itself while the My shop tab is open; `false` = only an item you press |
 | `character_window_x`, `character_window_y`, `character_window_width`, `character_window_height` | `420`, `90`, `0`, `0` | Where the My character window opens and its size, in pixels (0: its own size); saved when you move or resize it |
 | `sheet_sidebar` | `true` | Show the character's stats beside My character's tabs |
 | `upgrades_window_x`, `upgrades_window_y`, `upgrades_window_width`, `upgrades_window_height` | `700`, `120`, `0`, `0` | The same for the Upgrades window |
