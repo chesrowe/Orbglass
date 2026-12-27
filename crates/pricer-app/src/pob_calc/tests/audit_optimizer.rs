@@ -81,7 +81,7 @@ impl Player {
         pricer_core::pob::SkillAt { group, active: 1 }
     }
 
-    fn groups(&mut self) -> u32 {
+    pub(super) fn groups(&mut self) -> u32 {
         self.calc
             .build
             .as_ref()

@@ -6271,6 +6271,8 @@ function ops.checkup(req)
 				fact.unique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
 				fact.corrupted = item_rules.finished(item)
 				fact.quality = tonumber(item.quality) or 0
+				-- Its runes' own level counted, as PoB works it out.
+				fact.level_needed = tonumber((item.requirements or {}).level) or 0
 				if most_sockets > 0 then
 					fact.sockets = tonumber(item.itemSocketCount) or 0
 					local empty = 0
@@ -6443,6 +6445,7 @@ function ops.checkup(req)
 				local fact = {
 					name = name, level = tonumber(first.level) or 0, best_level = best,
 					corrupted = first.corrupted and true or nil,
+					level_needed = tonumber(((ge and ge.levels or {})[tonumber(first.level) or 0] or {}).levelRequirement) or 0,
 					shown_level = shown or nil,
 					reserves = types[SkillType.HasReservation] and not types[SkillType.ReservationBecomesCost] or nil,
 					main = tonumber(b.mainSocketGroup) == g or nil,

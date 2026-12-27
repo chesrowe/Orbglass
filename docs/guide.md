@@ -2278,8 +2278,8 @@ still be wrong about what they mean.
   list. If you catch it in a mistake about the game, tell it to report that, so it can
   be put right.
 - **A change the game doesn't allow never reaches you.** Every change to your build it
-  proposes is worked out first. If it would leave you short of Strength, over the
-  limit of a rune, or without a rune that can't be taken out, Claude is told so
+  proposes is worked out first. If it would leave you short of Strength, with an
+  item or gem your level is too low for, over the limit of a rune, or without a rune that can't be taken out, Claude is told so
   and has to think again.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's

@@ -206,7 +206,13 @@ pub fn impossible(text: &str) -> Vec<String> {
         .flatten()
         .map(String::as_str)
         .collect();
-    if let Some(category) = bare.sockets.category.as_deref() {
+    // (A unique can have a socket its kind never gets.)
+    if bare.sockets.max == 0 && !filled.is_empty() && item.rarity != item::Rarity::Unique {
+        out.push(format!(
+            "it has {} in it and can have no rune sockets",
+            filled.join(", ")
+        ));
+    } else if let Some(category) = bare.sockets.category.as_deref() {
         for name in &filled {
             if socketables::find(name).is_some_and(|s| !s.fits(category)) {
                 out.push(format!("{name} does nothing in this item"));
@@ -285,7 +291,13 @@ fn finished(item: &ParsedItem) -> Option<&'static str> {
 fn bare(item: &ParsedItem, runes: Option<Vec<Option<String>>>) -> CraftItem {
     let base = item.base_type.clone().unwrap_or_else(|| item.name.clone());
     let mut sockets: Sockets = super::item::sockets_of(item);
-    if let Some(runes) = runes {
+    // Path of Building names what is in every socket. None named, but lines
+    // of runes on the item: it is the game's layout, which has only those,
+    // and `sockets_of` has worked them out.
+    let named = |runes: &Vec<Option<String>>| {
+        runes.iter().any(Option::is_some) || !item.mods.iter().any(|m| m.kind == ModKind::Rune)
+    };
+    if let Some(runes) = runes.filter(named) {
         sockets.own = sockets.own.max(runes.len() as u32);
         sockets.filled = runes;
         sockets.other_lines.clear();
@@ -727,6 +739,42 @@ mod tests {
         let why = got.uses[0].why.as_deref().unwrap();
         assert!(why.contains("can't be taken out"), "{why}");
         assert!(got.uses[0].warnings.is_empty());
+    }
+
+    /// The game's layout names no runes, only their lines. Written without its
+    /// "Item Class:" line it was read as Path of Building's, whose sockets
+    /// say what is in them: every socket then read as empty, and a rune was
+    /// said to go in where a permanent one is.
+    #[test]
+    fn runes_told_only_by_their_lines_still_fill_their_sockets() {
+        let text = "Rarity: Rare\nSol Bane\nStorm Dagger\n--------\nSockets: S\n--------\n\
+                    Item Level: 80\n--------\nCan have 1 additional Crafted Modifier (rune)\n\
+                    --------\n+20 to maximum Life\n";
+        let got = ask(text, &["Farrul's Rune of the Hunt"], NO_KIT);
+        assert_eq!((got.rune_sockets.has, got.rune_sockets.empty), (1, 0));
+        assert!(got.rune_sockets.runes[0].permanent);
+        assert_eq!(got.uses[0].can, Can::No);
+    }
+
+    /// "Bejewelled items ... cannot gain Augment Sockets", and no orb gives
+    /// jewellery one: a text with a rune in such an item was taken as good.
+    #[test]
+    fn an_item_that_takes_no_runes_cant_be_written_with_one() {
+        let with = |base: &str, implicits: &str, rarity: &str| {
+            impossible(&format!(
+                "Rarity: {rarity}\nSol Bane\n{base}\nItem Level: 80\nSockets: S\n\
+                 Rune: Greater Iron Rune\n{implicits}"
+            ))
+        };
+        let sword = with("Ornate Longsword", "Implicits: 1\nBejewelled\n", "RARE");
+        assert_eq!(sword.len(), 1, "{sword:?}");
+        assert!(with("Storm Dagger", "Implicits: 0\n", "RARE").is_empty());
+        // A unique can come with a socket its kind never has.
+        assert!(
+            !with("Gold Ring", "Implicits: 0\n", "UNIQUE")
+                .iter()
+                .any(|l| l.contains("no rune sockets"))
+        );
     }
 
     #[test]
