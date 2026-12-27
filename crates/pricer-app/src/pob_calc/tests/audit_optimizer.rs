@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A build to try advice on, its folder kept for as long as it is used.
 pub(super) struct Player {
-    calc: Calc,
+    pub(super) calc: Calc,
     _cache: tempfile::TempDir,
 }
 
@@ -177,7 +177,7 @@ impl Player {
 
 /// A search of nothing yet: each test says what it is of. Only `slots`
 /// may take another item.
-fn ask(slots: &[&str]) -> OptimizeRequest {
+pub(super) fn ask(slots: &[&str]) -> OptimizeRequest {
     const ALL: [&str; 19] = [
         "Weapon 1",
         "Weapon 2",

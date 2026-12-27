@@ -204,14 +204,18 @@ impl Material {
         })
     }
 
-    /// Why an item of this level can't take it, or `None`.
-    pub fn level_refuses(self, item_level: u32) -> Option<String> {
-        let most = match self.mark {
+    /// The highest item level it takes.
+    pub fn max_item_level(self) -> Option<u32> {
+        match self.mark {
             Mark::Forge(Tier::Normal) => Some(64),
             Mark::Upgrade => Some(35),
             _ => None,
-        };
-        if let Some(most) = most.filter(|&m| item_level > m) {
+        }
+    }
+
+    /// Why an item of this level can't take it, or `None`.
+    pub fn level_refuses(self, item_level: u32) -> Option<String> {
+        if let Some(most) = self.max_item_level().filter(|&m| item_level > m) {
             return Some(format!("Only works on items of level {most} or lower"));
         }
         let least = self.mark.min_level();

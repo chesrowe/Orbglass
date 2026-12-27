@@ -344,7 +344,11 @@ fn token(goal: &Goal, m: &ItemMod) -> Token {
         | if m.fractured { FRACTURED } else { 0 }
 }
 
-type Key = (u8, Vec<Token>);
+/// The rarity and how many modifiers of each side it holds, then the
+/// modifiers. The room is there because a rune can add to it (Serle's
+/// Triumph: a suffix more): without it a full item read as the one with the
+/// rune, and was told to take another Exalted Orb.
+type Key = ([u8; 3], Vec<Token>);
 
 /// Modifiers, and how likely each is.
 type Odds = Vec<(ModDef, f64)>;
@@ -352,7 +356,9 @@ type Odds = Vec<(ModDef, f64)>;
 fn key(goal: &Goal, item: &CraftItem) -> Key {
     let mut tokens: Vec<Token> = item.mods.iter().map(|m| token(goal, m)).collect();
     tokens.sort_unstable();
-    (item.rarity as u8, tokens)
+    let room = |a: Affix| item.slots(a) as u8;
+    let holds = [item.rarity as u8, room(Affix::Prefix), room(Affix::Suffix)];
+    (holds, tokens)
 }
 
 /// How many of the wanted modifiers are there.
@@ -1611,6 +1617,20 @@ pub(super) mod tests {
             why.contains("72") && why.contains("Life gained on Kill"),
             "{why}"
         );
+    }
+
+    /// A rune that allows a suffix more goes with the item that has it: a
+    /// plan for a full item must not read as one with room.
+    #[test]
+    fn an_item_with_room_for_more_is_told_from_one_without() {
+        let kit = kit(&[("Chaos1", 100)]);
+        let g = goal(&kit, &["Chaos1"]);
+        let plain = session(&kit, Rarity::Rare, &["Light1", "Regen1", "Kill1"]).item;
+        let mut runed = plain.clone();
+        runed.sockets.other_lines = vec!["+1 Suffix Modifier allowed".into()];
+        assert_ne!(key(&g, &plain), key(&g, &runed));
+        // One wanting nothing said of it is the same state as before.
+        assert_eq!(key(&g, &plain), key(&g, &plain.clone()));
     }
 
     /// One orb in four gives the modifier, and only another base another
