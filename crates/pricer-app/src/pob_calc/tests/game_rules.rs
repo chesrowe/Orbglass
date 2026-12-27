@@ -26,26 +26,23 @@ fn beside(main: &str) -> Vec<String> {
     slot.hand.clone().expect("an off hand").kinds
 }
 
-/// "Claws can be Dual Wielded with another Claw, but cannot be combined with
-/// other equipped items in the off hand"; "Spears cannot be Dual Wielded";
-/// "you cannot Dual Wield two Sceptres". Nothing beside anything is a flail:
-/// the game has none yet (`pricer_core::items::NOT_IN_GAME`).
+/// "Spears cannot be Dual Wielded"; "you cannot Dual Wield two Sceptres".
+/// Nothing beside anything is a flail, a claw or an axe: the game has none yet (`pricer_core::items::NOT_IN_GAME`).
 #[test]
 #[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
 fn only_hands_the_game_allows_are_offered() {
     let held = ["Shield", "Buckler", "Focus", "Sceptre"];
-    assert_eq!(beside("Crude Claw"), ["Claw"]);
     assert_eq!(beside("Hardwood Spear"), held);
     let dagger = beside("Glass Shank");
     assert!(dagger.iter().any(|k| k == "Dagger") && dagger.iter().any(|k| k == "One Hand Sword"));
-    for not in ["Claw", "Flail", "Spear"] {
+    for not in ["Claw", "Flail", "One Hand Axe", "Spear"] {
         assert!(!dagger.iter().any(|k| k == not), "{not} beside a dagger");
     }
     assert_eq!(beside("Rattling Sceptre"), ["Shield", "Buckler", "Focus"]);
 }
 
-/// The game has no flails yet (Ches, 2026-12-27), though PoB's data has 13:
-/// none is a base PoB lists, makes or can put in a hand.
+/// The game has no flails, claws or axes yet (Ches, 2026-12-27), though PoB's
+/// data has 13 of each: none is a base PoB lists, makes or can put in a hand.
 #[test]
 #[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
 fn pob_offers_no_base_the_game_doesnt_have() {

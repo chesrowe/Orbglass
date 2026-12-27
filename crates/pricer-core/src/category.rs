@@ -167,6 +167,14 @@ pub enum LocalStats {
     Armour,
 }
 
+/// Whether the game has items of this trade category: not those of the kinds
+/// in [`items::NOT_IN_GAME`], which the trade site lists all the same.
+pub fn in_game(trade_category: &str) -> bool {
+    !BY_CATEGORY
+        .iter()
+        .any(|(c, id)| *id == trade_category && items::NOT_IN_GAME.contains(c))
+}
+
 /// The local stats an item of `trade_category` has.
 pub fn local_stats(trade_category: Option<&str>) -> LocalStats {
     match trade_category {

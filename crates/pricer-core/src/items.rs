@@ -19,13 +19,15 @@ const BASE_PREFIXES: [&str; 2] = ["Runemastered ", "Runeforged "];
 /// files, which hold things long before a player can find one. Ches,
 /// 2026-12-27: no flail has ever dropped by level 92, "so anything that says
 /// anything about a flail anywhere, just take that out for now".
+/// Claws and axes went the same day at Ches's word: GGG had said that they
+/// aren't in 1.0, PoB has no unique of either and NeverSink's filter no class.
 ///
 /// The one place to change when the game adds them: the item list, the
 /// optimizer's kinds ([`crate::optimize::weapon_kinds`]) and PoB's bases in
 /// the helper all leave out what is named here. Reading a copied item goes by
 /// its `Item Class:` line and still knows them (`category`), so if one does
 /// drop, it can be priced.
-pub const NOT_IN_GAME: &[&str] = &["Flail"];
+pub const NOT_IN_GAME: &[&str] = &["Flail", "Claw", "One Hand Axe", "Two Hand Axe"];
 
 /// Which list an item name belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -414,7 +416,9 @@ mod tests {
     /// copied one can still be priced by its class.
     #[test]
     fn a_kind_the_game_doesnt_have_is_left_out() {
-        assert!(index().base("Splintered Flail").is_none());
+        for base in ["Splintered Flail", "Crude Claw", "Dull Hatchet"] {
+            assert!(index().base(base).is_none(), "{base}");
+        }
         assert!(index().base("Hardwood Spear").is_some());
         assert!(crate::optimize::weapon_kinds().all(|k| !NOT_IN_GAME.contains(&k)));
         assert!(crate::optimize::weapon_kinds().any(|k| k == "Spear"));

@@ -330,6 +330,15 @@ pub const HUNTS: &[Hunt] = &[
     weapon("weapon.warstaff", 400.0),
 ];
 
+/// Those of [`HUNTS`] the game has: a search for claws found nothing, and
+/// each is one of few. Asked of `items::NOT_IN_GAME`, so that the day claws
+/// come, they are hunted by taking them off that one list.
+fn hunts() -> impl Iterator<Item = &'static Hunt> {
+    HUNTS
+        .iter()
+        .filter(|h| crate::category::in_game(h.category))
+}
+
 impl Hunt {
     /// The search: the cheapest instant buyouts of the last three days up
     /// to `spend` exalted. Three days, as a niche piece may sit a while at
@@ -904,7 +913,7 @@ impl Watch {
         let rare = || {
             let waiting = self.candidates.first().cloned();
             waiting.map(|c| Look::Rare(Box::new(c))).or_else(|| {
-                self.oldest(HUNTS.iter(), |h| h.category.to_owned(), now)
+                self.oldest(hunts(), |h| h.category.to_owned(), now)
                     .map(Look::Hunt)
             })
         };
@@ -1105,6 +1114,14 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every search is one of few, so none is spent on a kind of weapon the
+    /// game doesn't have (`items::NOT_IN_GAME`): it looked for claws.
+    #[test]
+    fn no_hunt_is_for_a_kind_the_game_doesnt_have() {
+        assert!(hunts().all(|h| h.category != "weapon.claw"));
+        assert!(hunts().any(|h| h.category == "weapon.dagger"));
+    }
 
     fn rates() -> Rates {
         // 1 divine = 100 exalted = 20 chaos.
