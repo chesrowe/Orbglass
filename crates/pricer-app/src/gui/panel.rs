@@ -1412,10 +1412,13 @@ fn socketed(ui: &mut Ui, s: &Sockets, item: Option<&ParsedItem>, icons: &mut Ico
         .show(ui, |ui| {
             for (i, (name, n)) in found.filled.iter().enumerate() {
                 let label = ui.label(format!("{n}× {name}"));
-                let effects: Vec<String> = pricer_core::socketables::find(name)
+                let mut effects: Vec<String> = pricer_core::socketables::find(name)
                     .zip(category.as_deref())
-                    .map(|(s, c)| s.effects_in(c).map(effect_text).collect())
+                    .map(|(s, c)| s.effects_in(c).map(|e| e.text()).collect())
                     .unwrap_or_default();
+                if pricer_core::socketables::is_bound(name) {
+                    effects.push("It can never be taken out of this socket".into());
+                }
                 if !effects.is_empty() {
                     label.on_hover_text(effects.join("\n"));
                 }
@@ -1443,15 +1446,6 @@ fn socketed(ui: &mut Ui, s: &Sockets, item: Option<&ParsedItem>, icons: &mut Ico
                 .color(MUTED),
         )
         .on_hover_text("It stays in the search as an ordinary filter");
-    }
-}
-
-/// A socketable's effect as a line, bonded ones marked.
-fn effect_text(e: &pricer_core::socketables::Effect) -> String {
-    if e.bonded {
-        format!("Bonded: {}", e.text())
-    } else {
-        e.text()
     }
 }
 

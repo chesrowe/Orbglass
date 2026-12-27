@@ -29,6 +29,7 @@ pub mod orbs;
 pub mod pool;
 pub mod priced;
 pub mod session;
+pub mod takes;
 pub mod uniques;
 pub mod vaal;
 

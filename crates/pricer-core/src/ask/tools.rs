@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::report::Report;
+use crate::craft::takes;
 use crate::pob::Change;
 
 /// A tool as the API is told of it.
@@ -300,6 +301,17 @@ struct ItemText {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct CanTake {
+    #[serde(default)]
+    slot: Option<String>,
+    #[serde(default)]
+    item: Option<String>,
+    #[serde(default)]
+    what: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Trade {
     #[serde(default)]
     name: Option<String>,
@@ -419,17 +431,26 @@ fn changes(values: Vec<Value>) -> Result<Vec<Change>, String> {
         .map(|v| {
             let change: Change = serde_json::from_value(v.clone())
                 .map_err(|e| format!("the change {v} can't be read: {e}"))?;
-            if allowed(&change) {
-                Ok(change)
-            } else {
-                Err(format!("the change {v} is of a kind this chat can't make"))
+            if !allowed(&change) {
+                return Err(format!("the change {v} is of a kind this chat can't make"));
             }
+            // What an item can hold is known before the build is worked out;
+            // the rest (`compare --rules`) needs the whole build.
+            if let Change::Equip { item, .. } = &change {
+                let wrong = takes::impossible(item);
+                if !wrong.is_empty() {
+                    return Err(format!("no such item can be: {}", wrong.join("; ")));
+                }
+            }
+            Ok(change)
         })
         .collect()
 }
 
 fn compare(variants: Value, stats: &[String]) -> Run {
-    let mut run = Run::new("compare", 120).json().of_build();
+    // With the rules: a change that can't be made in the game is no advice,
+    // whatever its numbers say.
+    let mut run = Run::new("compare", 120).json().flag("rules").of_build();
     if !stats.is_empty() {
         // Stats asked for take the place of the command's usual ones, and
         // a resistance gained is no advice without what it does to survival.
@@ -464,6 +485,7 @@ pub fn doing(tool: &str) -> &'static str {
         "optimize" => "Searching for improvements",
         "price_item" => "Checking the price",
         "compare_item" => "Comparing the item with yours",
+        "item_can_take" => "Checking what the item can take",
         "search_trade" => "Searching the trade site",
         "market_prices" => "Looking up market prices",
         "waystone_effect" => "Working out what the waystone does to you",
@@ -612,6 +634,24 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                 .reads("item", a.item)
                 .of_build()
         }
+        "item_can_take" => {
+            let a: CanTake = take(input)?;
+            if a.what.len() > 20 {
+                return Err("ask about at most 20 things at once".into());
+            }
+            // Craft of Exile's data may have to be fetched for a craft.
+            let run = Run::new("item-takes", 60);
+            // A text given is what is asked about, whatever slot it is for.
+            let mut run = match (a.item, a.slot) {
+                (Some(item), _) => run.reads("item", item),
+                (None, Some(slot)) => run.arg("slot", slot).of_build(),
+                (None, None) => return Err("give slot or item".into()),
+            };
+            for name in &a.what {
+                run = run.arg("use", name);
+            }
+            run
+        }
         "waystone_effect" => {
             let a: ItemText = take(input)?;
             let mut run = Run::new("waystone", 90).json().reads("file", a.item);
@@ -759,7 +799,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "compare_changes",
-            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. Use it before recommending any change. A few seconds a variant.",
+            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. Use it before recommending any change. A few seconds a variant.",
             object(
                 json!({
                     "variants": {
@@ -841,6 +881,18 @@ pub fn tools() -> Vec<Tool> {
             item.clone(),
         ),
         tool(
+            "item_can_take",
+            "What the game allows on one item: its rune sockets (how many, what is in them, which runes are permanent), its room for prefixes, suffixes and crafted modifiers, and for each rune, soul core, orb, essence, bone, omen or reforging material you ask about whether it can be used on it now, why not, and what can't be undone. The same rules the app's crafting simulator and optimizer go by. Quick. Always ask it before you suggest putting or using anything on an item, the player's own or one for sale.",
+            object(
+                json!({
+                    "slot": text("For an item the character wears: its slot, such as Weapon 1 or Body Armour."),
+                    "item": text("For any other item, in place of slot: its text as the game copies it or as build_part gives it. For one for sale, write it out in the game's layout: Item Class, Rarity, name, base, Sockets (an S for each), Item Level, then each modifier, a rune's line ending in (rune), and Corrupted if it is."),
+                    "what": texts("The things to ask about, each by the game's name: \"Greater Iron Rune\", \"Exalted Orb\". Left out: only what the item holds."),
+                }),
+                &[],
+            ),
+        ),
+        tool(
             "search_trade",
             "Searches the trade site for instant buyouts: a unique by name, a base, or a kind of item with the stats wanted. Gives the count and the cheapest listings with prices.",
             object(
@@ -882,7 +934,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "change_build",
-            "Proposes changes to the player's build in the app. They see the changes and what they do, and choose; if they agree, the changes go into the build's plan, where they can be undone. Try them with compare_changes first.",
+            "Proposes changes to the player's build in the app. They see the changes and what they do, and choose; if they agree, the changes go into the build's plan, where they can be undone. Changes that break a rule of the game are refused, and the player isn't asked. Try them with compare_changes first.",
             object(
                 json!({ "why": text("One plain sentence for the player: what this is for."), "changes": change_list }),
                 &["why", "changes"],
@@ -946,6 +998,9 @@ mod tests {
             "optimize" => {
                 json!({ "goal": "both", "only": ["passives", "runes"], "budget": 5, "refund_points": 3, "seconds": 500 })
             }
+            "item_can_take" => {
+                json!({ "slot": "Weapon 1", "item": "Rarity: Rare", "what": ["Exalted Orb"] })
+            }
             "price_item" | "compare_item" | "waystone_effect" => {
                 json!({ "item": "Item Class: Rings" })
             }
@@ -998,6 +1053,46 @@ mod tests {
         let got = run("price_item", json!({ "item": "/etc/passwd" }));
         assert_eq!(got.args, ["check", "--json", "--file=-"]);
         assert_eq!(got.stdin.as_deref(), Some("/etc/passwd"));
+    }
+
+    #[test]
+    fn an_item_is_asked_about_by_its_slot_or_its_text() {
+        let got = run(
+            "item_can_take",
+            json!({ "slot": "Weapon 1", "what": ["Exalted Orb", "--file=x"] }),
+        );
+        assert_eq!(
+            got.args,
+            [
+                "item-takes",
+                "--slot=Weapon 1",
+                "--use=Exalted Orb",
+                "--use=--file=x"
+            ]
+        );
+        assert_eq!((got.build, got.stdin), (Some("file"), None));
+        let got = run("item_can_take", json!({ "item": "Rarity: Rare" }));
+        assert_eq!(got.args, ["item-takes", "--item=-"]);
+        assert_eq!(got.build, None);
+        assert!(step("item_can_take", &json!({ "what": ["Exalted Orb"] })).is_err());
+    }
+
+    /// A proposal is held to the game's rules before anyone sees it: the
+    /// item written out here, the build by `compare --rules`.
+    #[test]
+    fn a_change_is_held_to_the_rules() {
+        assert!(Run::try_out(&[]).args.contains(&"--rules".to_owned()));
+        let equip = |runes: &str| {
+            let item = format!(
+                "Rarity: RARE\nSol Bane\nStorm Dagger\nItem Level: 80\n{runes}Implicits: 0\n"
+            );
+            let change = json!({ "kind": "equip", "slot": "Weapon 1", "item": item });
+            step("change_build", &json!({ "why": "x", "changes": [change] }))
+        };
+        assert!(equip("Sockets: S\nRune: Astrid's Creativity\n").is_ok());
+        let two = "Sockets: S S\nRune: Astrid's Creativity\nRune: Astrid's Creativity\n";
+        let why = equip(two).unwrap_err();
+        assert!(why.contains("no such item can be"), "{why}");
     }
 
     #[test]

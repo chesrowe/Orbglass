@@ -1299,43 +1299,11 @@ async fn load_craft(
     cache_dir: PathBuf,
     pob_dir: Option<PathBuf>,
 ) -> Result<Arc<super::craft::Loaded>, String> {
-    let game = {
-        let cache_dir = cache_dir.clone();
-        tokio::task::spawn_blocking(move || crate::craft_data::load(&game_dir, &cache_dir))
-            .await
-            .map_err(|e| e.to_string())?
-    };
-    let data = game.map_err(|e| format!("The game's files couldn't be read: {e:#}"))?;
-    let client = pricer_net::coe::CoeClient::new(
-        &email,
-        &crate::craft_data::coe_url(),
-        pricer_net::cache::DiskCache::new(cache_dir.join("coe")),
-    )
-    .map_err(|e| match e {
-        NetError::NoContact => {
-            "Set your contact email in Settings (tray icon) first: Craft of Exile's data is fetched with it."
-                .to_owned()
-        }
-        e => e.to_string(),
-    })?;
-    let fetched = client
-        .data()
-        .await
-        .map_err(|e| format!("Craft of Exile's data couldn't be fetched: {e}"))?;
-    let kit = tokio::task::spawn_blocking(move || {
-        let mut kit = pricer_core::craft::kit::Kit::new(data, fetched.data);
-        if let Some(dir) = pob_dir {
-            kit.uniques = crate::craft_data::pob_uniques(&dir);
-            kit.data.blood = crate::craft_data::pob_blood(&dir);
-        }
-        kit
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let loaded = crate::craft_data::kit(game_dir, email, cache_dir, pob_dir).await?;
     Ok(Arc::new(super::craft::Loaded {
-        kit: Arc::new(kit),
-        checked: fetched.checked_at,
-        stale: fetched.stale,
+        kit: Arc::new(loaded.kit),
+        checked: loaded.checked,
+        stale: loaded.stale,
     }))
 }
 

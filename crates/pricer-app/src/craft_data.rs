@@ -5,10 +5,15 @@
 //! cache's `coe` folder).
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context, Result};
 use pricer_bundle::{GameFiles, craft_tables};
 use pricer_core::craft::CraftData;
+use pricer_core::craft::kit::Kit;
+use pricer_net::NetError;
+use pricer_net::cache::DiskCache;
+use pricer_net::coe::CoeClient;
 use serde::{Deserialize, Serialize};
 
 use crate::icons;
@@ -34,7 +39,6 @@ pub fn file(cache_dir: &Path) -> PathBuf {
 
 /// The game's crafting data for the install `game_dir` names (empty: the
 /// Steam install found), from the cache when it is of the same index.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn load(game_dir: &str, cache_dir: &Path) -> Result<CraftData> {
     let game_dir = icons::install(game_dir)?;
     let source = format!(
@@ -66,15 +70,69 @@ pub fn load(game_dir: &str, cache_dir: &Path) -> Result<CraftData> {
 }
 
 /// Where Craft of Exile's client asks: the site, or a stand-in.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn coe_url() -> String {
     std::env::var(COE_URL_VAR).unwrap_or_else(|_| pricer_core::craft::coe::SITE.to_owned())
+}
+
+/// Everything the simulator needs, and how old Craft of Exile's part is.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Loaded {
+    pub kit: Kit,
+    /// When Craft of Exile was last asked.
+    pub checked: SystemTime,
+    /// It couldn't be reached: this is the copy kept from before.
+    pub stale: bool,
+}
+
+/// The simulator's data, for its window and for `item-takes`: the game's
+/// (read from the install once), Craft of Exile's (fetched at most daily,
+/// with the player's contact), and what Path of Building's copy at `pob_dir`
+/// adds. Errors are the player's to read.
+pub async fn kit(
+    game_dir: String,
+    email: String,
+    cache_dir: PathBuf,
+    pob_dir: Option<PathBuf>,
+) -> Result<Loaded, String> {
+    let game = {
+        let cache_dir = cache_dir.clone();
+        tokio::task::spawn_blocking(move || load(&game_dir, &cache_dir))
+            .await
+            .map_err(|e| e.to_string())?
+    };
+    let data = game.map_err(|e| format!("The game's files couldn't be read: {e:#}"))?;
+    let client = CoeClient::new(&email, &coe_url(), DiskCache::new(cache_dir.join("coe")))
+        .map_err(|e| match e {
+            NetError::NoContact => {
+                "Set your contact email in Settings (tray icon) first: Craft of Exile's data is fetched with it."
+                    .to_owned()
+            }
+            e => e.to_string(),
+        })?;
+    let fetched = client
+        .data()
+        .await
+        .map_err(|e| format!("Craft of Exile's data couldn't be fetched: {e}"))?;
+    let kit = tokio::task::spawn_blocking(move || {
+        let mut kit = Kit::new(data, fetched.data);
+        if let Some(dir) = pob_dir {
+            kit.uniques = pob_uniques(&dir);
+            kit.data.blood = pob_blood(&dir);
+        }
+        kit
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(Loaded {
+        kit,
+        checked: fetched.checked_at,
+        stale: fetched.stale,
+    })
 }
 
 /// Path of Building's list of uniques' mods (`Data/Uniques/*.lua` in its
 /// copy at `pob_dir`), for an Orb of Chance's unique. Empty when PoB isn't
 /// there: the unique is then priced by its name alone.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn pob_uniques(pob_dir: &Path) -> Vec<pricer_core::craft::uniques::UniqueDef> {
     let dir = pob_dir.join("Data").join("Uniques");
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -97,7 +155,6 @@ pub fn pob_uniques(pob_dir: &Path) -> Vec<pricer_core::craft::uniques::UniqueDef
 /// Which Bloodforged modifiers each base takes, from the same copy
 /// (`Data/ModBloodmarked.lua` and `Data/Bases`). Empty when it isn't there,
 /// or is from before 1.0: the Bloodvials then say why they can't be used.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub fn pob_blood(pob_dir: &Path) -> pricer_core::craft::forge::Blood {
     let data = pob_dir.join("Data");
     let Ok(mods) = std::fs::read_to_string(data.join("ModBloodmarked.lua")) else {
