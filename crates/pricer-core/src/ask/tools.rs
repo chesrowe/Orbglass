@@ -858,7 +858,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "market_prices",
-            "Today's prices of currency and other things that stack, dearest first, with how they moved.",
+            "Today's prices of currency and other things that stack, most expensive first, with how they moved.",
             object(
                 json!({ "tab": text("The kind: Currency, Omens, Soul Cores, Runes, Essences, Abyss... Left out: Currency.") }),
                 &[],

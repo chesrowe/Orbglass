@@ -267,12 +267,12 @@ lists this base at this item level" when no one does. A magic item gets a
 
 **Unidentified uniques:** an unidentified unique lists the uniques it could
 be (every unique on its base, from EE2's item list) with poe.ninja's price
-for each, dearest first ("not on poe.ninja" when it has none), above the
+for each, most expensive first ("not on poe.ninja" when it has none), above the
 usual search, which now looks for unidentified ones: what it sells for as
 it is. `check` prints them as `could be:` lines.
 
 **What moves the price:** after a trade search, the panel names up to four
-mods the dearer listings have and the cheaper ones don't, with how much
+mods the more expensive listings have and the cheaper ones don't, with how much
 more those listings ask ("Listings with it ask 3.1x as much (4 of 10)").
 It compares the median asking price of the listings with each mod against
 those without, over the listings already fetched (no extra request), and
@@ -368,7 +368,7 @@ trade site shows asking prices, not sales:
   counted", the reason in their tooltip): in-person token prices in a lesser
   currency when most listings look price-fixed (an instant buyout counts in
   any currency); the cheapest few when the next one
-  up is at least three times dearer (likely a mistake), as long as three
+  up is at least three times as expensive (likely a mistake), as long as three
   listings stay above and they were listed under an hour ago (a cheap
   listing that has stayed up longer is what the market asks, and counts);
   and a currency poe.ninja has no rate for.
@@ -383,7 +383,7 @@ trade site shows asking prices, not sales:
   listings are its price, counted, not left out. So is any item, at any
   level, that at least three sellers (and a third of the listings) offer
   for one Transmutation or Augmentation, or less: nobody wants it. Price
-  fixing is an in-person listing's token amount of a dearer currency (a
+  fixing is an in-person listing's token amount of a more expensive currency (a
   regal, an annul).
 - **Worth an exalted or less is worthless too:** in the endgame an item
   whose estimate is 1 exalted or less never actually sells, so the panel
@@ -485,7 +485,7 @@ between divine, exalted and chaos are at the top of each. Prices has a button
 for each poe.ninja exchange category: Currency, Omens,
 Soul Cores, Runes, Essences, Abyss, Forgemarks (Forgemarks & Bloodmarks),
 Breach, Delirium, Expedition, Fragments, Idols, Uncut Gems and Verisium, plus one for Runeshape rewards (below). Each lists what one of an item is worth,
-dearest first, with its icon, its change over the week and a small chart of
+most expensive first, with its icon, its change over the week and a small chart of
 it, and a box searches them all by name. A category asks poe.ninja once when first shown and
 again when its answer is an hour old (answers are kept on disk, as for
 prices). The tray's "Market at a glance" opens it too. The gear in the window's title bar (the game's own options icon)
@@ -507,11 +507,11 @@ every word typed stay (in any order, ignoring case and punctuation, so
 "hinekoras" finds "Hinekora's Lock"), and Enter picks the first one.
 
 **Uncut gems by kind:** the Uncut Gems tab lists spirit, skill and support
-gems apart, each under its heading and dearest first within it.
+gems apart, each under its heading and most expensive first within it.
 
 **Runeshape rewards:** the Runeshape Rewards tab prices what the game's
 Runeshape Combinations page offers (Sagas, currency, runes, alloys and
-fluxes, uncut gems, Kalguuran gems) in one list, dearest first, so you can
+fluxes, uncut gems, Kalguuran gems) in one list, most expensive first, so you can
 see which is worth making. Rewards are named as the page names them, and a
 stack is priced whole ("10x Divine Orb"). The buttons above the list show
 one kind alone. Random uniques and random currency are left out, having no
@@ -523,7 +523,7 @@ poe.ninja lists only Olroth's two of the Kalguuran skills and supports
 trade site itself: one gem a minute in the background, from when you first
 open the tab (about half an hour for all of them). For an hour after you
 last had the tab open, prices over three hours old are looked up again, the
-dearest first; otherwise once a day, for as long as you have opened the tab
+most expensive first; otherwise once a day, for as long as you have opened the tab
 in the last week or starred one of its gems. A price still waiting its turn
 says how old it is ("17h old"). A price is the cheapest instant buyout's, at any gem level; it
 is greyed when few are on sale or the next one asks far more, so it may be
@@ -559,7 +559,7 @@ The Market window's **My shop** tab lists everything you have for sale on
 instant buyout, the ones worth changing first. A public tab priced for
 whispers is left out.
 
-- **Too cheap, too dear, or sitting too long** (up three days or more and
+- **Too cheap, too expensive, or sitting too long** (up three days or more and
   still above what buys fast), each with a price to ask instead. The price
   is changed in the game, in your shop tab: the app only looks.
 - **Compare** opens the trade search the item was priced by, and **Price
@@ -581,7 +581,7 @@ you're offline. An item just put up can take a few minutes to show.
 It is slow on purpose, as it shares the trade site's limits with your price
 checks, which go first. Only while the tab is open, the shop is read at most
 every 15 minutes by itself, and about one item a minute is priced, the
-dearest first, each good for 12 hours: 20 items take about 20 minutes. If the
+most expensive first, each good for 12 hours: 20 items take about 20 minutes. If the
 trade site blocks the app even so, it carries on more slowly.
 
 ### Flips
@@ -1968,7 +1968,7 @@ says what's new since you last looked and, for the amount you type under "I
 can spend", the best build found that costs no more than that in all (its
 uniques, runes, Lineage gems and bought rares; a build with a part that has
 no price isn't offered). It keeps the best build for each price, so a cheap
-one isn't lost to ten dearer ones; "Open it" shows it in the list. "The
+one isn't lost to ten more expensive ones; "Open it" shows it in the list. "The
 ideas it tried" is their family tree: each line is what one idea changes of
 the idea it is a step from, with its gain and price; it opens by itself when
 there is news, shows the eight that matter most ("Show N more" for the
@@ -2355,7 +2355,7 @@ It keeps filling itself in from what the other tabs already keep:
 - **Biggest upgrade:** the change of build that helped most, from level 65
   on, by the numbers in My character's History tab. Open that tab once so
   they get worked out.
-- **Best sale:** the dearest item you said was sold in the Market's My shop,
+- **Best sale:** the most expensive item you said was sold in the Market's My shop,
   by its asking price.
 - **Fastest boss:** the quickest kill you timed (Boss times).
 
@@ -2482,7 +2482,7 @@ poe2-pricer config                      # show the settings, writing the default
 poe2-pricer parse --file item.txt       # item text -> parsed item JSON (`-` reads stdin)
 poe2-pricer query --file item.txt       # the trade search it would send; --plan shows every stat
 poe2-pricer check --file item.txt       # price it; --league, --json, --bulk, --file again for more
-poe2-pricer market --tab Omens          # Market at a glance: a poe.ninja category, dearest first
+poe2-pricer market --tab Omens          # Market at a glance: a poe.ninja category, most expensive first
 poe2-pricer shop --account Name#1234     # what that account has for sale (for agents; --price judges each)
 poe2-pricer trade-search --name "Seske's Spoon" --corrupted --sockets 3  # a quick trade search by hand (for agents)
 poe2-pricer phone                       # the phone page without the overlay, on this PC only (for agents; prints a sign-in code)

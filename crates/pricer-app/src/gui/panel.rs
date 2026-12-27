@@ -1476,7 +1476,7 @@ fn drivers(
     super::look::line(ui, |ui| {
         ui.label(RichText::new("What moves the price").strong().color(PRICE))
             .on_hover_text(
-                "Mods the dearer listings have and the cheaper ones don't, by their median \
+                "Mods the more expensive listings have and the cheaper ones don't, by their median \
                  asking price. A lead, not a proof: a mod can ride along with what really sets \
                  the price.",
             )
