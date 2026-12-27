@@ -7,9 +7,6 @@
 //! - `ui/separator-<kind>.png`: the line between a tooltip's sections.
 //! - `ui/close-<normal|hover|down>.png`: the round button that closes the
 //!   game's windows, in each of its states.
-//! - `ui/menu-<normal|hover|down>.png`: the game's HUD menu button (three
-//!   bars), for the app's own menu button, and `ui/menu-surround.png`: the
-//!   ornate gold frame the HUD draws around it (cut from its front layer).
 //! - `ui/options-<normal|hover|down>.png`: the gear of the game's HUD that
 //!   opens its options, in each of its states (the Market's gear for the
 //!   Settings).
@@ -46,7 +43,6 @@ const VERSION: &str = "ui-art";
 const CROPS_IN_GAME: &str = "art/uiimages1.txt";
 const FONTS_IN_GAME: &str = "art/2dart/fonts/";
 const ART_IN_GAME: &str = "art/textures/interface/2d/2dart/uiimages/ingame/4k/";
-const HUD_IN_GAME: &str = "art/textures/interface/2d/2dart/uiimages/ingame/hud/4k/";
 const COMMON_IN_GAME: &str = "art/textures/interface/2d/2dart/uiimages/common/4k/";
 
 /// The fonts taken: the game's small caps, for all the panel's text.
@@ -91,35 +87,6 @@ pub fn separator_file(cache_dir: &Path, kind: &str) -> PathBuf {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn close_file(cache_dir: &Path, state: &str) -> PathBuf {
     dir(cache_dir).join(format!("close-{state}.png"))
-}
-
-/// The menu button's states (as the close button's), and the game's file
-/// for each: the HUD's menu button.
-pub const MENU_STATES: [(&str, &str); 3] = [
-    ("normal", "menu"),
-    ("hover", "menuhover"),
-    ("down", "menupressed"),
-];
-
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn menu_file(cache_dir: &Path, state: &str) -> PathBuf {
-    dir(cache_dir).join(format!("menu-{state}.png"))
-}
-
-/// The HUD's left front layer: the frame drawn over its buttons (1280x456
-/// in 1.0, over the HUD's 948x338 points, per `hud.ui`).
-const HUD_LEFT_FRONT: &str = "art/2dart/pbrtextures/hud/kbm/hud_l_front_albedo.dds";
-/// Where the menu button's surround is in that layer: x, y, width, height
-/// (the button sits in it at [`MENU_IN_SURROUND`]). The button is at
-/// (616, 167) of the HUD in `hud.ui`, 832, 225 in the layer's pixels.
-pub const MENU_SURROUND: [usize; 4] = [822, 221, 122, 68];
-/// Where the menu button (trimmed: 99x58) sits in the surround.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub const MENU_IN_SURROUND: [f32; 2] = [10.0, 4.0];
-
-#[cfg_attr(not(windows), allow(dead_code))]
-pub fn menu_surround_file(cache_dir: &Path) -> PathBuf {
-    dir(cache_dir).join("menu-surround.png")
 }
 
 /// The options gear's states (as the close button's), the game's
@@ -208,8 +175,6 @@ enum Keep {
     Whole,
     /// The picture without its clear edges ([`trim`]).
     Trimmed,
-    /// This part of it: x, y, width, height.
-    Part([usize; 4]),
     /// The part the game itself draws ([`CROPS_IN_GAME`]). Better than
     /// trimming where a piece has several looks: a glow that reaches further
     /// when hovered would make that look a little larger than the others,
@@ -229,9 +194,7 @@ fn wanted(cache_dir: &Path) -> Vec<(String, PathBuf, Keep)> {
     own_art(cache_dir)
         .into_iter()
         .map(|(path, file)| {
-            let keep = if path == HUD_LEFT_FRONT {
-                Keep::Part(MENU_SURROUND)
-            } else if path.contains(OPTIONS_FILE) || path.starts_with(SKILL_PANEL) {
+            let keep = if path.contains(OPTIONS_FILE) || path.starts_with(SKILL_PANEL) {
                 Keep::Whole
             } else if path.ends_with(".dds") {
                 Keep::Trimmed
@@ -270,12 +233,6 @@ fn own_art(cache_dir: &Path) -> Vec<(String, PathBuf)> {
             close_file(cache_dir, state),
         )
     });
-    let menu = MENU_STATES.iter().map(|(state, file)| {
-        (
-            format!("{HUD_IN_GAME}{file}.dds"),
-            menu_file(cache_dir, state),
-        )
-    });
     let options = OPTIONS_STATES.iter().map(|state| {
         (
             format!("{ART_IN_GAME}{OPTIONS_FILE}{state}.dds"),
@@ -295,14 +252,10 @@ fn own_art(cache_dir: &Path) -> Vec<(String, PathBuf)> {
         .chain(headers)
         .chain(separators)
         .chain(close)
-        .chain(menu)
         .chain(options)
         .chain(inventory)
         .chain(skill)
-        .chain([
-            (SLOT_IN_GAME.to_owned(), slot_file(cache_dir)),
-            (HUD_LEFT_FRONT.to_owned(), menu_surround_file(cache_dir)),
-        ])
+        .chain([(SLOT_IN_GAME.to_owned(), slot_file(cache_dir))])
         .collect()
 }
 
@@ -415,7 +368,7 @@ fn kept(
     }
     let image = dds::decode(bytes)?;
     dds::to_png(&match (keep, games_crop) {
-        (Keep::Part(part), _) | (Keep::GamesCrop, Some(part)) => crop(&image, part)?,
+        (Keep::GamesCrop, Some(part)) => crop(&image, part)?,
         (Keep::GamesCrop, None) | (Keep::Trimmed, _) => trim(&image),
         (Keep::Whole | Keep::Bytes, _) => image,
     })
@@ -588,7 +541,7 @@ mod tests {
     fn every_piece_has_its_own_file_in_the_ui_folder() {
         let cache = Path::new("cache");
         let wanted = own_art(cache);
-        assert_eq!(wanted.len(), 1 + 8 * 3 + 6 + 3 + 3 + 3 + 3 + 14 + 2);
+        assert_eq!(wanted.len(), 1 + 8 * 3 + 6 + 3 + 3 + 3 + 14 + 1);
         assert!(wanted.iter().all(|(_, f)| f.parent() == Some(&*dir(cache))));
         let mut files: Vec<_> = wanted.iter().map(|(_, f)| f).collect();
         files.dedup();
@@ -606,10 +559,6 @@ mod tests {
             cache.join("ui").join("options-normal.png"),
         )));
         assert!(wanted.contains(&(
-            "art/textures/interface/2d/2dart/uiimages/ingame/hud/4k/menupressed.dds".into(),
-            cache.join("ui").join("menu-down.png"),
-        )));
-        assert!(wanted.contains(&(
             "art/textures/interface/2d/2dart/uiimages/ingame/4k/soulcoressocketempty.dds".into(),
             cache.join("ui").join("inventory-socket.png"),
         )));
@@ -617,10 +566,6 @@ mod tests {
             "art/textures/interface/2d/2dart/uiimages/ingame/skillpanel/skillpanelcollapsegem.dds"
                 .into(),
             cache.join("ui").join("skill-collapsegem.png"),
-        )));
-        assert!(wanted.contains(&(
-            HUD_LEFT_FRONT.into(),
-            cache.join("ui").join("menu-surround.png"),
         )));
         assert!(wanted.contains(&(
             "art/2dart/fonts/fontin-smallcaps.ttf".into(),

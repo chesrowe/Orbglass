@@ -480,7 +480,8 @@ crates/
     assets/, build.rs                  the icon: poe2-pricer.ico, put into the exe
                                        on Windows (embed-resource), every size
                                        Windows asks for; the tray and windows
-                                       load it from the exe (icon-32.png if not)
+                                       load it from the exe (icon-32.png if not);
+                                       icon-64.png: the logo on the menu button
 data/en/          EE2's stats.ndjson and items.ndjson (MIT; see data/SOURCE.md)
 data/vorbis/      the Vorbis setup the game's alert sounds leave out (made with libvorbis)
 data/licenses/    licence texts of what the program has inside it and no crate brings

@@ -85,6 +85,23 @@ pub fn resized(
     ((x, y), (w, h))
 }
 
+/// Where a tip of `size` goes beside `button`: to its right, or to its left
+/// where the right has no room, `gap` away and level with its middle, all of
+/// it in `area` (pixels). Not below it: the menu's list opens there, and the
+/// boss timer starts there.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn beside(button: Rect, (w, h): (i32, i32), gap: i32, area: Rect) -> (i32, i32) {
+    let right = button.right + gap;
+    let x = if right + w <= area.right {
+        right
+    } else {
+        (button.left - gap - w).max(area.left)
+    };
+    let middle = (button.top + button.bottom - h) / 2;
+    // The top edge wins on a screen too low for both.
+    (x, middle.min(area.bottom - h).max(area.top))
+}
+
 /// A window put somewhere else than it was left, so that all of it is on
 /// the screen: a bar left low on it opens out up the screen. It is still
 /// wanted where it was left until the user moves it, so folding it again,
@@ -131,6 +148,25 @@ mod tests {
         right: 2560,
         bottom: 1400,
     };
+
+    #[test]
+    fn a_tip_goes_beside_its_button_and_stays_on_the_screen() {
+        let size = (300, 60);
+        // Room at the right: there, level with the button's middle.
+        let button = rect(100, 500, 140, 540);
+        assert_eq!(beside(button, size, 6, MAIN), (146, 490));
+        // At the screen's right edge: at its left.
+        let button = rect(2500, 500, 2540, 540);
+        assert_eq!(beside(button, size, 6, MAIN), (2194, 490));
+        // In the corners it slides along the edge, never over the button.
+        assert_eq!(beside(rect(0, 0, 40, 40), size, 6, MAIN), (46, 0));
+        let button = rect(2520, 1360, 2560, 1400);
+        assert_eq!(beside(button, size, 6, MAIN), (2214, 1340));
+        // A screen left of the main one.
+        let left = rect(-1920, 0, 0, 1040);
+        let button = rect(-60, 100, -20, 140);
+        assert_eq!(beside(button, size, 6, left), (-366, 90));
+    }
 
     #[test]
     fn the_main_screen_moves_nothing() {

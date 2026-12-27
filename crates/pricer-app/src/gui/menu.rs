@@ -7,6 +7,8 @@
 //! The button and the list are small always-on-top windows of their own
 //! that never take the keyboard from the game.
 
+use std::time::{Duration, Instant};
+
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 
 use super::panel::{MUTED, PRICE};
@@ -17,6 +19,7 @@ pub struct Floating {
     pub title: &'static str,
     /// egui's name for its window.
     pub id: &'static str,
+    /// What it is for, shown beside it while pointed at ([`Hover`]).
     pub tip: &'static str,
     /// The tip while it shows a count (what is new, of any kind).
     pub tip_news: &'static str,
@@ -26,12 +29,20 @@ pub struct Floating {
 pub const MENU_BUTTON: Floating = Floating {
     title: "Orbglass menu button",
     id: "menu-button",
-    tip: "Market, Campaign, Trader, Settings... (drag to move)",
-    tip_news: "Something new: open the list to see what (drag to move)",
+    tip: "Orbglass: click to open the market, your character, crafting and more.\nDrag to move it.",
+    tip_news: "Orbglass has something new: click to see what.\nDrag to move it.",
 };
 
-/// The button's size, in points: the game's menu button's shape.
-pub const BUTTON_SIZE: [f32; 2] = [61.0, 34.0];
+/// The button's size, in points: square, as the game's plate it is drawn on.
+/// Under 40, so that it stays clear of the boss timer, which starts 40 points
+/// below it (`Config`'s defaults).
+pub const BUTTON_SIZE: [f32; 2] = [38.0, 38.0];
+/// How much of the button the logo on it takes: more, and its crescent runs
+/// into the plate's edge.
+const LOGO_PART: f32 = 0.72;
+/// The game's square buttons it is drawn on (names in `ui_art.txt`): as a
+/// rule, and while there is something new.
+const PLATES: [&str; 2] = ["icon-button", "icon-button-orange"];
 
 /// The list's window title (found by it, to keep it from taking the
 /// keyboard and to tell a click on it from one outside).
@@ -393,6 +404,10 @@ pub struct ButtonUse {
     pub right_clicked: bool,
     /// A drag began: the app moves the window from here (`win::Grab`).
     pub drag_started: bool,
+    /// The pointer is on it.
+    pub hovered: bool,
+    /// It is being pressed, by any mouse button, or was just let go.
+    pub pressed: bool,
     /// The button window's pixels per point without the UI scale (the
     /// monitor's), to save where it is dropped in unscaled points.
     pub ppp: f32,
@@ -400,7 +415,8 @@ pub struct ButtonUse {
 
 /// A floating button (`which`): its own small always-on-top window at
 /// `at` (unscaled points). A click opens or closes the list; a drag moves
-/// it. `news` is a count shown on it (0: none).
+/// it. `news` is a count shown on it (0: none). Its tip is not drawn here:
+/// see [`Hover`].
 pub fn button(
     ctx: &egui::Context,
     which: &Floating,
@@ -408,23 +424,97 @@ pub fn button(
     lit: bool,
     news: usize,
 ) -> ButtonUse {
-    let tip = if news > 0 { which.tip_news } else { which.tip };
-    floating(ctx, which, at, BUTTON_SIZE, tip, |ui, rect, response| {
-        paint_button(ui, rect, response, lit);
-        // How many favourites moved: a dot with the count.
-        if news > 0 {
-            let at = pos2(rect.right() - 7.0, rect.top() + 7.0);
-            ui.painter()
-                .circle_filled(at, 6.5, Color32::from_rgb(196, 64, 48));
-            ui.painter().text(
-                at,
-                egui::Align2::CENTER_CENTER,
-                news.min(9).to_string(),
-                egui::FontId::proportional(10.0),
-                Color32::WHITE,
-            );
-        }
+    floating(ctx, which, at, BUTTON_SIZE, |ui, rect, response| {
+        let look = if response.is_pointer_button_down_on() {
+            "down"
+        } else if lit || response.hovered() {
+            "hover"
+        } else {
+            "normal"
+        };
+        paint_button(ui, rect, look, news);
     })
+}
+
+/// How long the pointer rests on a floating button before its tip shows:
+/// long enough that crossing it on the way somewhere else shows nothing.
+const TIP_AFTER: Duration = Duration::from_millis(400);
+
+/// When a floating button's tip is up.
+///
+/// egui's own `on_hover_text` can't be used on these: it draws a tooltip
+/// inside the window it is for, and the button's window is as small as the
+/// button, so all but a corner of the words was cut off (Ches, 2026-12-27).
+/// The tip gets a small window of its own instead (`placed::tip_beside`).
+/// The menu's list has the same trouble and another answer ([`contents`]):
+/// it has room of its own for the words, which a button hasn't.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Hover {
+    #[default]
+    Away,
+    /// The pointer came onto the button then.
+    Since(Instant),
+    /// The button was pressed. The player knows what it does, so the tip
+    /// stays down, off the list just opened or the fight just timed, until
+    /// the pointer has left.
+    Pressed,
+}
+
+impl Hover {
+    /// Takes in this frame's `hovered` and `pressed`; how long until the tip
+    /// is due (zero: it is up), `None` while nothing is coming.
+    pub fn step(&mut self, now: Instant, hovered: bool, pressed: bool) -> Option<Duration> {
+        *self = match *self {
+            _ if pressed => Hover::Pressed,
+            _ if !hovered => Hover::Away,
+            Hover::Away => Hover::Since(now),
+            as_it_was => as_it_was,
+        };
+        match *self {
+            Hover::Since(since) => {
+                Some(TIP_AFTER.saturating_sub(now.saturating_duration_since(since)))
+            }
+            Hover::Away | Hover::Pressed => None,
+        }
+    }
+}
+
+/// The widest a tip's words get before they wrap, their size, and the room
+/// around them, in points.
+const BUTTON_TIP_WIDTH: f32 = 280.0;
+const BUTTON_TIP_SIZE: f32 = 14.0;
+const BUTTON_TIP_PAD: f32 = 9.0;
+
+/// A tip's words, laid out.
+fn tip_words(ctx: &egui::Context, tip: &str) -> std::sync::Arc<egui::Galley> {
+    let font = egui::FontId::proportional(BUTTON_TIP_SIZE);
+    // The game's colour for what a tooltip says.
+    let colour = Color32::from_rgb(219, 217, 206);
+    ctx.fonts_mut(|f| f.layout(tip.to_owned(), font, colour, BUTTON_TIP_WIDTH))
+}
+
+/// The size of the box [`paint_tip`] draws, in points. Known before its
+/// window is made, so that the window opens at the size it stays.
+pub fn tip_size(ctx: &egui::Context, tip: &str) -> [f32; 2] {
+    let size = tip_words(ctx, tip).size() + vec2(2.0, 2.0) * BUTTON_TIP_PAD;
+    [size.x.ceil(), size.y.ceil()]
+}
+
+/// A floating button's tip: its words in the menu list's dark, gold-edged box.
+pub fn paint_tip(ui: &mut Ui, tip: &str) {
+    let (rect, response) =
+        ui.allocate_exact_size(tip_size(ui.ctx(), tip).into(), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, tip));
+    ui.painter().rect(
+        rect,
+        0.0,
+        Color32::from_rgb(18, 18, 22),
+        egui::Stroke::new(1.0, Color32::from_rgb(120, 96, 50)),
+        egui::StrokeKind::Inside,
+    );
+    let at = rect.min + vec2(BUTTON_TIP_PAD, BUTTON_TIP_PAD);
+    let words = tip_words(ui.ctx(), tip);
+    ui.painter().galley(at, words, Color32::PLACEHOLDER);
 }
 
 /// A floating button's window, `size` points big, drawn by `paint`.
@@ -433,7 +523,6 @@ pub fn floating(
     which: &Floating,
     at: (i32, i32),
     size: [f32; 2],
-    tip: &str,
     paint: impl Fn(&Ui, Rect, &egui::Response),
 ) -> ButtonUse {
     let zoom = ctx.zoom_factor();
@@ -464,51 +553,68 @@ pub fn floating(
             .frame(egui::Frame::new())
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                let response = ui
-                    .interact(
-                        rect,
-                        ui.scope_id().with(which.id),
-                        egui::Sense::click_and_drag(),
-                    )
-                    .on_hover_text(tip);
+                let response = ui.interact(
+                    rect,
+                    ui.scope_id().with(which.id),
+                    egui::Sense::click_and_drag(),
+                );
                 paint(ui, rect, &response);
                 used.drag_started = response.drag_started();
                 used.clicked = response.clicked();
                 used.right_clicked = response.secondary_clicked();
+                used.hovered = response.hovered();
+                used.pressed = response.is_pointer_button_down_on()
+                    || used.drag_started
+                    || used.clicked
+                    || used.right_clicked;
             });
         used.ppp = ctx.pixels_per_point() / ctx.zoom_factor();
         used
     })
 }
 
-/// The button: the game's own menu button when its art is there, else a
-/// gold-edged one with three bars.
-pub fn paint_button(ui: &Ui, rect: Rect, response: &egui::Response, lit: bool) {
-    let down = response.is_pointer_button_down_on();
-    if super::look::paint_menu_button(ui, rect, down, lit || response.hovered()) {
-        return;
+/// The button in its `look` (`normal`, `hover` or `down`): the app's logo on
+/// the game's square button, or on a plain gold-edged one without the game's
+/// art. With `news`, the plate is the game's orange one, made to be noticed,
+/// and the count is in a dot at its corner.
+///
+/// The logo, not a symbol of the game's: over the game, the button should be
+/// told at a glance from the game's own.
+pub fn paint_button(ui: &Ui, rect: Rect, look: &str, news: usize) {
+    let plate = PLATES[usize::from(news > 0)];
+    if !super::look::paint_piece(ui, plate, look, rect, Color32::WHITE) {
+        let fill = match look {
+            "hover" => Color32::from_rgb(44, 38, 26),
+            "down" => Color32::from_rgb(14, 13, 12),
+            _ => Color32::from_rgb(22, 22, 27),
+        };
+        ui.painter().rect(
+            rect.shrink(1.0),
+            5.0,
+            fill,
+            egui::Stroke::new(1.5, Color32::from_rgb(120, 96, 50)),
+            egui::StrokeKind::Inside,
+        );
     }
-    let rect = rect.shrink(1.0);
-    let fill = if lit || response.hovered() {
-        Color32::from_rgb(44, 38, 26)
-    } else {
-        Color32::from_rgb(22, 22, 27)
-    };
-    let gold = Color32::from_rgb(120, 96, 50);
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        5.0,
-        fill,
-        egui::Stroke::new(1.5, gold),
-        egui::StrokeKind::Inside,
+    let logo = Rect::from_center_size(rect.center(), rect.size() * LOGO_PART);
+    let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+    ui.painter().image(
+        super::look::logo(ui.ctx()).id(),
+        logo,
+        whole,
+        Color32::WHITE,
     );
-    let bar_w = rect.width() * 0.5;
-    let gap = rect.height() * 0.2;
-    for i in -1..=1 {
-        let y = rect.center().y + i as f32 * gap;
-        let bar = Rect::from_center_size(pos2(rect.center().x, y), vec2(bar_w, 3.0));
-        painter.rect_filled(bar, 1.0, PRICE);
+    if news > 0 {
+        let at = pos2(rect.right() - 7.0, rect.top() + 7.0);
+        ui.painter()
+            .circle_filled(at, 6.5, Color32::from_rgb(196, 64, 48));
+        ui.painter().text(
+            at,
+            egui::Align2::CENTER_CENTER,
+            news.min(9).to_string(),
+            egui::FontId::proportional(10.0),
+            Color32::WHITE,
+        );
     }
 }
 
@@ -805,11 +911,65 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_button_s_plates_are_the_game_s_in_every_look() {
+        for plate in PLATES {
+            let piece = crate::ui_art::piece(plate).expect(plate);
+            // A look it lacked would be drawn as at rest: a button that
+            // doesn't answer to the pointer.
+            for look in ["normal", "hover", "down"] {
+                assert_eq!(piece.state(look), look, "{plate}");
+            }
+        }
+    }
+
     /// The count on the menu button is of flips, upgrades, live listings and
     /// the patch report too. Its tip named only the favourites.
     #[test]
     fn the_button_s_tip_doesn_t_name_one_kind_of_news() {
         assert!(!MENU_BUTTON.tip_news.contains("favourites"));
+    }
+
+    #[test]
+    fn a_tip_waits_for_the_pointer_to_rest_and_goes_when_it_leaves() {
+        let mut hover = Hover::default();
+        let start = Instant::now();
+        assert_eq!(hover.step(start, false, false), None);
+        assert_eq!(hover.step(start, true, false), Some(TIP_AFTER));
+        let half = start + TIP_AFTER / 2;
+        assert_eq!(hover.step(half, true, false), Some(TIP_AFTER / 2));
+        let late = start + TIP_AFTER * 3;
+        assert_eq!(hover.step(late, true, false), Some(Duration::ZERO), "up");
+        assert_eq!(hover.step(late, false, false), None);
+        // Back again: it waits again.
+        assert_eq!(hover.step(late, true, false), Some(TIP_AFTER));
+    }
+
+    #[test]
+    fn a_press_puts_the_tip_away_until_the_pointer_has_left() {
+        let mut hover = Hover::default();
+        let start = Instant::now();
+        hover.step(start, true, false);
+        let late = start + TIP_AFTER * 2;
+        assert_eq!(hover.step(late, true, true), None);
+        assert_eq!(hover.step(late + TIP_AFTER * 2, true, false), None);
+        hover.step(late, false, false);
+        assert_eq!(hover.step(late, true, false), Some(TIP_AFTER));
+    }
+
+    /// The tip's box is as large as its words: it was as large as the button,
+    /// and most of them were cut off (Ches, 2026-12-27).
+    #[test]
+    fn a_button_s_tip_has_room_for_all_its_words() {
+        let ctx = egui::Context::default();
+        let timer = crate::gui::boss_timer::BUTTON.tip;
+        for tip in [MENU_BUTTON.tip, MENU_BUTTON.tip_news, timer] {
+            let words = tip_words(&ctx, tip).size();
+            let [w, h] = tip_size(&ctx, tip);
+            assert!(words.x > BUTTON_SIZE[0], "{tip}: {words}");
+            assert!(w >= words.x + 2.0 * BUTTON_TIP_PAD, "{tip}: {w}");
+            assert!(h >= words.y + 2.0 * BUTTON_TIP_PAD, "{tip}: {h}");
+        }
     }
 
     #[test]

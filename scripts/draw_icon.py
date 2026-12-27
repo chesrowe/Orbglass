@@ -5,8 +5,8 @@
     python scripts/draw_icon.py --sheet FOLDER  # and pictures of every size, on dark and light
 
 Writes poe2-pricer.ico (the exe, its windows and the tray; every size, as
-PNGs) and icon-32.png (what the tray falls back on if the exe's own icon
-can't be loaded). To change the logo, edit the SVGs and run this again: the
+PNGs), icon-32.png (what the tray falls back on if the exe's own icon
+can't be loaded) and icon-64.png (the logo on the floating menu button). To change the logo, edit the SVGs and run this again: the
 SVGs are the one source, and nothing here draws.
 """
 import argparse
@@ -78,7 +78,8 @@ def main():
     sheet = args.parse_args().sheet
     icons = [render(size) for size in SIZES]
     write_ico(ASSETS / "poe2-pricer.ico", icons)
-    (ASSETS / "icon-32.png").write_bytes(png_bytes(icons[SIZES.index(32)]))
+    for size in (32, 64):
+        (ASSETS / f"icon-{size}.png").write_bytes(png_bytes(icons[SIZES.index(size)]))
     if sheet:
         sheet.mkdir(parents=True, exist_ok=True)
         write_sheet(sheet / "sheet.png", icons, (40, 44, 52, 255))

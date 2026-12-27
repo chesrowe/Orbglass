@@ -82,6 +82,71 @@ pub(super) fn top_note<R>(
     inner
 }
 
+/// The room between a floating button and its tip, in points.
+const TIP_GAP: f32 = 6.0;
+
+/// `tip` in a small window of its own beside `button`, a floating button's
+/// window on a monitor of `ppp` pixels a point (the UI scale not counted).
+/// Called each frame while the tip is up; not called, egui closes it.
+///
+/// It never takes the keyboard from the game, and never lies under the
+/// pointer: the pointer would then have left the button, and the tip would
+/// flicker.
+pub(super) fn tip_beside(ctx: &egui::Context, button: Window, ppp: f32, tip: &str) {
+    const TITLE: &str = "Orbglass tip";
+    let (Some((x, y)), Some((w, h))) = (win::window_at(button), win::window_size(button)) else {
+        return;
+    };
+    let Some(area) = win::work_area_at(x + w / 2, y + h / 2) else {
+        return;
+    };
+    let ppp = ppp.max(0.1) * ctx.zoom_factor();
+    let points = menu::tip_size(ctx, tip);
+    let size = in_pixels(points, ppp);
+    let at = crate::screen::beside(
+        crate::screen::Rect {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        },
+        size,
+        (TIP_GAP * ppp).round() as i32,
+        crate::screen::Rect {
+            left: area.left,
+            top: area.top,
+            right: area.right,
+            bottom: area.bottom,
+        },
+    );
+    let builder = title_bar::undecorated(egui::ViewportBuilder::default())
+        .with_title(TITLE)
+        .with_always_on_top()
+        .with_taskbar(false)
+        // The game keeps the keyboard, and stays in front.
+        .with_active(false)
+        .with_resizable(false)
+        .with_inner_size(points)
+        .with_position([at.0 as f32 / ppp, at.1 as f32 / ppp]);
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of(TITLE),
+        builder,
+        |ui, _class| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new())
+                .show(ui, |ui| menu::paint_tip(ui, tip));
+        },
+    );
+    if let Some(window) = win::find(TITLE) {
+        win::set_styles(window, true);
+        // On a monitor of another scale than the main one, points alone
+        // don't put it in the right place.
+        if win::window_size(window) != Some(size) || win::window_at(window) != Some(at) {
+            win::place(window, at.0, at.1, size.0, size.1);
+        }
+    }
+}
+
 /// A window of its own that opens where it was last left, at the size it
 /// was last given, and (for one the app moves itself, which never takes
 /// the keyboard) follows a drag on its bar or edges.

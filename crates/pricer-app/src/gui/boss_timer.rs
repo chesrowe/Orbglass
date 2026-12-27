@@ -27,13 +27,13 @@ use super::panel::{BAD, MUTED, PRICE};
 pub const BUTTON: Floating = Floating {
     title: "Orbglass boss timer",
     id: "boss-timer",
-    tip: "Boss timer: click when the boss can first be hurt, and again at the kill (drag to move)",
+    tip: "Boss timer: click when the boss can first be hurt, and again at the kill.\nDrag to move it.",
     tip_news: "",
 };
 
 /// The hourglass's own square, in points: as tall as the menu button, so
 /// the two sit together.
-const SIDE: f32 = 34.0;
+const SIDE: f32 = super::menu::BUTTON_SIZE[1];
 /// The time's size beside it.
 const TIME_SIZE: f32 = 18.0;
 /// Room on each side of the time.
@@ -383,17 +383,21 @@ impl BossTimer {
         })
     }
 
+    /// What the hourglass's tip says now.
+    pub fn tip(&self) -> &'static str {
+        match self.showing() {
+            Showing::Running(_) => "Click at the kill.\nRight-click if this fight shouldn't count.",
+            _ => BUTTON.tip,
+        }
+    }
+
     /// The hourglass in its own window over the game, at `at` (unscaled
     /// points).
     pub fn floating(&self, ctx: &egui::Context, at: (i32, i32)) -> ButtonUse {
         let showing = self.showing();
         let sand = sand(&showing, &self.averages());
         let size = [SIDE + time_width(ctx, &showing), SIDE];
-        let tip = match showing {
-            Showing::Running(_) => "Click at the kill. Right-click: don't count this fight.",
-            _ => BUTTON.tip,
-        };
-        super::menu::floating(ctx, &BUTTON, at, size, tip, |ui, rect, response| {
+        super::menu::floating(ctx, &BUTTON, at, size, |ui, rect, response| {
             paint(ui, rect, response.hovered(), &showing, sand);
         })
     }
