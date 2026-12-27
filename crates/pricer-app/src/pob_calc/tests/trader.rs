@@ -674,7 +674,7 @@ fn a_copy_of_pobs_source_trades_by_the_rotations_dps() {
         .trade_query("Ring 1", &options, main, None)
         .unwrap_err()
         .to_string();
-    assert!(e.contains("Skill rotation window"), "{e}");
+    assert!(e.contains("Skill rotation tab"), "{e}");
     // PoB's search, weighted by the rotation.
     let started = std::time::Instant::now();
     let query = calc

@@ -53,6 +53,7 @@
     {"wait_for": "is in your plan"},
     {"expect_state": {"path": "/optimizer/long/put_in", "contains": "is in your plan"}},
     {"expect_no_text": "Path of Building couldn't"},
+    {"expect_no_text": "Path of Building ran into a problem"},
     {"expect_state": {"path": "/optimizer/long/searches/0/alive", "equals": true}},
     {"wait_for": "\"Put in plan\" is off: save or discard the plan"},
     {"expect_no_text": "The build changed since"},

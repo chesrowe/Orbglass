@@ -14,7 +14,7 @@
     {"expect_text": "Fix first"},
     {"expect_text": "53 Strength short"},
     {"expect_text": "Worth fixing"},
-    {"expect_text": "Fine: "},
+    {"expect_text": "All good: "},
     {"shot": "checkup.png"},
     {"click": {"label": "Hide", "nth": 0}},
     {"expect_state": {"path": "/checkup/hidden", "equals": ["attribute:Strength"]}},

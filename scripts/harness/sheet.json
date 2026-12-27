@@ -39,7 +39,7 @@
     {"wait": "ready"},
     {"expect_state": {"path": "/sheet/planned", "equals": true}},
     {"expect_state": {"path": "/sheet/title", "equals": "Level 1 Ranger"}},
-    {"expect_text": "Planned changes not saved"},
+    {"expect_text": "planned changes that aren't saved"},
     {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
