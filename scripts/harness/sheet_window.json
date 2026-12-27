@@ -1,0 +1,18 @@
+{
+  "about": "The character's stats are in one place: beside My character's tabs, or in a window of their own once lifted out, whose close button puts them back. They came up in both, and that window couldn't be closed.",
+  "steps": [
+    {"window": "Items"},
+    {"wait_ms": 1500},
+    {"expect_state": {"path": "/windows", "equals": ["My character"]}},
+    {"window": "Character (PoB)"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": ["Character (PoB)", "My character"]}},
+    {"close_real_window": "Character (PoB)"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": ["My character"]}},
+    {"expect_state": {"path": "/sheet/open", "equals": true}},
+    {"close_real_window": "My character"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": []}}
+  ]
+}
