@@ -146,6 +146,21 @@ fn no_more_kalguuran_supports_than_the_level_allows() {
     assert!(low.is_empty(), "a third at level 30: {low:?}");
 }
 
+/// "You cannot use multiple copies of the exact same [...] Supports that
+/// grant global benefits to persistent reservation Skills": Clarity I on one
+/// Herald can't be on another too, while Clarity II, another gem, can.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_support_that_helps_you_all_the_time_is_offered_once() {
+    let mut p = Player::new(|x| x);
+    p.uses("Herald of Ash", &["Clarity I"]);
+    let at = p.uses("Herald of Ice", &["Vitality I"]);
+    let info = p.calc.gems(Some(at), None).unwrap();
+    let offered = |name: &str| info.candidates.iter().any(|c| c.name == name);
+    assert!(offered("Clarity II") && offered("Precision I"));
+    assert!(!offered("Clarity I"), "Herald of Ash has it already");
+}
+
 /// Some rings and amulets change how many modifiers fit: a Gloam Ring has
 /// "-1 Prefix Modifier allowed" and "+1 Suffix Modifier allowed". A rare the
 /// optimizer makes up on one has to be one that can exist, and may use the

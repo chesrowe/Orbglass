@@ -5643,10 +5643,28 @@ end
 -- "The number of Kalguuran Support Gems you can use is limited by your
 -- character level" (the game's words): from these levels on, one more each.
 gem_rules.KALGUURAN_LEVELS = { 1, 17, 33, 45, 65, 80 }
+-- Whether a support gives the character something for as long as a persistent
+-- skill is on (Clarity, Vitality...). The game takes one copy of each such
+-- gem, whatever skills it could go in. PoB has no mark for them: they are told
+-- by their own words, "causing" or "granting" (Atziri's Communion, "making
+-- them Reserve Life", changes the skill and not the character).
+function gem_rules.helps_you(gemData)
+	local words = gemData.grantedEffect and gemData.grantedEffect.description or ""
+	return words:find("^Supports Persistent Buff Skills, causing ") ~= nil
+		or words:find("^Supports Persistent Buff Skills, granting ") ~= nil
+end
 -- Whether the character can use `gemData` with `leaving` (a gem, or nil)
 -- taken out for it. The gems are counted over every skill of the build. A
 -- build already over the limit may swap one for another, never add one.
 function gem_rules.allowed(b, gemData, leaving)
+	if gem_rules.helps_you(gemData) then
+		for _, group in ipairs(b.skillsTab.socketGroupList or {}) do
+			for _, gem in ipairs(group.enabled ~= false and group.gemList or {}) do
+				if gem ~= leaving and gem.enabled and gem.gemData
+					and gem.gemData.name == gemData.name then return false end
+			end
+		end
+	end
 	local kalguuran = POE2_PRICER_KALGUURAN_SUPPORTS or {}
 	if not kalguuran[gemData.name] then return true end
 	local out = leaving and leaving.gemData
