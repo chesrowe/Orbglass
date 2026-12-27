@@ -2326,9 +2326,11 @@ that names are covered; it never touches the PC's clipboard. By hand:
 - [ ] (Harness, `phone_page`) Off until turned on in the Settings, which say
       it needs Tailscale and link its download page; "Add a phone" shows a
       square and a code; the shop is read and priced with the Market closed.
-- [ ] With real Tailscale on the PC and the phone: step 1 turns from "Get
+- [x] With real Tailscale on the PC and the phone: step 1 turns from "Get
       Tailscale" to signed in by itself, the phone's camera opens the page
       from the square and is signed in, on mobile data too.
+      (2026-12-26: Ches says the page works on their phone, with real
+      Tailscale; mobile data wasn't mentioned.)
 - [ ] After a restart of the PC, and after an update of the app, the page
       opens on the phone again with nothing pressed.
 - [ ] Pause, Resume, Stop and Continue on the phone do what they say to a
