@@ -7,7 +7,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 async fn the_update_check_reads_the_newest_release_and_a_404_is_none() {
     let github = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/repos/chesrowe/Poe2-price-checker/releases/latest"))
+        .and(path("/repos/chesrowe/Orbglass/releases/latest"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             r#"{"tag_name":"v0.2.0","html_url":"https://example.com/r/0.2.0","body":"notes"}"#,
             "application/json",
@@ -39,7 +39,7 @@ async fn the_release_list_is_one_request_with_its_notes() {
     use wiremock::matchers::query_param;
     let github = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/repos/chesrowe/Poe2-price-checker/releases"))
+        .and(path("/repos/chesrowe/Orbglass/releases"))
         .and(query_param("per_page", "30"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
             r###"[{"tag_name":"v0.2.0","html_url":"https://example.com/r/0.2.0",
@@ -209,7 +209,7 @@ async fn a_failed_download_is_an_error_and_no_contact_sends_nothing() {
 async fn a_renamed_repository_and_a_renamed_program_still_update() {
     let github = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/repos/chesrowe/Poe2-price-checker/releases/latest"))
+        .and(path("/repos/chesrowe/Orbglass/releases/latest"))
         .respond_with(ResponseTemplate::new(301).insert_header(
             "Location",
             format!("{}/repositories/1/releases/latest", github.uri()),

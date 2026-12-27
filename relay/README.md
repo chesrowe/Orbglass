@@ -22,7 +22,7 @@ What it does and doesn't do:
 
 1. **A GitHub token** that can touch only this repository's issues:
    GitHub, Settings, Developer settings, Fine-grained tokens, Generate.
-   Repository access: only `Poe2-price-checker`. Permissions: Issues, read and
+   Repository access: only `Orbglass`. Permissions: Issues, read and
    write. Nothing else. GitHub has no "may only create issues" permission, so
    this token could also edit or close issues here; the relay never does.
    Give it an end date and a reminder to renew it.

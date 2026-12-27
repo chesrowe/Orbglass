@@ -27,7 +27,7 @@ since 2026-12-26 (CI's Windows `test` job), so it needn't be run by hand.
 ## Setup (once)
 
 1. Install Rust (1.94.1 or newer) from <https://rustup.rs>, with the MSVC build tools it offers.
-2. `git clone https://github.com/chesrowe/Poe2-price-checker` and `cd` into it.
+2. `git clone https://github.com/chesrowe/Orbglass` and `cd` into it.
 3. `cargo run --release -p pricer-app -- config` writes the default config and
    prints its path (`%APPDATA%\poe2-pricer\config.toml`). Set `contact_email`
    in it: it goes in every request's User-Agent, as both sites ask.

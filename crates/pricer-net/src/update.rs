@@ -12,8 +12,10 @@ use crate::NetError;
 const SERVICE: &str = "GitHub";
 /// GitHub's API.
 pub const API_URL: &str = "https://api.github.com";
-/// The app's repository.
-pub const REPO: &str = "chesrowe/Poe2-price-checker";
+/// The app's repository. It was `chesrowe/Poe2-price-checker` until
+/// 2026-12-26: copies older than this ask for that name and GitHub sends them
+/// on, for as long as no other repository takes the old name. Never make one.
+pub const REPO: &str = "chesrowe/Orbglass";
 
 /// The newest published release; `None` when there is none to see (a
 /// private repository answers 404 to anyone not signed in).
