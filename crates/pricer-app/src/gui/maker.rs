@@ -436,7 +436,9 @@ fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act
     };
     let Some(way) = answer.ways.get(m.shown).or(answer.ways.first()) else {
         boxed(ui, |ui| {
-            ui.label(caps(ui, "This can't be made", 20.0).color(HEADING));
+            // Not "can't be made": the item copied may well exist, made in a
+            // way the app doesn't know.
+            ui.label(caps(ui, "I don't know a way to make this", 20.0).color(HEADING));
             ui.label(
                 answer
                     .cannot

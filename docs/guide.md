@@ -872,6 +872,11 @@ Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens the
 simulator doesn't have (listed above). A tier is what is aimed for, not the
 roll within it.
 
+"I don't know a way to make this" is about the app, not the item: an item in
+your hands was made somehow. It says why (a modifier that needs a higher item
+level, a currency without a price), and still looks up what buying one costs.
+An essence's own modifier needs no item level; what orbs roll does.
+
 ### Crafting simulator
 
 The "Craft by hand" tab. A Normal, Magic or Rare item's panel has "Craft"
