@@ -84,7 +84,7 @@ The art in the windows is Grinding Gear Games', read from your own copy of the g
    [latest release](https://github.com/chesrowe/Orbglass/releases/latest),
    unzip it anywhere and run `Orbglass.exe`.
 2. In Settings, enter a contact email (the trade site and poe.ninja ask tools
-   for one) and save.
+   for one) and save. (Closing the Settings saves them too.)
 3. For the build features, press **Sign in** under "Character import".
 4. Run the game in **Windowed Fullscreen**, hover an item and press **Ctrl+D**.
 

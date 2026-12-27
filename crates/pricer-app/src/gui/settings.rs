@@ -10,6 +10,9 @@ pub struct Settings {
     pub(super) config: Config,
     test_text: String,
     pub status: String,
+    /// What couldn't be saved when they were closed, so they stayed open:
+    /// closed again with just this in them, it is dropped.
+    pub refused: Option<Config>,
     /// A session is saved for live search alerts.
     pub session_saved: bool,
     /// The session being pasted (cleared once saved).
@@ -79,6 +82,7 @@ impl Settings {
             config: config.clone(),
             test_text: String::new(),
             status: String::new(),
+            refused: None,
             session_saved,
             session_input: String::new(),
             session_status: String::new(),
@@ -181,6 +185,16 @@ pub(super) fn contents(
             }
         });
         super::look::separator(ui);
+    }
+    // At the top: Save's own line can be scrolled out of sight.
+    if s.refused.as_ref() == Some(&s.config) {
+        ui.label(
+            RichText::new(format!(
+                "{} Put it right, or close this window again to drop your changes.",
+                s.status
+            ))
+            .color(egui::Color32::from_rgb(232, 196, 104)),
+        );
     }
     let c = &mut s.config;
     if headed {
@@ -307,7 +321,8 @@ pub(super) fn contents(
             ui.end_row();
             ui.label("UI scale").on_hover_text(
                 "How big the panel, the Settings, the Market and the crafting window \
-                 are drawn: text, buttons and pictures alike. Applied when you Save",
+                 are drawn: text, buttons and pictures alike. Applied when you press Save \
+                 or close this window",
             );
             ui.add(
                 egui::Slider::new(&mut c.ui_scale_pct, pricer_core::config::UI_SCALE_PCT)
@@ -433,7 +448,10 @@ pub(super) fn contents(
         });
     window_hotkeys(ui, c);
     ui.horizontal(|ui| {
-        if ui.button("Save").clicked() {
+        let save = ui
+            .button("Save")
+            .on_hover_text("Uses your changes now. Closing this window saves them too.");
+        if save.clicked() {
             match c.validate() {
                 Ok(()) => outcome = Outcome::Saved(Box::new(c.clone())),
                 Err(e) => s.status = e.to_string(),

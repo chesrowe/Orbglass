@@ -483,15 +483,15 @@ impl App {
     /// Does what was pressed since the last frame, and tells each screen
     /// whether it is on screen for this one. A preview or harness run has
     /// its screens in the panel, opened there.
-    pub(super) fn do_window_asks(&mut self) {
+    pub(super) fn do_window_asks(&mut self, ctx: &egui::Context) {
         if self.in_panel() {
             self.window_asks.clear();
             return;
         }
         let mut settings_closed = false;
         for (entry, mut act) in std::mem::take(&mut self.window_asks) {
-            // The Settings' key and row never close them: what was typed
-            // would go with them. They only bring them up.
+            // The Settings' key and row never close them, half typed in as
+            // they may be. They only bring them up.
             let up = match entry {
                 menu::Entry::Settings => self.on_screen(entry),
                 menu::Entry::Setup => self.shown_tab(entry).is_some(),
@@ -541,7 +541,7 @@ impl App {
         }
         // The history is kept in the Build screen's state.
         self.build_win.open |= self.on_screen(menu::Entry::History);
-        self.keep_settings(settings_closed);
+        self.keep_settings(ctx, settings_closed);
         // (Worked out while the window is folded or on any tab: it is a
         // glance away, and PoB answers it with the tab's own numbers.)
         self.sheet.open = self.sheet_out || self.sheet_beside();
@@ -591,11 +591,11 @@ impl App {
         self.tabbed.iter().any(|(_, tabs)| tabs.on_screen(entry))
     }
 
-    /// The Settings are made when they are first shown and dropped with
-    /// what was typed in them when they are closed, but not when only the
-    /// tab beside them is shown, or the window is closed on that tab: then
-    /// changes not saved yet would be lost without having been in sight.
-    fn keep_settings(&mut self, closed: bool) {
+    /// The Settings are made when they are first shown, and saved and dropped
+    /// when they are closed, on whichever tab their window was. (Not when
+    /// only the tab beside them is shown: they are half done then.) What
+    /// can't be saved brings them back up, saying why.
+    fn keep_settings(&mut self, ctx: &egui::Context, closed: bool) {
         let settings = menu::Entry::Settings;
         if self.on_screen(settings) {
             if self.settings.is_none() {
@@ -604,9 +604,13 @@ impl App {
             return;
         }
         let window = self.shown_tab(menu::Entry::Setup).is_some();
-        let same = |s: &settings::Settings| s.config == self.config();
-        if !window && (closed || self.settings.as_ref().is_some_and(same)) {
-            self.settings = None;
+        // Closed with the window still up: they had one of their own.
+        if (closed || !window) && !self.leave_settings(ctx) {
+            for (_, tabs) in &mut self.tabbed {
+                if tabs.has(settings) {
+                    tabs.show(settings);
+                }
+            }
         }
     }
 

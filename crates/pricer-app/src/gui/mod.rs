@@ -1613,6 +1613,8 @@ impl App {
     /// to end before taking the hotkey and the tray.
     fn restart(&mut self, ctx: &egui::Context) {
         self.restart_pending = false;
+        // "Update now" is pressed in the Settings, maybe with changes in them.
+        self.leave_settings(ctx);
         let Some(exe) = &self.exe else { return };
         let args = crate::self_update::restart_args(
             std::env::args_os().skip(1),
@@ -1632,6 +1634,8 @@ impl App {
     fn menu_event(&mut self, ctx: &egui::Context, event: &MenuEvent) {
         let id = &event.id;
         if *id == self.menu.quit {
+            // As closing them does; there's no staying open to say why not.
+            self.leave_settings(ctx);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if let Some((_, entry)) = self.menu.windows.iter().find(|(w, _)| w == id) {
             self.menu_pick(*entry);
@@ -3159,7 +3163,7 @@ impl eframe::App for App {
             harness.frame(self, &ctx);
             self.harness = Some(harness);
         }
-        self.do_window_asks();
+        self.do_window_asks(&ctx);
         self.keep_phone_page(&ctx);
         self.show_menu(&ctx);
         self.show_market(&ctx);
@@ -3812,6 +3816,108 @@ impl App {
         ));
     }
 
+    /// Saves the Settings' `config` (checked already: `Config::validate`) and
+    /// uses it from now on. Whether it was saved; its status says why not.
+    fn save_settings(
+        &mut self,
+        ctx: &egui::Context,
+        settings: &mut settings::Settings,
+        config: &Config,
+    ) -> bool {
+        let old_hotkey = self.config().hotkey;
+        let hotkey_changed = config.hotkey != old_hotkey;
+        // A hotkey that can't be used isn't saved: the old one stays,
+        // in the app and in the file.
+        if hotkey_changed && self.hotkeys.is_some() && !self.register_hotkey(&config.hotkey) {
+            settings.status = format!("Not saved. {}", self.hotkey_status);
+            false
+        } else {
+            // Over the file as it is: a key edited by hand meanwhile, and
+            // not changed here, stays.
+            let before = self.config();
+            let saved = if self.paths.config_read_only {
+                // A preview or harness run on the user's own config.
+                Ok(config.clone())
+            } else {
+                crate::config_file::save_merged(&self.paths.config_file, &before, config)
+            };
+            match saved {
+                Err(e) => {
+                    settings.status = format!("Could not save: {e:#}");
+                    if hotkey_changed {
+                        self.register_hotkey(&old_hotkey);
+                    }
+                    false
+                }
+                Ok(saved) => {
+                    // A hotkey edited by hand in the file meanwhile
+                    // (and not here) is the one saved: register it,
+                    // so the status says what is really in place.
+                    // And one not in place (another program held it
+                    // when the app started) is tried again: Save is
+                    // the user's way to retry it. (Audit: an
+                    // unchanged hotkey was never registered again,
+                    // so the app stayed without one until restarted.)
+                    if retries_hotkey(
+                        saved.hotkey != config.hotkey,
+                        self.hotkey.is_some(),
+                        self.hotkeys.is_some(),
+                    ) {
+                        self.register_hotkey(&saved.hotkey);
+                    }
+                    let look_changed = saved.game_look != before.game_look;
+                    *self.shared.config.lock().unwrap() = saved.clone();
+                    self.worker.reload(&saved);
+                    // The email just given is what the first copy
+                    // of PoB waited for: a new user would otherwise
+                    // sit for minutes until the next look.
+                    if self.harness.is_none()
+                        && saved.contact().is_some()
+                        && crate::pob_calc::not_fetched(&self.paths.cache_dir)
+                    {
+                        self.worker.first_pob_copy(saved.contact_email.clone());
+                    }
+                    self.market.pricer_rebuilt();
+                    self.craft.settings_changed();
+                    if look_changed {
+                        self.refresh_look(ctx);
+                    }
+                    settings.config = saved;
+                    settings.status = format!("Saved. {}", self.hotkey_status);
+                    true
+                }
+            }
+        }
+    }
+
+    /// The Settings are going off screen: what was changed in them is saved,
+    /// as Save would. (Closing them dropped it without a word, and Ches's
+    /// tick was gone the next time they were opened, 2026-12-27.) Whether
+    /// they may go. Not when something in them can't be saved: they then say
+    /// what, and closing them again without another change drops it, so that
+    /// nobody is held in them.
+    fn leave_settings(&mut self, ctx: &egui::Context) -> bool {
+        let Some(mut settings) = self.settings.take() else {
+            return true;
+        };
+        let changed = settings.config.clone();
+        if changed == self.config() || settings.refused.as_ref() == Some(&changed) {
+            return true;
+        }
+        let saved = match changed.validate() {
+            Ok(()) => self.save_settings(ctx, &mut settings, &changed),
+            Err(e) => {
+                settings.status = format!("Not saved: {e}.");
+                false
+            }
+        };
+        if !saved {
+            settings.refused = Some(changed);
+            self.settings = Some(settings);
+        }
+        saved
+    }
+
     fn show_settings(&mut self, ctx: &egui::Context) {
         // A harness run draws the Settings in the panel.
         let outcome = if self.in_panel() {
@@ -3892,68 +3998,7 @@ impl App {
             }
             settings::Outcome::Open => self.settings = Some(settings),
             settings::Outcome::Saved(config) => {
-                let old_hotkey = self.config().hotkey;
-                let hotkey_changed = config.hotkey != old_hotkey;
-                // A hotkey that can't be used isn't saved: the old one stays,
-                // in the app and in the file.
-                if hotkey_changed && self.hotkeys.is_some() && !self.register_hotkey(&config.hotkey)
-                {
-                    settings.status = format!("Not saved. {}", self.hotkey_status);
-                } else {
-                    // Over the file as it is: a key edited by hand meanwhile, and
-                    // not changed here, stays.
-                    let before = self.config();
-                    let saved = if self.paths.config_read_only {
-                        // A preview or harness run on the user's own config.
-                        Ok((*config).clone())
-                    } else {
-                        crate::config_file::save_merged(&self.paths.config_file, &before, &config)
-                    };
-                    match saved {
-                        Err(e) => {
-                            settings.status = format!("Could not save: {e:#}");
-                            if hotkey_changed {
-                                self.register_hotkey(&old_hotkey);
-                            }
-                        }
-                        Ok(saved) => {
-                            // A hotkey edited by hand in the file meanwhile
-                            // (and not here) is the one saved: register it,
-                            // so the status says what is really in place.
-                            // And one not in place (another program held it
-                            // when the app started) is tried again: Save is
-                            // the user's way to retry it. (Audit: an
-                            // unchanged hotkey was never registered again,
-                            // so the app stayed without one until restarted.)
-                            if retries_hotkey(
-                                saved.hotkey != config.hotkey,
-                                self.hotkey.is_some(),
-                                self.hotkeys.is_some(),
-                            ) {
-                                self.register_hotkey(&saved.hotkey);
-                            }
-                            let look_changed = saved.game_look != before.game_look;
-                            *self.shared.config.lock().unwrap() = saved.clone();
-                            self.worker.reload(&saved);
-                            // The email just given is what the first copy
-                            // of PoB waited for: a new user would otherwise
-                            // sit for minutes until the next look.
-                            if self.harness.is_none()
-                                && saved.contact().is_some()
-                                && crate::pob_calc::not_fetched(&self.paths.cache_dir)
-                            {
-                                self.worker.first_pob_copy(saved.contact_email.clone());
-                            }
-                            self.market.pricer_rebuilt();
-                            self.craft.settings_changed();
-                            if look_changed {
-                                self.refresh_look(ctx);
-                            }
-                            settings.config = saved;
-                            settings.status = format!("Saved. {}", self.hotkey_status);
-                        }
-                    }
-                }
+                self.save_settings(ctx, &mut settings, &config);
                 self.settings = Some(settings);
             }
             settings::Outcome::Price(text) => {
