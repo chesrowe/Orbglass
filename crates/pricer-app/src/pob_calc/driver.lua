@@ -6476,6 +6476,39 @@ function heard.work_out(b, override)
 	return env
 end
 
+-- How far off the enemy is when `granted` is used from `group` and the player
+-- hasn't said (no "Distance to enemy" on the step nor in the
+-- Configuration), in PoB's tenths of a metre: a Strike's own weapon range,
+-- since it can't hit from further. nil: PoB's own 2 metres stand. At 2
+-- metres Close Combat II gave Viper Strike 18% of its 30%, for a blow that
+-- lands at a dagger's 1.4 (Ches, 2026-12-27: "you have to be like right up
+-- on the enemy"). Only Strikes: a slam or a spin reaches its area, and where
+-- in it the player stands isn't known. Never further than PoB's 2 metres.
+-- The weapon worn, not one the optimizer tries: ranges differ by tenths. In
+-- `heard`, as the file is near Lua's 200 locals.
+function heard.strike_reach(b, input, group, granted)
+	if input.enemyDistance ~= nil then return nil end
+	local function strikes(skill)
+		local types = skill and skill.skillTypes
+		return types and types[SkillType.Strike] and types[SkillType.Melee]
+	end
+	local close = strikes(granted)
+	if not close and granted and granted.skillTypes and granted.skillTypes[SkillType.Triggered] then
+		-- What a strike's own gem sets off (Viper Strike's Virulent Burst,
+		-- with the same supports) goes off with you as near.
+		for _, other in ipairs(group and group.displaySkillList or {}) do
+			close = close or strikes(other.activeEffect and other.activeEffect.grantedEffect)
+		end
+	end
+	if not close then return nil end
+	local set = group_weapon_set(group, weapon_set(b.itemsTab.activeItemSet))
+	local slot = b.itemsTab.slots[set == 2 and "Weapon 1 Swap" or "Weapon 1"]
+	local item = slot and b.itemsTab.items[slot.selItemId]
+	local range = item and item.weaponData and item.weaponData[1] and tonumber(item.weaponData[1].range)
+	if not range then return nil end
+	return math.max(1, math.min(range, 20))
+end
+
 -- A scorer of the skill rotation for tries made in CALCULATOR mode (the
 -- optimizer's tries, Next passives' passives): `rot_steps` are the steps
 -- the app settled once (`rotation_steps`: each step's group, skill, part
@@ -6546,6 +6579,12 @@ make_rotation_dps = function(b, rot_steps)
 					local was, changed = {}, false
 					settings_back = function()
 						for var, old in pairs(was) do rot_input[var] = old.value end
+					end
+					local reach = heard.strike_reach(b, rot_input, grp, rot_effect[i].grantedEffect)
+					if reach and overrides.enemyDistance == nil then
+						was.enemyDistance = { value = nil }
+						rot_input.enemyDistance = reach
+						changed = true
 					end
 					for var, value in pairs(overrides) do
 						if pcall(config_var, var) then
@@ -13401,7 +13440,14 @@ rotation_numbers_of = function(env, out)
 	-- the rotation keeps Shroud's Stealth past it.
 	if skill.skillTypes and skill.skillTypes[SkillType.DoesNotBreakStealth] then facts.keeps_stealth = true end
 	-- A melee skill can be Empowered (Viper Strike's Ambush: Virulent Burst).
-	if skill.skillTypes and skill.skillTypes[SkillType.Melee] then facts.melee = true end
+	if skill.skillTypes and skill.skillTypes[SkillType.Melee] then
+		facts.melee = true
+		-- How far off the enemy a Strike was, in metres: where you stand for
+		-- it on the rotation's layout (rotation.rs Play::stand).
+		local away = skill.skillTypes[SkillType.Strike] and (num(env.configInput and env.configInput.enemyDistance)
+			or num(env.configPlaceholder and env.configPlaceholder.enemyDistance))
+		if away and away > 0 then facts.distance = away / 10 end
+	end
 	-- Combo: Culmination's (it brings its own maximum) is built and
 	-- expended by the rotation; a skill that needs a set Combo to be used
 	-- (Tempest Bell, a Combo Finisher) isn't played out, and keeps the
@@ -13902,6 +13948,11 @@ function ops.rotation(req)
 						was.plagueStored = { value = input.plagueStored }
 						input.plagueStored = stored
 					end
+				end
+				local reach = heard.strike_reach(b, input, group, display.activeEffect.grantedEffect)
+				if reach and overrides.enemyDistance == nil then
+					was.enemyDistance = { value = nil }
+					input.enemyDistance = reach
 				end
 				for var, value in pairs(overrides) do
 					-- A setting a patch adds is missing while it's off.

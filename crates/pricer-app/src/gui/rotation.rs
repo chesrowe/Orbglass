@@ -859,7 +859,8 @@ fn distance_row(ui: &mut Ui, i: usize, step: &mut Step) -> bool {
         ui.label("Distance to enemy:").on_hover_text(
             "How far away the enemy is when you use this skill. Supports such as Longshot \
              and Close Combat depend on it, and so does your accuracy. As in Configuration: \
-             2 m, unless you set \"Distance to enemy\" there",
+             2 m, or as close as your weapon reaches for a strike such as \
+             Viper Strike, unless you set \"Distance to enemy\" there",
         );
         egui::ComboBox::from_id_salt(("rotation-distance", i))
             .selected_text(distance_label(was))

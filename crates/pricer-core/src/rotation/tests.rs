@@ -20,6 +20,7 @@ fn numbers(use_time: f64, hit: f64, ailments: Vec<AilmentNumbers>) -> StepNumber
         reinflict: None,
         one_regular_poison: false,
         melee: false,
+        distance: None,
         own_combo: false,
         projectile: false,
         glory: None,
@@ -5541,4 +5542,110 @@ fn a_replay_lasts_the_fight_or_says_it_was_cut_short() {
     let got = watch(&r, &[], std::slice::from_ref(&n), &[]);
     assert!(close(got.seconds, 60.0) && got.cut_short, "{}", got.seconds);
     assert!(got.cleared.is_empty());
+}
+
+/// A strike on one enemy, worked out from 1.4 m; and one thrown from 7 m.
+fn stab_and_throw() -> ([Step; 2], [StepAnswer; 2]) {
+    let mut stab = numbers(1.0, 10.0, vec![]);
+    stab.melee = true;
+    stab.distance = Some(1.4);
+    let throw = Step {
+        distance: Some(7.0),
+        ..step("B")
+    };
+    (
+        [throw, step("A")],
+        [one(numbers(1.0, 10.0, vec![])), one(stab)],
+    )
+}
+
+#[test]
+fn a_replay_has_you_step_in_to_strike_and_back_to_throw() {
+    let (steps, n) = stab_and_throw();
+    let r = watched(&steps, Layout::of(Preset::BossAlone), None);
+    let r = watch(&r, &[], &n, &[]);
+    let away = |at: f64| r.you(at).distance(r.enemies[0].at);
+    assert!(close(away(0.0), 7.0), "{}", away(0.0));
+    // Seen on the way just before the strike, and there as it lands.
+    assert!(close(away(0.8), 7.0), "{}", away(0.8));
+    assert!((1.5..6.9).contains(&away(0.95)), "{}", away(0.95));
+    assert!(close(away(1.0), 1.4), "{}", away(1.0));
+    assert!(close(away(2.0), 7.0), "{}", away(2.0));
+}
+
+#[test]
+fn a_skill_with_no_distance_is_used_from_where_you_are() {
+    // A warcry between two strikes doesn't walk you anywhere, and a fresh
+    // pack is met from the start.
+    let (_, [_, stab]) = stab_and_throw();
+    let steps = [step("A"), step("C")];
+    let n = [stab, one(numbers(1.0, 0.0, vec![]))];
+    let r = watched(&steps, Layout::of(Preset::BossAlone), Some(15.0));
+    let r = watch(&r, &[], &n, &[]);
+    assert!(close(r.you(1.5).distance(r.enemies[0].at), 1.4));
+    let second = r.packs[1];
+    let met = r.stands.iter().find(|s| s.at == second && !s.walked);
+    assert_eq!(met.unwrap().place, pack_layout::PLAYER);
+}
+
+#[test]
+fn a_warcry_reaches_from_where_you_stand() {
+    // The line again, with 4 m of Whispers: from the start the first two
+    // (2 and 3.5 m off) are linked. Used after a strike on the first, from
+    // 1.4 m, the third (4.4 m) still isn't, with 4.5 m it is, though from
+    // the start it is 5 m off.
+    let linked = |radius: f64| {
+        let mut w = numbers(1.0, 0.0, vec![]);
+        w.hit = None;
+        w.radius = Some(radius);
+        let (_, [_, stab]) = stab_and_throw();
+        let steps = [step("A"), step("Whispers of the Damned")];
+        let r = watched(&steps, Layout::of(Preset::Line), None);
+        let r = watch(&r, &[], &[stab, one(w)], &[]);
+        let s = r.strikes.iter().find(|s| s.skill != "A").unwrap();
+        s.reached.len()
+    };
+    assert_eq!((linked(4.0), linked(4.5)), (2, 3));
+}
+
+#[test]
+fn the_next_enemy_is_the_one_nearest_where_you_stand() {
+    // A loose pack, each enemy dead at a stab: after the first the next is
+    // the nearest to you there, every time.
+    let (_, [_, stab]) = stab_and_throw();
+    let steps = [step("A")];
+    let r = watched(&steps, Layout::of(Preset::LoosePack), Some(10.0));
+    let r = watch(&r, &[], &[stab], &[]);
+    let hit: Vec<Point> = r.strikes[..8]
+        .iter()
+        .map(|s| r.enemies[s.reached[0]].at)
+        .collect();
+    let mut you = pack_layout::PLAYER;
+    for (k, at) in hit.iter().enumerate() {
+        let nearest = hit[k..].iter().map(|p| p.distance(you));
+        assert!(close(
+            at.distance(you),
+            nearest.fold(f64::INFINITY, f64::min)
+        ));
+        // To 1.4 m of it, unless already as near.
+        let away = at.distance(you);
+        if away > 1.4 {
+            let t = 1.4 / away;
+            you = Point::new(at.x + (you.x - at.x) * t, at.y + (you.y - at.y) * t);
+        }
+    }
+}
+
+#[test]
+fn a_melee_skill_with_an_area_is_used_from_as_far_as_it_reaches() {
+    // Shroud's burst round you is 3 m, where the boss already is; one of
+    // 2.5 m takes you half a metre nearer.
+    for (radius, away) in [(3.0, 3.0), (2.5, 2.5)] {
+        let mut n = numbers(1.0, 10.0, vec![]);
+        n.melee = true;
+        n.radius = Some(radius);
+        let r = watched(&[step("A")], Layout::of(Preset::BossAlone), None);
+        let r = watch(&r, &[], &[one(n)], &[]);
+        assert!(close(r.you(0.0).distance(r.enemies[0].at), away));
+    }
 }

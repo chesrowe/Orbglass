@@ -62,8 +62,8 @@ use opening::Thresholds;
 pub use play::*;
 use replay::Film;
 pub use replay::{
-    Moment, Replay, ReplayDebuff, ReplayEnemy, ReplayStrike, ReplayUse, Standing as EnemyThen,
-    replay,
+    Moment, Replay, ReplayDebuff, ReplayEnemy, ReplayStand, ReplayStrike, ReplayUse,
+    Standing as EnemyThen, replay,
 };
 pub use result::*;
 pub use share::CodeError;

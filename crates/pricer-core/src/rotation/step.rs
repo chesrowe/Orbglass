@@ -76,6 +76,8 @@ pub const RARES_NEARBY: &str = "multiplierNearbyRareOrUniqueEnemies";
 /// Ches throws Ethereal Knives from range and then stabs (2026-12-25). At 2
 /// metres Longshot II on the knives counted for nothing; at 7, Close Combat
 /// II on Viper Strike did. So a step can have its own ([`Step::distance`]).
+/// One without it is worked out at the Configuration's; where that is empty
+/// too, a Strike is at its weapon's range (driver.lua `heard.strike_reach`).
 pub const ENEMY_DISTANCE: &str = "enemyDistance";
 /// The distances a step can be given, in metres. Never 0: PoB reads a count
 /// of 0 as a box left empty, so "touching the enemy" would be worked out at

@@ -144,6 +144,8 @@ impl Player {
             "strikes": s.replay.strikes.len(),
             "cut_short": s.replay.cut_short,
             "dealt": m.dealt,
+            "you": { "x": s.replay.you(s.at).x, "y": s.replay.you(s.at).y },
+            "steps_taken": s.replay.stands.iter().filter(|x| x.walked).count(),
         })
     }
 }
@@ -345,7 +347,10 @@ fn field(ui: &mut Ui, s: &Showing, now: &Moment, speed: f64) {
     painter.rect_filled(rect, 4.0, GRID_BACK);
 
     // You and every spot, with room for a life bar above and symbols beside.
-    let all = || spots.iter().copied().chain([PLAYER]);
+    // Everywhere you go in the whole fight, so the picture doesn't change
+    // size as you step back for a throw.
+    let stood = || r.stands.iter().map(|s| s.place);
+    let all = || spots.iter().copied().chain([PLAYER]).chain(stood());
     let (left, right) = (
         all().map(|p| p.x).fold(f64::INFINITY, f64::min) - 1.0,
         all().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max) + 1.0,
@@ -439,7 +444,7 @@ fn field(ui: &mut Ui, s: &Showing, now: &Moment, speed: f64) {
             pointed = Some(e);
         }
     }
-    let you = to(PLAYER);
+    let you = to(r.you(s.at));
     painter.circle_filled(you, dot * 0.85, PLAYER_DOT);
     let small = egui::TextStyle::Small.resolve(ui.style());
     painter.text(

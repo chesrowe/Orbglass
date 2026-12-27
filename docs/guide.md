@@ -1377,7 +1377,8 @@ in its Settings, says how far away you use it (Ethereal Knives thrown from
 7 m, then Viper Strike up close), so Longshot, Close Combat and your
 accuracy count as they do there; what the step sets off is worked out from
 the same place. Left "As in Configuration", it's the Configuration's own
-"Distance to enemy" (2 m unless you set it). "Where the enemies
+"Distance to enemy" if you set it there; otherwise 2 m, or as close as
+your weapon reaches for a strike such as Viper Strike. "Where the enemies
 stand" puts the enemies on a grid in metres, you at its centre: Boss
 alone, Tight clump, Loose pack, Line or Boss + adds, with a Spacing slider
 that spreads or squeezes them. The grid under the result shows (1 m
@@ -1420,7 +1421,9 @@ like a small film. Enemies lose life, turn green once Poisoned, carry the
 symbols of the debuffs on them (with how many) and die, and each skill's
 area lights up as it lands: gold for what you use, green for what goes off
 by itself (Virulent Burst, a trap, Herald of Plague's spread), named in the
-corner. The strip below it shows what you use, what goes off and each
+corner. You step in for a strike and stand back for a skill with a distance
+of its own; any other is used from where you are, and the next enemy is the
+one nearest you there. Time spent walking isn't counted. The strip below it shows what you use, what goes off and each
 death, a dashed line where a new pack stands. Click or drag on it to go to
 a moment, and point at an enemy or a picture for its name. It plays at half
 speed until you pick another. With "Enemies die" on you see at least three

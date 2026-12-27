@@ -13,8 +13,10 @@
 //! fighting, where the long-run DPS leaves the ramp-up out.
 //!
 //! What the play-out simplifies, the replay shows as it is: a use's hit
-//! lands as the use begins, nobody moves, and counts of debuffs are
-//! averages (a 50% chance to poison leaves half a poison).
+//! lands as the use begins, enemies stand still, you are at once where a
+//! skill is used from ([`Play::stand`]; drawn as a quick step there), and
+//! counts of debuffs are averages (a 50% chance to poison leaves half a
+//! poison).
 
 use super::*;
 
@@ -42,6 +44,11 @@ const LONGEST: f64 = 60.0;
 const CYCLES: usize = 2;
 const CYCLES_RANGE: (f64, f64) = (10.0, 30.0);
 
+/// How long before a use you are drawn on your way to where it is made
+/// from, in seconds. Only to be seen: long enough to follow by eye, short
+/// enough to belong to that use.
+const STEP: f64 = 0.15;
+
 /// A count of a debuff worth drawing. Counts are averages: under half of
 /// one, it more likely isn't there.
 const LIKELY: f64 = 0.5;
@@ -68,6 +75,9 @@ pub struct Replay {
     /// It was stopped at the longest a replay is ([`LONGEST`]), its enemies
     /// still standing.
     pub cut_short: bool,
+    /// Where you stood, in order: at the start, for each pack, and wherever
+    /// a use took you.
+    pub stands: Vec<ReplayStand>,
     looks: Vec<Look>,
 }
 
@@ -89,6 +99,16 @@ pub struct ReplayUse {
     /// Seconds it took.
     pub takes: f64,
     pub skill: String,
+}
+
+/// You standing somewhere new.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplayStand {
+    pub at: f64,
+    pub place: Point,
+    /// You went there from the place before; false: a fresh pack, met from
+    /// the start again.
+    pub walked: bool,
 }
 
 /// Something landing on the enemies.
@@ -207,6 +227,25 @@ impl Replay {
         self.uses[..k].last().filter(|u| at < u.at + u.takes)
     }
 
+    /// Where you are `at` seconds in.
+    pub fn you(&self, at: f64) -> Point {
+        let k = self.stands.partition_point(|s| s.at <= at);
+        let Some(here) = k.checked_sub(1).and_then(|k| self.stands.get(k)) else {
+            return pack_layout::PLAYER;
+        };
+        let Some(next) = self.stands.get(k).filter(|n| n.walked) else {
+            return here.place;
+        };
+        // On the way for the last of the time here.
+        let way = STEP.min(next.at - here.at).max(1e-9);
+        let gone = (1.0 - (next.at - at) / way).clamp(0.0, 1.0);
+        let between = |a: f64, b: f64| a + (b - a) * gone;
+        Point::new(
+            between(here.place.x, next.place.x),
+            between(here.place.y, next.place.y),
+        )
+    }
+
     /// The enemies that had died by `at`.
     pub fn dead_by(&self, at: f64) -> usize {
         let died = |e: &&ReplayEnemy| e.died.is_some_and(|d| d <= at);
@@ -236,6 +275,11 @@ impl Film {
             replay: Replay {
                 life,
                 packs: vec![0.0],
+                stands: vec![ReplayStand {
+                    at: 0.0,
+                    place: pack_layout::PLAYER,
+                    walked: false,
+                }],
                 ..Replay::default()
             },
             limit,
@@ -270,6 +314,17 @@ impl Film {
             life: e.life,
             died: None,
         });
+    }
+
+    /// You stand at `place` from `now`.
+    pub(super) fn stands(&mut self, place: Point, now: f64, walked: bool) {
+        if !self.done {
+            self.replay.stands.push(ReplayStand {
+                at: now,
+                place,
+                walked,
+            });
+        }
     }
 
     pub(super) fn died(&mut self, dead: &Target, now: f64) {

@@ -294,10 +294,15 @@ impl Layout {
 /// so a stacked pack keeps its first enemy as the main target, as the
 /// rotation did before the grid. None if none stands.
 pub fn main_target(enemies: &[Point], alive: impl Fn(usize) -> bool) -> Option<usize> {
+    nearest(enemies, PLAYER, alive)
+}
+
+/// The enemy still standing nearest `from`: the next one attacked by a
+/// player who has moved there. Ties as in [`main_target`].
+pub fn nearest(enemies: &[Point], from: Point, alive: impl Fn(usize) -> bool) -> Option<usize> {
     (0..enemies.len()).filter(|&k| alive(k)).min_by(|&a, &b| {
-        PLAYER
-            .distance(enemies[a])
-            .total_cmp(&PLAYER.distance(enemies[b]))
+        from.distance(enemies[a])
+            .total_cmp(&from.distance(enemies[b]))
             .then(a.cmp(&b))
     })
 }

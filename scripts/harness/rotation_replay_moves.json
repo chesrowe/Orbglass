@@ -1,0 +1,85 @@
+{
+  "about": "The replay has you stand where each skill is used from (Ches, 2026-12-27: Viper Strike played from where the fight began): a skill set to 7 m is thrown from 7 m off the boss, 3 m ahead of where you start.",
+  "needs": [
+    "pob"
+  ],
+  "steps": [
+    "rotation",
+    {
+      "wait": "ready"
+    },
+    {
+      "click": "Add a step..."
+    },
+    {
+      "wait_for": "High Velocity Rounds"
+    },
+    {
+      "click": {
+        "label": "High Velocity Rounds",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "click": {
+        "label": "Settings",
+        "nth": 0
+      }
+    },
+    {
+      "click": {
+        "label": "As in Configuration",
+        "exact": true
+      }
+    },
+    {
+      "wait_for": "7 m"
+    },
+    {
+      "click": {
+        "label": "7 m",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/steps/0",
+        "equals": "High Velocity Rounds (from 7 m)"
+      }
+    },
+    {
+      "click": {
+        "label": "Play the fight",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/open",
+        "equals": true
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/steps_taken",
+        "equals": 1
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/replay/you/y",
+        "equals": -4.0
+      }
+    },
+    {
+      "shot": "rotation-replay-moves.png"
+    }
+  ]
+}

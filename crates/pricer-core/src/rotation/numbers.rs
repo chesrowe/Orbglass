@@ -218,6 +218,11 @@ pub struct StepNumbers {
     pub one_regular_poison: bool,
     /// A melee skill (it can be Empowered: [`TriggerKind::AfterAmbush`]).
     pub melee: bool,
+    /// How far off the enemy was when PoB worked a Strike out, in metres:
+    /// its weapon's range unless the player set a distance. None: not a
+    /// Strike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f64>,
     /// A skill with Combo rules of its own (Tempest Bell, a Combo Finisher
     /// support: it can't be used short of a set Combo), which the rotation
     /// doesn't play out: the Configuration's Combo stands for it
