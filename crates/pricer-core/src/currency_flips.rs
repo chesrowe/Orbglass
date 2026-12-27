@@ -15,6 +15,12 @@
 //! by the week's usual rates between the currencies as well as by now's,
 //! and is said to be the smaller of the two.
 //!
+//! **In whole orbs.** The exchange takes whole numbers, and "sell for 0.13
+//! div" is nothing anyone can type into it (Ches, 2026-12-27). So a gap is
+//! told as a [`Lot`]: how many to buy and for how much, how many to sell and
+//! for how much, all of them whole, with the profit worked out from those.
+//! A gap that pays only in fractions isn't listed.
+//!
 //! **What it can't promise.** poe.ninja's rates are up to an hour old and
 //! are what traded, not what is on offer now; a gap closes as people use
 //! it; and the exchange takes a fee in gold. So both lists say what to
@@ -132,6 +138,69 @@ pub fn asks(overviews: &[(&'static str, &ExchangeOverview)], spend: Option<f64>)
         .collect()
 }
 
+/// The most of an item in one lot: what a stack in the stash holds.
+const MOST: u32 = 5000;
+/// The largest share of a day's trade in one lot: more would move the rate.
+const SHARE_OF_DAY: f64 = 0.25;
+/// A lot is large enough once it makes this share of what the best rounded
+/// one would: a larger one only risks more for little.
+const KEPT: f64 = 0.9;
+
+/// A gap in amounts that can be typed into the exchange, all whole.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Lot {
+    /// How many to buy, and to sell again.
+    pub count: u32,
+    /// What all of them are bought for, and sold for.
+    pub pay: Money,
+    pub get: Money,
+    /// What that makes, in the smaller of the two currencies: "0.1 div" is
+    /// no clearer as a profit than as a price.
+    pub gain: Money,
+    pub percent: f64,
+}
+
+/// The smallest lot of `gap` that rounds well ([`KEPT`]), paying no more
+/// than `most` (in the currency paid; `None`: no limit). `None` if none makes [`LEAST_GAP`].
+fn lot(gap: &Gap, most: Option<f64>) -> Option<Lot> {
+    // Room for what adding up decimals leaves: 10 x 0.1 is a whole 1.
+    const HAIR: f64 = 1e-9;
+    // At least one, though hardly four are traded a day.
+    let largest = ((gap.daily * SHARE_OF_DAY) as u32).clamp(1, MOST);
+    // Rounded against the player both ways: the exchange gives no change.
+    let lots: Vec<(u32, f64, f64, f64)> = (1..=largest)
+        .map(|count| {
+            let n = f64::from(count);
+            let pay = (n * gap.buy.amount - HAIR).ceil().max(1.0);
+            let get = (n * gap.sell.amount + HAIR).floor();
+            // The gap's own margin, less what the rounding took of it.
+            let rounded = (get / (n * gap.sell.amount)) * (n * gap.buy.amount / pay);
+            let made = (1.0 + gap.percent / 100.0) * rounded - 1.0;
+            (count, pay, get, made)
+        })
+        .take_while(|(_, pay, ..)| most.is_none_or(|m| *pay <= m))
+        .collect();
+    let best = lots.iter().map(|l| l.3).max_by(f64::total_cmp)?;
+    if best * 100.0 < LEAST_GAP {
+        return None;
+    }
+    let enough = (best * KEPT).max(LEAST_GAP / 100.0);
+    let &(count, pay, get, made) = lots.iter().find(|l| l.3 >= enough)?;
+    // The item costs more of the smaller currency.
+    let gain = if gap.buy.amount >= gap.sell.amount {
+        money(pay * made, &gap.buy.currency)
+    } else {
+        money(get * (1.0 - 1.0 / (1.0 + made)), &gap.sell.currency)
+    };
+    Some(Lot {
+        count,
+        pay: money(pay, &gap.buy.currency),
+        get: money(get, &gap.sell.currency),
+        gain,
+        percent: made * 100.0,
+    })
+}
+
 /// An item cheaper in one currency than another pays for it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Gap {
@@ -146,6 +215,9 @@ pub struct Gap {
     pub percent: f64,
     /// How many are traded a day in the quieter of the two markets.
     pub daily: f64,
+    /// It in whole orbs: what to do, where the rates above only say why.
+    /// Always there in a list ([`find`], [`CurrencyFlips::within`]).
+    pub lot: Option<Lot>,
 }
 
 /// A rate well off its last week.
@@ -166,6 +238,26 @@ pub struct CurrencyFlips {
     pub gaps: Vec<Gap>,
     /// The furthest off first.
     pub moves: Vec<Move>,
+}
+
+impl CurrencyFlips {
+    /// The gaps as lots costing no more than `spend` (in poe.ninja's primary
+    /// currency), without those that make nothing in whole orbs for that.
+    pub fn within(mut self, spend: Option<f64>, rates: &Rates) -> CurrencyFlips {
+        self.gaps.retain_mut(|g| {
+            let one = rates.to_primary(1.0, &g.buy.currency);
+            g.lot = lot(g, spend.zip(one).map(|(s, one)| s / one));
+            g.lot.is_some()
+        });
+        self.sort();
+        self
+    }
+
+    /// The best first, by what they really make.
+    fn sort(&mut self) {
+        let made = |g: &Gap| g.lot.as_ref().map_or(g.percent, |l| l.percent);
+        self.gaps.sort_by(|a, b| made(b).total_cmp(&made(a)));
+    }
 }
 
 /// The markets of an item busy enough to use, with what a unit of the
@@ -243,6 +335,7 @@ fn gap(d: &Details, all: &[Details], rates: &Rates) -> Option<Gap> {
         gain: money(high.0.rate * share, &high.0.id),
         percent,
         daily: daily(low).min(daily(high)),
+        lot: None,
     })
 }
 
@@ -267,7 +360,7 @@ fn moves(d: &Details, rates: &Rates) -> Vec<Move> {
     found
 }
 
-/// Both lists, from the items' pages.
+/// Both lists, from the items' pages; the gaps as lots of any cost.
 pub fn find(details: &[Details], rates: &Rates) -> CurrencyFlips {
     let mut out = CurrencyFlips::default();
     for d in details {
@@ -296,10 +389,9 @@ pub fn find(details: &[Details], rates: &Rates) -> CurrencyFlips {
             );
         }
     }
-    out.gaps.sort_by(|a, b| b.percent.total_cmp(&a.percent));
     out.moves
         .sort_by(|a, b| b.percent.abs().total_cmp(&a.percent.abs()));
-    out
+    out.within(None, rates)
 }
 
 #[cfg(test)]
@@ -350,6 +442,74 @@ mod tests {
         assert!((g.gain.amount - 2.17).abs() < 0.02, "{}", g.gain);
         assert!((13.0..14.0).contains(&g.daily), "{}", g.daily);
         assert!(found.moves.is_empty(), "as it was all week");
+    }
+
+    /// The one Ches asked about (2026-12-27): 35.3 exalted, 0.13 divine.
+    fn greater_chaos(divines: f64) -> Details {
+        item(
+            "greater-chaos-orb",
+            &[
+                ("divine", divines, 9000.0, divines),
+                ("exalted", 35.3, 540.0, 35.3),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_gap_is_told_in_whole_orbs() {
+        let found = find(&[greater_chaos(0.1307)], &rates());
+        let g = &found.gaps[0];
+        let l = g.lot.as_ref().unwrap();
+        // 23 x 0.1307 is 3.006 divines; 23 x 35.3 is 811.9 exalted.
+        assert_eq!(l.count, 23);
+        assert_eq!((l.pay.amount, &*l.pay.currency), (812.0, "exalted"));
+        assert_eq!((l.get.amount, &*l.get.currency), (3.0, "divine"));
+        // 3 divines are 1032.6 exalted.
+        assert_eq!(&*l.gain.currency, "exalted");
+        assert!((l.gain.amount - 220.6).abs() < 0.1, "{}", l.gain);
+        assert!((l.percent - 27.2).abs() < 0.1, "{}", l.percent);
+        assert!(l.percent <= g.percent);
+    }
+
+    /// The other way round, the profit is in what it is sold for.
+    #[test]
+    fn a_gap_bought_with_divines_makes_the_smaller_currency() {
+        let chaos = item(
+            "chaos",
+            &[
+                ("divine", 0.04072, 326_795.0, 0.04072),
+                ("exalted", 15.16, 4370.0, 15.16),
+            ],
+        );
+        let found = find(&[chaos], &rates());
+        let l = found.gaps[0].lot.as_ref().unwrap();
+        assert_eq!((l.count, l.pay.amount), (49, 2.0));
+        assert_eq!((l.get.amount, &*l.get.currency), (742.0, "exalted"));
+        assert_eq!(&*l.gain.currency, "exalted");
+        // Less the 688.4 the divines were worth.
+        assert!((l.gain.amount - 53.6).abs() < 0.1, "{}", l.gain);
+    }
+
+    #[test]
+    fn a_lot_costs_no_more_than_the_player_spends() {
+        let found = find(&[greater_chaos(0.1307)], &rates());
+        let lot = |spend| {
+            let within = found.clone().within(Some(spend), &rates());
+            within.gaps.first().map(|g| g.lot.clone().unwrap())
+        };
+        assert_eq!(lot(5.0).unwrap().count, 23);
+        // Two divines are 688 exalted, 19 of them: 8 for 283 sell for 1.
+        let smaller = lot(2.0).unwrap();
+        assert_eq!((smaller.count, smaller.get.amount), (8, 1.0));
+        // For 34 exalted there isn't even one.
+        assert_eq!(lot(0.1), None);
+    }
+
+    #[test]
+    fn a_gap_that_pays_only_in_fractions_is_not_listed() {
+        let mut g = find(&[greater_chaos(0.1307)], &rates()).gaps.remove(0);
+        g.daily = 20.0;
+        assert_eq!(lot(&g, None), None, "5 of them sell for no whole divine");
     }
 
     /// 2026-12-26, 16:00 UTC: the divine up 13% on its week, and every item

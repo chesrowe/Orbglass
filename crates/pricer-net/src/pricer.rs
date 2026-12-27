@@ -1911,7 +1911,7 @@ impl Pricer {
         match failed {
             Some(e) if details.is_empty() => Err(e),
             _ => Ok(CurrencyQuote {
-                flips: currency_flips::find(&details, &rates),
+                flips: currency_flips::find(&details, &rates).within(spend, &rates),
                 age: age.unwrap_or_default(),
             }),
         }

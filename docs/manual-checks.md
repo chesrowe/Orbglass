@@ -2250,6 +2250,8 @@ that names are covered; it never touches the PC's clipboard. By hand:
       are priced; the asks printed show how near each came.
 - [ ] A price check pressed during a look is never refused for it.
 - [ ] Judgement: do the finds sell for about what "sell for" says?
+- [ ] The exchange in the game takes a Currency flip's two orders as they
+      are written (whole numbers on both sides).
 - [ ] The Currency list's gaps are there on the exchange in the game, and
       what the gold fee leaves of them.
 
