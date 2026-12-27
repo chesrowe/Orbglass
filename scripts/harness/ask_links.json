@@ -1,5 +1,5 @@
 {
-  "about": "The items \"Ask Claude\" names are links, and what it looks up on the web is listed: a ring a trade search found is linked where the answer names it, marked or not, with its price and mods when pointed at, and opens that search; a rune and a unique out of the game's list are linked too, and a click on the unique checks its price in the app. A web search shows as a tool, its page as a link with the site's name, and an account without web search is answered all the same. A pasted item shrinks to its name, which an x or Backspace takes out whole, and Claude still gets all its text.",
+  "about": "The items \"Ask Claude\" names are links, and what it looks up on the web is listed: a ring a trade search found is linked where the answer names it, marked or not, with its price and mods when pointed at, and opens that search; a rune and a unique out of the game's list are linked too, and a click on the unique checks its price in the app. A web search shows as a tool, its page as a link with the site's name, and an account without web search is answered all the same. A pasted item shrinks to its name, which an x or Backspace takes out whole, and Claude still gets all its text. A rune that can never be taken out is said beside its item, for Claude.",
   "steps": [
     "ask",
     {"click": {"role": "PasswordInput", "nth": 0}},
@@ -73,6 +73,13 @@
     {"expect_state": {"path": "/ask/question/items", "equals": []}},
     {"expect_state": {"path": "/ask/chat/0", "equals": {"you": "Is this good?", "items": ["Oblivion Strike"]}}},
     {"expect_requests": {"path": "/claude", "contains": "increased Light Radius", "min": 1}},
-    {"shot": "ask-pasted-sent.png"}
+    {"shot": "ask-pasted-sent.png"},
+    {"click": "New chat"},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use price_item {\"item\": \"Item Class: Daggers\\nRarity: Rare\\nSkull Sever\\nGlass Shank\\n--------\\nPhysical Damage: 4-7\\nCritical Hit Chance: 15.00%\\nAttacks per Second: 1.85\\n--------\\nSockets: S\\n--------\\nItem Level: 80\\n--------\\nCan have 1 additional Crafted Modifier (rune)\\n--------\\n+30 to maximum Life\"}"},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": true}},
+    {"expect_requests": {"path": "/claude", "contains": "Astrid's Creativity: already in a socket of this item", "min": 1}}
   ]
 }

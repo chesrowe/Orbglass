@@ -252,8 +252,9 @@ pub struct Config {
     /// The Trader looks for uniques that help too, ranked with the rares
     /// (its window's "Uniques too").
     pub trader_uniques: bool,
-    /// "Ask Claude" asks the cheaper Claude rather than the best one.
-    pub ask_cheaper: bool,
+    /// "Ask Claude" asks the best Claude rather than the one that costs half
+    /// as much.
+    pub ask_best: bool,
     /// The Trader keeps looking for upgrades by itself, a few searches an
     /// hour, and says when one is for sale (its window's "Tell me when an
     /// upgrade is for sale"). Off by default: it searches the trade site
@@ -446,7 +447,7 @@ impl Default for Config {
             trader_weights: "FullDPS:1, TotalEHP:0.5".into(),
             trader_listings: crate::trader::DEFAULT_LISTINGS as u32,
             trader_uniques: true,
-            ask_cheaper: false,
+            ask_best: false,
             upgrade_watch: false,
             upgrade_budget: String::new(),
             upgrade_least: crate::upgrade_watch::DEFAULT_LEAST,
@@ -487,6 +488,10 @@ const ALIGN_UP_TO: usize = 40;
 /// save: `overlay_timeout_secs` (the panel now closes only by its x); the
 /// Market and Campaign buttons' (one menu button since: see [`MOVED`]).
 const RETIRED: &[&str] = &[
+    // Now `ask_best`, the other way round (2026-12-27). Its `false` stands in
+    // every file whether or not anyone picked the best model, so it isn't
+    // read: everyone starts on the cheaper one.
+    "ask_cheaper",
     "overlay_timeout_secs",
     "market_button",
     "campaign_button",
@@ -867,8 +872,8 @@ const KEYS: &[(&str, &str)] = &[
         "the Trader looks for uniques that help too (tick it in its window)",
     ),
     (
-        "ask_cheaper",
-        "Ask Claude uses the cheaper Claude (pick it in its window)",
+        "ask_best",
+        "Ask Claude uses the best Claude, at twice the price (pick it in its window)",
     ),
     (
         "upgrade_watch",
@@ -1436,7 +1441,7 @@ mod tests {
             trader_weights: "Life:1".into(),
             trader_listings: 40,
             trader_uniques: false,
-            ask_cheaper: true,
+            ask_best: true,
             upgrade_watch: true,
             upgrade_budget: "3 divine".into(),
             upgrade_least: 8,
@@ -1477,6 +1482,18 @@ overlay_timeout_secs = 8
         assert_eq!(parsed.config, Config::default());
         assert!(parsed.unknown_keys.is_empty());
         assert!(!parsed.config.to_toml().contains("overlay_timeout_secs"));
+    }
+
+    /// The old key's `false` was in every file, picked or not (Ches,
+    /// 2026-12-27: Ask Claude on Sonnet unless Opus is picked).
+    #[test]
+    fn a_file_from_before_starts_ask_claude_on_the_cheaper_model() {
+        for old in ["ask_cheaper = false\n", "ask_cheaper = true\n"] {
+            let parsed = Config::from_toml(old).unwrap();
+            assert!(!parsed.config.ask_best);
+            assert!(parsed.unknown_keys.is_empty());
+            assert!(!parsed.config.to_toml().contains("ask_cheaper"));
+        }
     }
 
     /// Whoever had named a PoB folder, a character or a build goes back to

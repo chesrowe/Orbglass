@@ -417,7 +417,10 @@ fn params(messages: &[BetaMessageParam], brain: Brain, web: bool) -> MessageCrea
             ]))
             // ...and at the end, for everything said so far.
             .cache_control(BetaCacheControl::ephemeral())
-            .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::Medium))
+            // How hard it thinks before it answers. High, not the API's
+            // medium (Ches, 2026-12-27): advice on what to buy that is wrong
+            // costs a player more than the longer wait and the cents.
+            .output_config(BetaOutputConfig::new().effort(BetaEffortLevel::High))
             .fallbacks(BetaFallbacksParam::Default)
             .add_beta(FALLBACK_BETA);
     params = params.tools(tools);

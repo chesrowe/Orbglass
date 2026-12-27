@@ -2225,11 +2225,14 @@ Claude. What needs a person, and a real key (it costs money):
 - [ ] The key page opens in the browser, and a new key pasted into the window
       works. After a restart of the app it is still there.
 - [ ] "What should I fix first on my character?" is answered from the Check-up,
-      with skills' icons in the text, and the cost shown is close to what
+      with skills' icons in the text, and the cost (press Cost) is close to what
       Anthropic's usage page says.
 - [ ] Ask for a better ring for 5 divine: it searches the trade site and the
       prices it names are on it. The items it names are links with their
       pictures, and a click on one opens that listing.
+- [ ] "What's the best dagger I can get for five divines?": it never plans on
+      replacing a permanent rune (Astrid's Creativity, any "Legacy of"), and says
+      so when an item it names has one.
 - [ ] "What changed for poison in the last patch?": it searches the web, lists
       the pages it used, and the cost goes up by a cent or a few a search.
 - [ ] Ask it to change a support gem: the box shows the change and its effect;

@@ -808,7 +808,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "find_item_upgrades",
-            "Real listings on the trade site that would improve one slot, each scored on this character and with its price. Without a slot, the slots there are. One trade search each time: look at the slots most likely to matter, not all of them.",
+            "Real listings on the trade site that would improve one slot, each scored on this character and with its price. Scored as the player would wear it: with the runes and anoint worn now put on it where its sockets allow (they would have to be bought again). Without a slot, the slots there are. One trade search each time: look at the slots most likely to matter, not all of them.",
             object(
                 json!({ "slot": text("The slot as the tool lists it: Helmet, Body Armour, Gloves, Boots, Amulet, Ring 1, Ring 2, Belt, Weapon 1...") }),
                 &[],
