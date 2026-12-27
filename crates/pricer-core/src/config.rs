@@ -288,7 +288,7 @@ pub struct Config {
     /// Mods every Trader search must have, with their least values: a
     /// JSON list of `{"id", "text", "min"}` (the trade site's stat ids).
     pub trader_required: String,
-    /// Whether the phone page is served (Settings > Phone page). Off by
+    /// Whether the phone page is served (Settings > Phone). Off by
     /// default: it tells of the player's shop and searches, so only who asks
     /// for it has it. Even on, it answers this PC alone until Tailscale
     /// carries it further.

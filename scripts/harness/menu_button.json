@@ -26,6 +26,7 @@
     {"wait": "ready"},
     {"expect_state": {"path": "/settings_open", "equals": true}},
     {"expect_state": {"path": "/panel/content/kind", "equals": "settings"}},
+    {"click": "In game"},
     {"expect_text": "Show the menu button"}
   ]
 }

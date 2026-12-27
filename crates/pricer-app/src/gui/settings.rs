@@ -1,5 +1,6 @@
 //! The Settings window: a normal window (it takes the keyboard) for the
-//! config, and a box to price an item's text by hand, without the game.
+//! config, a page for each kind of setting, with the app's version and its
+//! updates above them and Save below.
 
 use eframe::egui::{self, RichText};
 use pricer_core::{Config, ListingStatus};
@@ -8,7 +9,10 @@ use crate::paths::Paths;
 
 pub struct Settings {
     pub(super) config: Config,
-    test_text: String,
+    /// The page shown.
+    pub page: Page,
+    /// How tall Save and the lines beside it were when last drawn.
+    footer: f32,
     pub status: String,
     /// What couldn't be saved when they were closed, so they stayed open:
     /// closed again with just this in them, it is dropped.
@@ -32,6 +36,9 @@ pub struct Settings {
     pob_found: String,
     /// The app's PoB copy: which version is used, and which was before.
     pub pob_copy: PobCopyLine,
+    /// What came of its Update or Go back, shown beside those buttons (not
+    /// on top with the app's own updates, where it read as one of them).
+    pub pob_note: Option<String>,
     /// The GGG sign-in for importing the character into PoB: the account
     /// (`Some("")`: signed in, name unknown), and the last thing done.
     pub pob_account: Option<String>,
@@ -42,11 +49,47 @@ pub struct Settings {
     pub pob_import_busy: bool,
 }
 
+/// The Settings' pages. What is needed first is on the first; a page is
+/// named for what a player would look for, and other screens' words point to
+/// them by name ("Settings > Character import").
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Basics,
+    Prices,
+    InGame,
+    Import,
+    Travel,
+    Phone,
+}
+
+impl Page {
+    pub const ALL: [Page; 6] = [
+        Page::Basics,
+        Page::Prices,
+        Page::InGame,
+        Page::Import,
+        Page::Travel,
+        Page::Phone,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Page::Basics => "Basics",
+            Page::Prices => "Price checks",
+            Page::InGame => "In game",
+            Page::Import => "Character import",
+            Page::Travel => "Travel",
+            Page::Phone => "Phone",
+        }
+    }
+}
+
+/// The colour of what needs the user's attention.
+const NOTICE: egui::Color32 = egui::Color32::from_rgb(232, 196, 104);
+
 pub enum Outcome {
     Open,
     Saved(Box<Config>),
-    /// Price this item text.
-    Price(String),
     /// Save this POESESSID (encrypted) for live search alerts.
     SaveSession(String),
     /// Open the login window, which brings a new POESESSID (`login.rs`).
@@ -80,7 +123,8 @@ impl Settings {
     pub fn new(config: &Config, session_saved: bool, cache_dir: &std::path::Path) -> Self {
         Self {
             config: config.clone(),
-            test_text: String::new(),
+            page: Page::Basics,
+            footer: 0.0,
             status: String::new(),
             refused: None,
             session_saved,
@@ -91,6 +135,7 @@ impl Settings {
             update_offer: None,
             pob_found: pob_hint(&crate::pob::place()),
             pob_copy: pob_copy_line(cache_dir),
+            pob_note: None,
             pob_account: None,
             pob_can_trade: false,
             pob_import_status: String::new(),
@@ -159,6 +204,11 @@ const STATUSES: [(ListingStatus, &str); 4] = [
 pub const WINDOW_TITLE: &str = "General settings";
 pub const MIN_SIZE: [f32; 2] = [420.0, 360.0];
 
+/// The screen: the app's version and updates on top, then the pages' names,
+/// then the picked page, then Save. Only the page scrolls: the version and
+/// "Check for updates" (Ches, 2026-12-27: "right there at the top") and Save
+/// were each reached by scrolling when all of this was one long list.
+/// `height`: the room for all of it, in points.
 pub(super) fn contents(
     ui: &mut egui::Ui,
     headed: bool,
@@ -166,56 +216,126 @@ pub(super) fn contents(
     phone: &mut super::phone::PhonePage,
     paths: &Paths,
     hotkey_status: &str,
+    height: f32,
 ) -> Outcome {
     let mut outcome = Outcome::Open;
     // Dressed as currency, in the game's look: header bars and separators.
     super::look::set_dress(ui.ctx(), None);
+    let top = ui.cursor().top();
+    if headed {
+        let title = super::look::heading(ui, "Settings");
+        super::panel::drag_handle(ui, title);
+    }
+    version(ui, s, &mut outcome);
+    super::look::separator(ui);
+    ui.horizontal_wrapped(|ui| {
+        for page in Page::ALL {
+            ui.selectable_value(&mut s.page, page, page.label());
+        }
+    });
+    ui.add_space(4.0);
+    // What the page may take: all but what is above it and Save below, whose
+    // height (its words can wrap) is known from when it was last drawn.
+    let room = (height - (ui.cursor().top() - top) - s.footer).max(80.0);
+    egui::ScrollArea::vertical()
+        // Each page scrolled on its own: a new one starts at its top.
+        .id_salt(("settings", s.page.label()))
+        .max_height(room)
+        // In a window Save stays at its bottom, whatever the page's length.
+        .auto_shrink([false, headed])
+        .show(ui, |ui| match s.page {
+            Page::Basics => basics(ui, s, paths, &mut outcome),
+            Page::Prices => price_checks(ui, &mut s.config),
+            Page::InGame => in_game(ui, &mut s.config),
+            Page::Import => character_import(ui, s, &mut outcome),
+            Page::Travel => travel_login(ui, s, paths, &mut outcome),
+            Page::Phone => super::phone::section(ui, phone, &s.config, &mut outcome),
+        });
+    let page_end = ui.cursor().top();
+    footer(ui, s, hotkey_status, &mut outcome);
+    let footer = ui.cursor().top() - page_end;
+    if (footer - s.footer).abs() > 0.5 {
+        s.footer = footer;
+        ui.ctx().request_repaint();
+    }
+    outcome
+}
+
+/// Which version this is, and everything about newer ones.
+fn version(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(format!("Orbglass {}", pricer_net::VERSION)).strong());
+        if ui
+            .button("Check for updates")
+            .on_hover_text("Asks GitHub now whether a newer version is out.")
+            .clicked()
+        {
+            *outcome = Outcome::CheckForUpdates;
+        }
+        ui.checkbox(&mut s.config.auto_update, "Install updates automatically")
+            .on_hover_text(
+                "Looks for a new release on GitHub at start and every 30 minutes, \
+                 installs it, and restarts into it once no panel or window is open.",
+            );
+    });
     if let Some((note, url)) = &s.update_note {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(note).strong());
             if let Some(release) = &s.update_offer
                 && ui.button("Update now").clicked()
             {
-                outcome = Outcome::UpdateNow(Box::new(release.clone()));
+                *outcome = Outcome::UpdateNow(Box::new(release.clone()));
             }
             if let Some(url) = url
                 && ui.button("Open the release page").clicked()
             {
-                outcome = Outcome::OpenUrl(url.clone());
+                *outcome = Outcome::OpenUrl(url.clone());
             }
         });
-        super::look::separator(ui);
     }
-    // At the top: Save's own line can be scrolled out of sight.
-    if s.refused.as_ref() == Some(&s.config) {
+}
+
+/// Save and what came of it, under every page.
+fn footer(ui: &mut egui::Ui, s: &mut Settings, hotkey_status: &str, outcome: &mut Outcome) {
+    super::look::separator(ui);
+    ui.horizontal_wrapped(|ui| {
+        let save = ui
+            .button("Save")
+            .on_hover_text("Uses your changes now. Closing this window saves them too.");
+        if save.clicked() {
+            match s.config.validate() {
+                Ok(()) => *outcome = Outcome::Saved(Box::new(s.config.clone())),
+                Err(e) => s.status = e.to_string(),
+            }
+        }
+        if s.refused.as_ref() == Some(&s.config) {
+            ui.label(
+                RichText::new(format!(
+                    "{} Fix it, or close this window again to discard your changes.",
+                    s.status
+                ))
+                .color(NOTICE),
+            );
+        } else {
+            ui.label(&s.status);
+        }
+    });
+    ui.label(RichText::new(hotkey_status).small());
+}
+
+/// What a new user sets, and what is about the app as a whole.
+fn basics(ui: &mut egui::Ui, s: &mut Settings, paths: &Paths, outcome: &mut Outcome) {
+    if s.config.contact().is_none() {
         ui.label(
-            RichText::new(format!(
-                "{} Fix it, or close this window again to discard your changes.",
-                s.status
-            ))
-            .color(egui::Color32::from_rgb(232, 196, 104)),
+            RichText::new(
+                "Welcome! Set a contact email below and press Save: the trade site and \
+                 poe.ninja ask every tool for one, and nothing is sent until it is set. \
+                 Then hover an item in game and press the hotkey.",
+            )
+            .color(NOTICE),
         );
     }
     let c = &mut s.config;
-    if headed {
-        let title = super::look::heading(ui, "Settings");
-        super::panel::drag_handle(ui, title);
-    }
-    if c.contact().is_none() {
-        ui.label(
-            "Welcome! Set a contact email below and press Save: the trade site and \
-             poe.ninja ask every tool for one, and nothing is sent until it is set. \
-             Then hover an item in game and press the hotkey.",
-        );
-    }
-    if c.contact().is_none() {
-        ui.label(
-            RichText::new(
-                "Set a contact email: both sites ask for one, and nothing is sent without it.",
-            )
-            .color(egui::Color32::from_rgb(232, 196, 104)),
-        );
-    }
     egui::Grid::new("settings")
         .num_columns(2)
         .spacing([12.0, 6.0])
@@ -228,13 +348,95 @@ pub(super) fn contents(
                 .on_hover_text("Leave empty for the current league");
             ui.text_edit_singleline(&mut c.league);
             ui.end_row();
-            ui.label("Hotkey")
+            ui.label("Price check hotkey")
                 .on_hover_text("For example Ctrl+D, Ctrl+Shift+D or F5");
             ui.text_edit_singleline(&mut c.hotkey);
+            ui.end_row();
+            ui.label("Game folder").on_hover_text(
+                "Where Path of Exile 2 is installed (the folder holding Bundles2); the app reads \
+                 icons and game data from it. Leave empty to find the Steam install by itself",
+            );
+            ui.add(egui::TextEdit::singleline(&mut c.game_dir).hint_text(game_found()));
             ui.end_row();
             ui.label("Game window title");
             ui.text_edit_singleline(&mut c.window_title);
             ui.end_row();
+            ui.label("Size on screen").on_hover_text(
+                "How big the panel, the Settings, the Market and the crafting window \
+                 are drawn: text, buttons and pictures alike. Applied when you press Save \
+                 or close this window",
+            );
+            ui.add(
+                egui::Slider::new(&mut c.ui_scale_pct, pricer_core::config::UI_SCALE_PCT)
+                    .step_by(5.0)
+                    .suffix("%"),
+            );
+            ui.end_row();
+            // Not named after Path of Building: a "PoB folder" here read as
+            // a program to install (Ches, 2026-12-23). Only its version is
+            // the user's business, for when an update breaks a number.
+            ui.label("Build calculations").on_hover_text(
+                "What works out your build's damage and defences. The app fetches it and \
+                 keeps it up to date by itself",
+            );
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label(&s.pob_copy.version);
+                    if ui
+                        .small_button("Update")
+                        .on_hover_text(
+                            "Looks for a newer version now, and uses it if it passes the app's \
+                             checks. (The app does this by itself too.)",
+                        )
+                        .clicked()
+                    {
+                        *outcome = Outcome::PobUpdateNow;
+                    }
+                    // Only offered with a version to go back to.
+                    if let Some(previous) = &s.pob_copy.previous
+                        && ui
+                            .small_button("Go back")
+                            .on_hover_text(format!(
+                                "Goes back to {previous}, the version before the last update"
+                            ))
+                            .clicked()
+                    {
+                        *outcome = Outcome::PobGoBack;
+                    }
+                });
+            });
+            ui.end_row();
+        });
+    // Under the grid, not in it: a grid's cells don't wrap, so a sentence
+    // there stretched the page past the window.
+    if let Some(why) = &s.pob_copy.held_back {
+        ui.label(RichText::new(why).small().weak());
+    }
+    if let Some(note) = &s.pob_note {
+        ui.label(RichText::new(note).small());
+    }
+    ui.checkbox(&mut c.game_look, "Use the game's fonts and tooltip frames")
+        .on_hover_text("Read from the game's files, like the icons. Off: the plain look.");
+
+    super::look::separator(ui);
+    ui.label(RichText::new(format!("Settings file: {}", paths.config_file.display())).small());
+    ui.label(RichText::new(format!("Logs: {}", paths.log_dir.display())).small());
+    ui.label(RichText::new(crate::NOT_AFFILIATED).small().weak());
+    if ui
+        .small_button("Credits and licences")
+        .on_hover_text("Whose work this app is built on, and the licences it comes under.")
+        .clicked()
+    {
+        *outcome = Outcome::OpenCredits;
+    }
+}
+
+/// What a price check looks for, and what it shows.
+fn price_checks(ui: &mut egui::Ui, c: &mut Config) {
+    egui::Grid::new("settings: price checks")
+        .num_columns(2)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
             ui.label("Search range %")
                 .on_hover_text("How far below your item's rolls a search also looks. At 10, a roll of 50 finds items with 45 or more");
             ui.add(egui::DragValue::new(&mut c.stat_range_pct).range(0..=100));
@@ -257,222 +459,103 @@ pub(super) fn contents(
                 .on_hover_text("The currency prices are shown in: exalted, chaos, divine...");
             ui.text_edit_singleline(&mut c.display_currency);
             ui.end_row();
-            ui.label("Game folder").on_hover_text(
-                "Where Path of Exile 2 is installed (the folder holding Bundles2); the app reads \
-                 icons and game data from it. Leave empty to find the Steam install by itself",
-            );
-            ui.add(egui::TextEdit::singleline(&mut c.game_dir).hint_text(game_found()));
-            ui.end_row();
-            // Only says which: the app follows the character being played, so
-            // there is nothing to pick (Ches, 2026-12-23).
-            ui.label("Build").on_hover_text(
-                "The build of the character you're playing. The app makes it when it \
-                 imports them",
-            );
-            // Small, so a long character name still fits beside the scrollbar.
-            ui.label(RichText::new(&s.pob_found).small());
-            ui.end_row();
-            // Not named after Path of Building: a "PoB folder" here read as
-            // a program to install (Ches, 2026-12-23). Only its version is
-            // the user's business, for when an update breaks a number.
-            ui.label("Build calculations").on_hover_text(
-                "What works out your build's damage and defences. The app fetches it and \
-                 keeps it up to date by itself",
-            );
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(&s.pob_copy.version);
-                    if ui
-                        .small_button("Update")
-                        .on_hover_text(
-                            "Looks for a newer version now, and uses it if it passes the app's \
-                             checks. (The app does this by itself too.)",
-                        )
-                        .clicked()
-                    {
-                        outcome = Outcome::PobUpdateNow;
-                    }
-                    // Only offered with a version to go back to.
-                    if let Some(previous) = &s.pob_copy.previous
-                        && ui
-                            .small_button("Go back")
-                            .on_hover_text(format!(
-                                "Goes back to {previous}, the version before the last update"
-                            ))
-                            .clicked()
-                    {
-                        outcome = Outcome::PobGoBack;
-                    }
-                });
-                if let Some(why) = &s.pob_copy.held_back {
-                    ui.label(RichText::new(why).small().weak());
-                }
-            });
-            ui.end_row();
-            ui.label("Import every").on_hover_text(
-                "Once signed in below, your character is imported at \
-                 start and then this often while the game is open. \
-                 0: only when you press Import now",
-            );
-            ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut c.pob_import_minutes).range(0..=1440));
-                ui.label("minutes (0 = by hand)");
-            });
-            ui.end_row();
-            ui.label("Size on screen").on_hover_text(
-                "How big the panel, the Settings, the Market and the crafting window \
-                 are drawn: text, buttons and pictures alike. Applied when you press Save \
-                 or close this window",
-            );
-            ui.add(
-                egui::Slider::new(&mut c.ui_scale_pct, pricer_core::config::UI_SCALE_PCT)
-                    .step_by(5.0)
-                    .suffix("%"),
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.match_base_type,
-                "Search rares by their base type too",
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.restore_clipboard,
-                "Put back what was on the clipboard",
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.price_copied_items,
-                "Price items copied in the game (Ctrl+C)",
-            )
-            .on_hover_text(
-                "When the game puts an item's text on the clipboard by itself \
-                 (Ctrl+C, or the market's copy button), \
-                 the panel prices it: no hotkey needed",
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.collapse_listings,
-                "One listing per seller (off: show them all)",
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.wait_for_search,
-                "Rares, magic items and most gems wait for Search",
-            )
-            .on_hover_text(
-                "On: these wait until you press Search, which saves trade searches. Uniques, \
-                 unidentified items, charms, normal bases and Kalguuran gems are still searched \
-                 right away. Off: every item is searched right away.",
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.menu_button,
-                "Show the menu button (drag it to move it)",
-            )
-            .on_hover_text(
-                "One button over the game that opens each of the app's windows. Off: \
-                 the tray icon's menu (and the window hotkeys below) still open them.",
-            );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.boss_timer_button,
-                "Show the boss timer's hourglass (drag it to move it)",
-            )
-            .on_hover_text(
-                "Click it when the boss can first be hurt and again at the kill. The times and your \
-                 average are in the Boss times, in Progress.",
-            );
-            ui.end_row();
-            ui.label("Boss timer key");
-            // One row for both ways to start it: a row more would push Save
-            // off the bottom of the window.
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut c.boss_timer_hotkey).desired_width(140.0))
-                    .on_hover_text(
-                        "Starts and stops the boss timer, e.g. F6 or Ctrl+T, while the game is in \
-                         front. Pick one the game doesn't use. Empty: only the hourglass.",
-                    );
-                ui.checkbox(&mut c.boss_timer_auto, "Start and stop the boss timer automatically (new)")
-                    .on_hover_text(
-                        "Still being tested. Starts at the first hit on a boss and stops when it \
-                         dies. In maps, the app looks at the boss's health bar at the top of the \
-                         screen four times a second, and counts the fight only if \"Map \
-                         Completed\" follows. No picture is kept. The game has to be in English. \
-                         Pressing by hand still works.",
-                    );
-            });
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(
-                &mut c.death_pictures,
-                "After a death, ask for a picture of the death summary",
-            )
-            .on_hover_text(
-                "The app reads what killed you off it, for the Death journal. Off: the \
-                 journal still has when and where you died.",
-            );
-            ui.end_row();
-            ui.label("Death picture key");
-            ui.add(egui::TextEdit::singleline(&mut c.recap_hotkey).desired_width(140.0))
-                .on_hover_text(
-                    "Takes that picture. The app holds this key only while its note after a \
-                     death is up. Empty: use the note's button.",
-                );
-            ui.end_row();
-            ui.label("");
-            ui.checkbox(&mut c.game_look, "Use the game's fonts and tooltip frames")
-                .on_hover_text("Read from the game's files, like the icons. Off: the plain look.");
-            ui.end_row();
-            ui.label("");
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut c.auto_update, "Install updates automatically")
-                    .on_hover_text(
-                        "Looks for a new release on GitHub at start and every 30 minutes, \
-                         installs it, and restarts into it once no panel or window is open.",
-                    );
-                if ui
-                    .button("Check for updates")
-                    .on_hover_text("Asks GitHub now whether a newer version is out.")
-                    .clicked()
-                {
-                    outcome = Outcome::CheckForUpdates;
-                }
-            });
-            ui.end_row();
         });
-    window_hotkeys(ui, c);
-    ui.horizontal(|ui| {
-        let save = ui
-            .button("Save")
-            .on_hover_text("Uses your changes now. Closing this window saves them too.");
-        if save.clicked() {
-            match c.validate() {
-                Ok(()) => outcome = Outcome::Saved(Box::new(c.clone())),
-                Err(e) => s.status = e.to_string(),
-            }
-        }
-        ui.label(&s.status);
-    });
-    ui.label(RichText::new(hotkey_status).small());
-    ui.label(RichText::new(format!("Config: {}", paths.config_file.display())).small());
-    ui.label(RichText::new(format!("Logs: {}", paths.log_dir.display())).small());
-    ui.label(RichText::new(crate::NOT_AFFILIATED).small().weak());
-    if ui
-        .small_button("Credits and licences")
-        .on_hover_text("Whose work this app is built on, and the licences it comes under.")
-        .clicked()
-    {
-        outcome = Outcome::OpenCredits;
-    }
+    ui.add_space(6.0);
+    ui.checkbox(
+        &mut c.match_base_type,
+        "Search rares by their base type too",
+    );
+    ui.checkbox(
+        &mut c.collapse_listings,
+        "One listing per seller (off: show them all)",
+    );
+    ui.checkbox(
+        &mut c.wait_for_search,
+        "Rares, magic items and most gems wait for Search",
+    )
+    .on_hover_text(
+        "On: these wait until you press Search, which saves trade searches. Uniques, \
+         unidentified items, charms, normal bases and Kalguuran gems are still searched \
+         right away. Off: every item is searched right away.",
+    );
+    ui.checkbox(
+        &mut c.price_copied_items,
+        "Price items copied in the game (Ctrl+C)",
+    )
+    .on_hover_text(
+        "When the game puts an item's text on the clipboard by itself \
+         (Ctrl+C, or the market's copy button), \
+         the panel prices it: no hotkey needed",
+    );
+    ui.checkbox(
+        &mut c.restore_clipboard,
+        "Put back what was on the clipboard",
+    );
+}
 
-    super::look::separator(ui);
+/// What the app puts over the game, and the keys it takes there.
+fn in_game(ui: &mut egui::Ui, c: &mut Config) {
+    super::look::heading(ui, "Menu button and hotkeys");
+    ui.checkbox(
+        &mut c.menu_button,
+        "Show the menu button (drag it to move it)",
+    )
+    .on_hover_text(
+        "One button over the game that opens each of the app's windows. Off: \
+         the tray icon's menu (and the window hotkeys below) still open them.",
+    );
+    window_hotkeys(ui, c);
+
+    super::look::heading(ui, "Boss timer");
+    ui.checkbox(
+        &mut c.boss_timer_button,
+        "Show the boss timer's hourglass (drag it to move it)",
+    )
+    .on_hover_text(
+        "Click it when the boss can first be hurt and again at the kill. The times and your \
+         average are in the Boss times, in Progress.",
+    );
+    ui.horizontal(|ui| {
+        ui.label("Boss timer key");
+        ui.add(egui::TextEdit::singleline(&mut c.boss_timer_hotkey).desired_width(140.0))
+            .on_hover_text(
+                "Starts and stops the boss timer, e.g. F6 or Ctrl+T, while the game is in \
+                 front. Pick one the game doesn't use. Empty: only the hourglass.",
+            );
+    });
+    ui.checkbox(
+        &mut c.boss_timer_auto,
+        "Start and stop the boss timer automatically (new)",
+    )
+    .on_hover_text(
+        "Still being tested. Starts at the first hit on a boss and stops when it \
+             dies. In maps, the app looks at the boss's health bar at the top of the \
+             screen four times a second, and counts the fight only if \"Map \
+             Completed\" follows. No picture is kept. The game has to be in English. \
+             Pressing by hand still works.",
+    );
+
+    super::look::heading(ui, "Death journal");
+    ui.checkbox(
+        &mut c.death_pictures,
+        "After a death, ask for a picture of the death summary",
+    )
+    .on_hover_text(
+        "The app reads what killed you off it, for the Death journal. Off: the \
+         journal still has when and where you died.",
+    );
+    ui.horizontal(|ui| {
+        ui.label("Death picture key");
+        ui.add(egui::TextEdit::singleline(&mut c.recap_hotkey).desired_width(140.0))
+            .on_hover_text(
+                "Takes that picture. The app holds this key only while its note after a \
+                 death is up. Empty: use the note's button.",
+            );
+    });
+}
+
+/// The sign-in that brings the character in, and how that went.
+fn character_import(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) {
     super::look::heading(ui, "Character import");
     ui.label(
         "Brings in your character's items, skills and passive tree, so \"vs your\" gear, DPS \
@@ -488,24 +571,28 @@ pub(super) fn contents(
         let idle = !s.pob_import_busy;
         if s.pob_account.is_none() {
             if ui
-                .add_enabled(idle && c.contact().is_some(), egui::Button::new("Sign in"))
+                .add_enabled(
+                    idle && s.config.contact().is_some(),
+                    egui::Button::new("Sign in"),
+                )
                 .on_hover_text("Opens GGG's sign-in page in your browser")
+                .on_disabled_hover_text("Set a contact email under Basics first")
                 .clicked()
             {
-                outcome = Outcome::PobSignIn;
+                *outcome = Outcome::PobSignIn;
             }
         } else {
             if ui
                 .add_enabled(idle, egui::Button::new("Import now"))
                 .clicked()
             {
-                outcome = Outcome::PobImportNow(Box::new(c.clone()));
+                *outcome = Outcome::PobImportNow(Box::new(s.config.clone()));
             }
             if ui
                 .add_enabled(idle, egui::Button::new("Sign out"))
                 .clicked()
             {
-                outcome = Outcome::PobSignOut;
+                *outcome = Outcome::PobSignOut;
             }
         }
     });
@@ -524,6 +611,31 @@ pub(super) fn contents(
     if !s.pob_import_status.is_empty() {
         ui.add(egui::Label::new(RichText::new(&s.pob_import_status).small()).wrap());
     }
+    // Only says which: the app follows the character being played, so there is
+    // nothing to pick (Ches, 2026-12-23). A line that wraps, not a grid's row:
+    // a long character name made the page wider than the window.
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Build").on_hover_text(
+            "The build of the character you're playing. The app makes it when it \
+             imports them",
+        );
+        ui.label(RichText::new(&s.pob_found).small());
+    });
+    egui::Grid::new("settings: import")
+        .num_columns(2)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
+            ui.label("Import every").on_hover_text(
+                "Once you are signed in, your character is imported at \
+                 start and then this often while the game is open. \
+                 0: only when you press Import now",
+            );
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut s.config.pob_import_minutes).range(0..=1440));
+                ui.label("minutes (0 = by hand)");
+            });
+            ui.end_row();
+        });
     ui.label(
         RichText::new(
             "The sign-in uses Path of Building's own GGG client, which GGG's rules don't allow \
@@ -535,124 +647,86 @@ pub(super) fn contents(
         .small()
         .weak(),
     );
+}
 
-    // Always shown since Travel to Hideout (2026-12-19) needs it too; the
-    // words about live alerts only while they are offered (`LIVE_ALERTS`).
-    // Below Save, so it pushes nothing out of the window.
-    {
-        let live = super::live_shown();
-        super::look::separator(ui);
-        super::look::heading(ui, "pathofexile.com session");
-        ui.label(if live {
-            "\"Travel\" by an instant-buyout listing takes you to the seller's hideout, and a \
-             trade search's \"Live alert\" tells you as new listings appear. The trade site \
-             does both only for a logged-in account: log in below."
-        } else {
-            "\"Travel\" by an instant-buyout listing (price checks, Trade for items, the build \
-             optimizer) takes you to the seller's hideout, as the trade site's \"Travel to \
-             Hideout\" does. The site does that only for a logged-in account: log in below."
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Log in to pathofexile.com")
-                .on_hover_text(
-                    "Opens a small browser window on pathofexile.com. Log in there: the app \
-                     never sees your password, only the session (POESESSID) the site gives \
-                     once you're in. The window then closes by itself.",
-                )
-                .clicked()
-            {
-                outcome = Outcome::LogIn;
-            }
-            ui.label(if s.session_saved {
-                "A session is saved."
-            } else {
-                "No session saved."
-            });
-            if ui
-                .add_enabled(s.session_saved, egui::Button::new("Forget"))
-                .on_hover_text("Deletes the session, and the login window's own login.")
-                .clicked()
-            {
-                outcome = Outcome::ForgetSession;
-            }
-        });
-        if !s.session_status.is_empty() {
-            ui.label(RichText::new(&s.session_status).small());
-        }
-        ui.label(
-            RichText::new(
-                "When the site stops taking the session, pressing Travel opens that window by \
-                 itself.",
-            )
-            .small()
-            .weak(),
-        );
-        ui.label(
-            RichText::new(
-                "Anyone with the session can act as you on pathofexile.com, and GGG's terms don't \
-                 allow giving it to tools, so using it is your choice. It is kept encrypted for your \
-                 Windows account only, never in the config or the logs, and sent only to \
-                 pathofexile.com, with Travel presses (and live searches).",
-            )
-            .small()
-            .color(egui::Color32::from_rgb(232, 196, 104)),
-        );
-        // By hand, for when the login window can't be used: folded, as the
-        // button above does it all.
-        session_guide(ui, &mut s.session_input, &mut outcome);
-        // Looked at once while the Settings are open (it decrypts the file).
-        let unreadable = !s.session_saved
-            && *s.session_unreadable.get_or_insert_with(|| {
-                super::session::unreadable(&super::session::file(&paths.cache_dir))
-            });
-        if unreadable {
-            ui.label(
-                RichText::new(
-                    "A POESESSID is saved, but this Windows account can't open it (it was saved on \
-                 another PC or account): log in again.",
-                )
-                .small()
-                .color(egui::Color32::from_rgb(232, 196, 104)),
-            );
-        }
-    }
-
-    super::phone::section(ui, phone, &s.config, &mut outcome);
-
-    super::look::separator(ui);
-    super::look::heading(ui, "Try an item");
-    ui.label(
-        "Paste an item's text (in game: hover it, Ctrl+Alt+C) and price it here, no hotkey needed.",
-    );
-    ui.add(
-        egui::TextEdit::multiline(&mut s.test_text)
-            .desired_rows(10)
-            .desired_width(f32::INFINITY)
-            .font(egui::TextStyle::Monospace),
-    );
-    ui.horizontal(|ui| {
-        if ui.button("Paste").clicked()
-            && let Some(text) = arboard::Clipboard::new()
-                .ok()
-                .and_then(|mut c| c.get_text().ok())
-        {
-            s.test_text = text;
-        }
+/// The login Travel to Hideout needs (2026-12-19). The words about live
+/// alerts are there only while those are offered (`LIVE_ALERTS`).
+fn travel_login(ui: &mut egui::Ui, s: &mut Settings, paths: &Paths, outcome: &mut Outcome) {
+    let live = super::live_shown();
+    super::look::heading(ui, "pathofexile.com session");
+    ui.label(if live {
+        "\"Travel\" by an instant-buyout listing takes you to the seller's hideout, and a \
+         trade search's \"Live alert\" tells you as new listings appear. The trade site \
+         does both only for a logged-in account: log in below."
+    } else {
+        "\"Travel\" by an instant-buyout listing (price checks, Trade for items, the build \
+         optimizer) takes you to the seller's hideout, as the trade site's \"Travel to \
+         Hideout\" does. The site does that only for a logged-in account: log in below."
+    });
+    ui.horizontal_wrapped(|ui| {
         if ui
-            .add_enabled(
-                !s.test_text.trim().is_empty(),
-                egui::Button::new("Price it"),
+            .button("Log in to pathofexile.com")
+            .on_hover_text(
+                "Opens a small browser window on pathofexile.com. Log in there: the app \
+                 never sees your password, only the session (POESESSID) the site gives \
+                 once you're in. The window then closes by itself.",
             )
             .clicked()
         {
-            outcome = Outcome::Price(s.test_text.clone());
+            *outcome = Outcome::LogIn;
         }
-        if ui.button("Clear").clicked() {
-            s.test_text.clear();
+        ui.label(if s.session_saved {
+            "A session is saved."
+        } else {
+            "No session saved."
+        });
+        if ui
+            .add_enabled(s.session_saved, egui::Button::new("Forget"))
+            .on_hover_text("Deletes the session, and the login window's own login.")
+            .clicked()
+        {
+            *outcome = Outcome::ForgetSession;
         }
     });
-    outcome
+    if !s.session_status.is_empty() {
+        ui.label(RichText::new(&s.session_status).small());
+    }
+    ui.label(
+        RichText::new(
+            "When the site stops taking the session, pressing Travel opens that window by \
+             itself.",
+        )
+        .small()
+        .weak(),
+    );
+    ui.label(
+        RichText::new(
+            "Anyone with the session can act as you on pathofexile.com, and GGG's terms don't \
+             allow giving it to tools, so using it is your choice. It is kept encrypted for your \
+             Windows account only, never in the config or the logs, and sent only to \
+             pathofexile.com, with Travel presses (and live searches).",
+        )
+        .small()
+        .color(NOTICE),
+    );
+    // By hand, for when the login window can't be used: folded, as the
+    // button above does it all.
+    session_guide(ui, &mut s.session_input, outcome);
+    // Looked at once while the Settings are open (it decrypts the file).
+    let unreadable = !s.session_saved
+        && *s.session_unreadable.get_or_insert_with(|| {
+            super::session::unreadable(&super::session::file(&paths.cache_dir))
+        });
+    if unreadable {
+        ui.label(
+            RichText::new(
+                "A POESESSID is saved, but this Windows account can't open it (it was saved on \
+             another PC or account): log in again.",
+            )
+            .small()
+            .color(NOTICE),
+        );
+    }
 }
 
 /// The page the guide's button opens: the trade site's login.

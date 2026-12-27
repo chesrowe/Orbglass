@@ -8,7 +8,7 @@
     {"wait": "ready"},
     {"expect_state": {"path": "/settings_open", "equals": true}},
     {"expect_state": {"path": "/panel/content/kind", "equals": "settings"}},
-    {"expect_text": "Try an item"},
+    {"expect_text": "Check for updates"},
     {"shot": "market-gear-settings.png"}
   ]
 }

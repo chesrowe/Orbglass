@@ -13,6 +13,7 @@
     {
       "wait": "ready"
     },
+    {"click": "Price checks"},
     {
       "click": "Search rares by their base type too"
     },

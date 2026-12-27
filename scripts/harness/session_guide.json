@@ -6,16 +6,11 @@
     {
       "wait": "ready"
     },
+    {"click": {"label": "Travel", "exact": true}},
     {
       "move_to": [
         200,
         300
-      ]
-    },
-    {
-      "scroll": [
-        0,
-        -800
       ]
     },
     {

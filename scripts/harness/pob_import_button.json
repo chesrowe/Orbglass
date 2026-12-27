@@ -7,7 +7,7 @@
     {"click": "Import from game"},
     {"wait": "ready"},
     {"expect_state": {"path": "/panel/content/kind", "equals": "settings"}},
-    {"expect_text": "Character import"},
+    {"expect_state": {"path": "/settings/page", "equals": "Character import"}},
     {"expect_text": "Not signed in."}
   ]
 }

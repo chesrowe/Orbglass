@@ -8,9 +8,12 @@
     {"expect_text": "not fetched yet"},
     {"expect_no_text": "PoB folder"},
     {"expect_no_text": "the one you're playing"},
-    {"expect_text": "using build: "},
     {"expect_no_text": "Go back"},
     {"shot": "settings-calculations.png"},
+    {"click": "Character import"},
+    {"expect_text": "using build: "},
+    {"expect_no_text": "PoB folder"},
+    {"expect_no_text": "the one you're playing"},
     "sheet",
     {"wait": "ready"},
     {"expect_state": {"path": "/sheet/error", "contains": "Settings > Build calculations > Update"}}

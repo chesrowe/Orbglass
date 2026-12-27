@@ -117,16 +117,11 @@
     {
       "wait": "ready"
     },
+    {"click": {"label": "Travel", "exact": true}},
     {
       "move_to": [
         200,
         300
-      ]
-    },
-    {
-      "scroll": [
-        0,
-        -1000
       ]
     },
     {
@@ -189,16 +184,11 @@
     {
       "wait": "ready"
     },
+    {"click": {"label": "Travel", "exact": true}},
     {
       "move_to": [
         200,
         300
-      ]
-    },
-    {
-      "scroll": [
-        0,
-        -500
       ]
     },
     {

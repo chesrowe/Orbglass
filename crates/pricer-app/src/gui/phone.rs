@@ -211,11 +211,10 @@ impl Tailscale {
     }
 }
 
-/// The Settings' "Phone page" section. `c`: the settings as shown, whose
+/// The Settings' "Phone page" page. `c`: the settings as shown, whose
 /// switch for it is saved at once (`Outcome::PhonePage`), as its buttons do
 /// something at once.
 pub fn section(ui: &mut egui::Ui, phone: &mut PhonePage, c: &Config, outcome: &mut Outcome) {
-    super::look::separator(ui);
     super::look::heading(ui, "Phone page");
     ui.label(
         "See your long search, shop, upgrades and flips on your phone, wherever you are, \

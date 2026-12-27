@@ -1,10 +1,9 @@
 {
-  "about": "The Settings' Check for updates button asks GitHub once for the newest release and says what it found at the top of the Settings.",
+  "about": "The Settings' Check for updates button, at the top beside the app's version, asks GitHub once for the newest release and says what it found under it, with nothing scrolled.",
   "steps": [
     "settings",
     {"wait": "ready"},
-    {"move_to": [200, 300]},
-    {"scroll": [0, -400]},
+    {"expect_text": "Orbglass 0."},
     {"click": "Check for updates"},
     {"wait_for": "You have the newest version"},
     {
