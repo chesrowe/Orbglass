@@ -543,9 +543,9 @@ enum Command {
         /// The build file (default: your character's, else the newest).
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
-        /// The cheaper of the two models.
+        /// The best of the two models, at twice the price.
         #[arg(long)]
-        cheaper: bool,
+        best: bool,
     },
     /// The build's history, as the Build window's History tab has it: the
     /// character at each import that changed it, with its damage and
@@ -1891,7 +1891,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Some(Command::Ask {
             question,
             file,
-            cheaper,
+            best,
         }) => {
             let config = load_config(&config_path)?.config;
             ask::run(ask::Request {
@@ -1902,10 +1902,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     build: file,
                 },
                 question,
-                brain: if cheaper {
-                    pricer_core::ask::cost::Brain::Cheaper
-                } else {
+                brain: if best {
                     pricer_core::ask::cost::Brain::Best
+                } else {
+                    pricer_core::ask::cost::Brain::Cheaper
                 },
             })?;
             Ok(ExitCode::SUCCESS)

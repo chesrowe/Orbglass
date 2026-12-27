@@ -12,12 +12,12 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use pricer_core::ask::compact::compact;
 use pricer_core::ask::cost::{Brain, dollars_text};
 #[cfg_attr(not(windows), allow(unused_imports))]
 use pricer_core::ask::goods::{Good, Goods};
 use pricer_core::ask::report::redact;
 use pricer_core::ask::{Proposal, Run, Step, doing};
+use pricer_core::ask::{bound, compact::compact};
 use pricer_core::pob::Change;
 use pricer_net::claude::{API, Chat, Claude, Event, Hands, Key};
 use serde_json::Value;
@@ -52,7 +52,7 @@ impl Tools {
     /// Runs one of the app's commands: its answer, cut down to size, or
     /// what went wrong. Dropping the future stops the command.
     pub async fn run(&self, run: &Run) -> Result<String, String> {
-        self.raw(run).await.map(|out| redact(&compact(&out), &[]))
+        self.raw(run).await.map(|out| for_claude(&out))
     }
 
     /// [`Tools::run`], and the items in the answer, for the chat's links:
@@ -60,7 +60,7 @@ impl Tools {
     #[cfg_attr(not(windows), allow(dead_code))]
     pub async fn run_and_learn(&self, run: &Run) -> Result<(String, Vec<Good>), String> {
         let out = self.raw(run).await?;
-        Ok((redact(&compact(&out), &[]), Goods::learn(&out)))
+        Ok((for_claude(&out), Goods::learn(&out)))
     }
 
     /// [`Tools::run`], whole and as it is: for the app's own use (a
@@ -147,6 +147,13 @@ impl Tools {
             .map_err(|e| format!("the changes couldn't be put in words: {e}"))?;
         Ok(Preview { lines, effects })
     }
+}
+
+/// A command's answer as Claude gets it: the runes that can never be taken
+/// out marked (before the cut, which could part a rune from its item), cut
+/// down to size, and names taken out.
+fn for_claude(out: &str) -> String {
+    redact(&compact(&bound::mark(out)), &[])
 }
 
 fn glued(flag: &str, path: &std::path::Path) -> std::ffi::OsString {

@@ -2239,11 +2239,19 @@ still be wrong about what they mean.
   box, takes it out. Claude still gets the item's whole text.
 - **You need a key from Anthropic**, and pay them for what you use. The window
   has the link: make an account, add a little credit, create a key, paste it.
-  A question usually costs a few cents, up to about 25 cents for one that takes
-  a lot of looking up. Each web search adds a cent, plus what reading the results
-  costs (four searches a question at most). The chat's cost so far is always shown (Anthropic's bill
-  is what counts). A long chat costs more per question: **New chat** starts over.
-- **Two models**: the best one, and a cheaper one for about half as much.
+  A question usually costs a few cents, more for one that takes a lot of
+  looking up. Each web search adds a cent, plus what reading the results
+  costs (four searches a question at most). **Cost**, under the question, shows what the chat has cost so far,
+  and hides it again (Anthropic's bill is what counts). A long chat costs more per question: **New chat** starts over.
+- **Two models**: Sonnet 5.6 answers unless you pick Opus 5.6 at the bottom of the
+  window, which is more capable and costs twice as much. Both think with high effort
+  before they answer.
+- **It knows some rules of the game by heart.** Claude's memory of the game is
+  partly out of date, so it is given a list of rules it would otherwise get wrong:
+  that some runes can never be taken out of an item, say. Items with such a rune
+  are also marked in what it reads, and it warns you before you spend anything on
+  something that can't be undone. If you catch it in another mistake about the
+  game, tell it to report that, so the rule can be added.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's
   plan, which you can undo, save or discard in My character. A skill rotation is added
@@ -2676,7 +2684,7 @@ key (`alert_move_pct: invalid type …`).
 | `good_base_min` | `10` | A base worth this many exalted orbs or more is called a good base |
 | `pob_import_minutes` | `15` | Once signed in, import the character at start and this often while the game is open; 0 = only "Import now" |
 | `pob_skill` | `""` | The skill Path of Building's DPS numbers are for (picked in the panel's dropdown); empty = the build's own main skill |
-| `ask_cheaper` | `false` | Ask Claude uses the cheaper model; picked in its window |
+| `ask_best` | `false` | Ask Claude uses Opus 5.6 instead of Sonnet 5.6, at twice the price; picked in its window |
 | `market_hotkey`, `loot_filter_hotkey`, `campaign_hotkey`, `checkup_hotkey`, `road_hotkey`, `sheet_hotkey`, `calcs_hotkey`, `rotation_hotkey`, `pob_config_hotkey`, `skills_hotkey`, `items_hotkey`, `pob_tree_hotkey`, `build_hotkey`, `optimizer_hotkey`, `trader_hotkey`, `craft_hotkey`, `ask_hotkey`, `settings_hotkey` | `""` | A hotkey that opens and closes that window (as its row in the menu button's list), taken only while the game or one of the app's windows is in front; set in Settings' "Window hotkeys"; empty = none |
 | `build_history_damage` | `""` | The skill rotation the build history's damage is of, by name, or `main skill` (picked in My character's History tab); empty = a boss rotation, if there is one |
 | `passives_rank` | `""` | What Next passives (beside the passive tree) ranks by: `both`, `damage`, `defence` or a Path of Building stat such as `PoisonDPS` (picked in its window); empty = both |
