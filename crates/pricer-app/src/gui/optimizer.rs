@@ -3623,6 +3623,29 @@ fn other_numbers(ui: &mut Ui, best: &OptimizeInfo) {
     }
 }
 
+/// Why the quick result can't go in the plan while a long search's find is
+/// in it.
+const FIND_IN_PLAN: &str = "Save or drop the plan you have open first";
+
+impl Optimizer {
+    /// The quick result's changes may go in the build's plan: something is
+    /// ticked, and the build is as it was when the search looked at it. One
+    /// rule for both buttons that put them in. `busy`: a search runs, or the
+    /// build is another one by now. A long search's find in the plan bars it
+    /// too: these changes were worked out on the build without the find, so
+    /// on top of it they would make a build neither search looked at.
+    fn can_put_in(&self, busy: bool, kept: usize) -> bool {
+        !busy && !self.long.in_plan() && !self.put_in && self.editing == 0 && kept > 0
+    }
+
+    /// "Send to in-game planner" can be pressed: what it sends is in the
+    /// plan already, or may go in.
+    fn can_send_to_planner(&self, busy: bool, kept: usize) -> bool {
+        let in_already = self.put_in && !busy && self.editing == 0;
+        !self.sending_planner && (in_already || self.can_put_in(busy, kept))
+    }
+}
+
 /// "Send to in-game planner": the build with the search's changes, written
 /// as a PoE2 Build Planner file (`crate::planner`), so the game's passive
 /// tree highlights the passives to take. The file is made from the build's
@@ -3633,7 +3656,7 @@ fn other_numbers(ui: &mut Ui, best: &OptimizeInfo) {
 /// beside it in the game's list, to switch between.
 fn planner_button(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, busy: bool) {
     let kept = best.changes_kept(&o.left_out, !o.tree_left_out);
-    let can = !busy && o.editing == 0 && !o.sending_planner && (o.put_in || !kept.is_empty());
+    let can = o.can_send_to_planner(busy, kept.len());
     let clicked = ui
         .add_enabled(can, egui::Button::new("Send to in-game planner"))
         .on_hover_text(
@@ -3641,7 +3664,11 @@ fn planner_button(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, busy: boo
              for the game's Build Planner (passive tree, top left), which highlights the \
              passives to take",
         )
-        .on_disabled_hover_text("Once the search stops, with something ticked")
+        .on_disabled_hover_text(if !busy && o.long.in_plan() {
+            FIND_IN_PLAN
+        } else {
+            "Once the search stops, with something ticked"
+        })
         .clicked();
     if o.sending_planner {
         ui.spinner();
@@ -3756,15 +3783,8 @@ fn plan_bar(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, unsaved: bool) 
                 if o.put_in && unsaved && o.editing == 0 {
                     save_or_drop(ui, o);
                 } else {
-                    // A find in the plan: this result is of the build
-                    // without it.
                     let find_in = o.long.in_plan();
-                    let can = !running
-                        && !other_build
-                        && !find_in
-                        && !o.put_in
-                        && o.editing == 0
-                        && kept > 0;
+                    let can = o.can_put_in(running || other_build, kept);
                     let label = format!(
                         "Put {kept} change{} in plan",
                         if kept == 1 { "" } else { "s" }
@@ -3778,7 +3798,7 @@ fn plan_bar(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, unsaved: bool) 
                         .on_disabled_hover_text(if running {
                             "Once the search stops"
                         } else if find_in {
-                            "Save or drop the plan you have open first"
+                            FIND_IN_PLAN
                         } else {
                             "Nothing ticked, or already put in"
                         })

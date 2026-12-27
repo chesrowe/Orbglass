@@ -36,9 +36,19 @@ pub fn run(req: &Request) -> Result<()> {
             return Ok(());
         }
         for g in &quote.flips.gaps {
+            let Some(l) = &g.lot else { continue };
             println!(
-                "{}: buy for {}, sell for {} (+{:.0}%, about {:.0} a day)",
-                g.name, g.buy, g.sell, g.percent, g.daily
+                "{}: buy {n} for {}, sell {n} for {} (makes {}, +{:.0}%; about {:.0} a day; \
+                 one: {} and {})",
+                g.name,
+                l.pay,
+                l.get,
+                l.gain,
+                l.percent,
+                g.daily,
+                g.buy,
+                g.sell,
+                n = l.count,
             );
         }
         for m in &quote.flips.moves {

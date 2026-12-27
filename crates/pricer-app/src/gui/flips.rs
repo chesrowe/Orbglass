@@ -26,7 +26,7 @@ use pricer_core::Config;
 use pricer_core::flips::{self, Find, Watch};
 use pricer_core::history::ago;
 use pricer_core::item::Rarity;
-use pricer_core::price::{Money, age_text};
+use pricer_core::price::{Money, age_text, amount_text};
 use pricer_core::trade::FetchResult;
 use pricer_core::upgrade_watch::Budget;
 use pricer_net::NetError;
@@ -770,19 +770,30 @@ fn currency(ui: &mut Ui, c: &mut Currency, icons: &mut Icons, height: f32) {
                 ui.label(RichText::new("Nothing worth it now.").color(MUTED));
             }
             for g in &quote.flips.gaps {
+                let Some(l) = &g.lot else { continue };
                 ui.horizontal_wrapped(|ui| {
                     currency_name(ui, icons, &g.id, &g.name);
-                    ui.label("Buy for");
-                    money(ui, icons, &g.buy, PRICE, None);
-                    ui.label("sell for");
-                    money(ui, icons, &g.sell, PRICE, None);
-                    ui.label(RichText::new(format!("+{:.0}%", g.percent)).color(RISING))
-                        .on_hover_text(format!("{} on each one", g.gain));
                     ui.label(
                         RichText::new(format!("about {:.0} traded a day", g.daily))
                             .small()
                             .color(MUTED),
                     );
+                });
+                // What to type into the exchange, so whole orbs only.
+                ui.indent((&g.id, "lot"), |ui| {
+                    let line = ui.horizontal_wrapped(|ui| {
+                        ui.label(format!("Buy {} for", l.count));
+                        money(ui, icons, &l.pay, PRICE, None);
+                        ui.label(format!("then sell {} for", l.count));
+                        money(ui, icons, &l.get, PRICE, None);
+                    });
+                    let each = format!("One costs {} and sells for {}", g.buy, g.sell);
+                    line.response.on_hover_text(each);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("to make about").color(RISING));
+                        money(ui, icons, &l.gain, RISING, None);
+                        ui.label(RichText::new(format!("+{:.0}%", l.percent)).color(RISING));
+                    });
                 });
             }
             super::look::separator(ui);
@@ -798,9 +809,24 @@ fn currency(ui: &mut Ui, c: &mut Currency, icons: &mut Icons, height: f32) {
             for m in &quote.flips.moves {
                 ui.horizontal_wrapped(|ui| {
                     currency_name(ui, icons, &m.id, &m.name);
-                    money(ui, icons, &m.now, PRICE, None);
-                    ui.label("now, usually");
-                    money(ui, icons, &m.usual, PRICE, None);
+                    if m.now.amount < 1.0 {
+                        // "0.13 div each" is no price anyone thinks in.
+                        let one = Money {
+                            amount: 1.0,
+                            currency: m.now.currency.clone(),
+                        };
+                        let bought = |each: f64| amount_text(1.0 / each);
+                        money(ui, icons, &one, PRICE, None);
+                        ui.label(format!(
+                            "buys {} now, usually {}; its price",
+                            bought(m.now.amount),
+                            bought(m.usual.amount)
+                        ));
+                    } else {
+                        money(ui, icons, &m.now, PRICE, None);
+                        ui.label("now, usually");
+                        money(ui, icons, &m.usual, PRICE, None);
+                    }
                     let (sign, colour) = if m.percent > 0.0 {
                         ("+", RISING)
                     } else {

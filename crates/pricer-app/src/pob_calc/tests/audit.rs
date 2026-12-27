@@ -89,30 +89,29 @@ fn audit_culmination_counts_the_combo_the_rotation_builds() {
             })
             .collect::<Vec<_>>()
     };
+    // Culmination I (3% a Combo) in the same place, told of the same enemy:
+    // each pair differs by the gems' own damage alone. Against no gem it
+    // wouldn't: Culmination makes the Bite a skill that consumes Combo, and
+    // passives such as Chakra of Impact (Ches took it) add damage to those.
     let got = hits("Culmination II");
-    // The same enemy with and without the Combo (one not Poisoned takes
-    // another hit altogether).
-    let mut asked_both_ways = 0;
-    for (combo, rest, hit) in got.iter().filter(|(c, ..)| *c > 0) {
-        assert_eq!(*combo, 4);
-        for (_, _, none) in got.iter().filter(|(c, r, _)| *c == 0 && r == rest) {
-            asked_both_ways += 1;
-            // Not 1.16 exactly: armour takes less from a bigger hit.
-            assert!((hit / none - 1.16).abs() < 0.02, "{hit} vs {none}");
+    let lesser = hits("Culmination I");
+    assert_eq!(got.len(), lesser.len());
+    let mut with_combo = 0;
+    for ((combo, asked, hit), (lesser_combo, lesser_asked, less)) in got.iter().zip(&lesser) {
+        assert_eq!((combo, asked), (lesser_combo, lesser_asked));
+        let worth = hit / less;
+        if *combo == 0 {
+            assert!((worth - 1.0).abs() < 1e-6, "no Combo, no damage: {worth}");
+            continue;
         }
+        with_combo += 1;
+        assert_eq!(*combo, 4);
+        // Four Strikes before the Bite: 16% more against 12% more. (Armour
+        // takes a little less from the bigger hit.)
+        let expected = 1.16 / 1.12;
+        assert!((worth - expected).abs() < 0.005, "{worth} vs {expected}");
     }
-    // The first round asks with none, the play-out then with 4; the
-    // Poisons on the enemy may differ between the two.
-    let most = |some: bool| {
-        got.iter()
-            .filter(|(c, ..)| (*c > 0) == some)
-            .map(|(.., h)| *h)
-            .fold(0.0, f64::max)
-    };
-    assert!(
-        asked_both_ways > 0 || (most(true) / most(false) - 1.16).abs() < 0.02,
-        "{got:?}"
-    );
+    assert!(with_combo > 0, "never asked with Combo: {got:?}");
 }
 
 /// The gem planner's "Skill rotation DPS" ranking works out
@@ -402,7 +401,21 @@ fn audit_the_gem_planner_tells_the_skills_own_damage_with_full_dps_on_elsewhere(
 fn an_attack_is_told_by_its_damage_per_second() {
     let (mut calc, b, _keep) = audit_calc();
     let vs = b.skill_named("Viper Strike").unwrap();
-    let info = calc.gems(Some(vs), Some(vs.group)).unwrap();
+    let mut info = calc.gems(Some(vs), Some(vs.group)).unwrap();
+    // A build whose Viper Strike hasn't the gem gets it in place of its
+    // first support (Ches's own dropped it later in December).
+    if !info.supports.iter().any(|s| s.name == "Rapid Attacks II") {
+        calc.edit(
+            &Change::AddGem {
+                group: vs.group,
+                name: "Rapid Attacks II".into(),
+                replace: Some(info.supports[0].index),
+            },
+            None,
+        )
+        .unwrap();
+        info = calc.gems(Some(vs), Some(vs.group)).unwrap();
+    }
     let base = info.build.dps.unwrap_or(0.0);
     let rapid = info
         .supports

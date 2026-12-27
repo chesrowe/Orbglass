@@ -589,8 +589,10 @@ fn budget(ui: &mut Ui, text: &mut String) {
 /// for none). `id` tells one from another on screen.
 pub(super) fn amount(ui: &mut Ui, id: &str, text: &mut String, hint: &str) {
     let set = Budget::parse(text).map(|b| b.0);
-    // The currency picked before a number is typed has nowhere to go in the
-    // config: it is kept with the window until then.
+    // A currency without a number has nowhere to go in the config: it is
+    // kept with the window. One picked before a number is typed, and the one
+    // there was when the number is dragged or typed down to 0: the next
+    // number would count in divines, a hundred times what was meant.
     let picked = ui.make_persistent_id((id, "currency"));
     let mut currency = set.as_ref().map_or_else(
         || {
@@ -618,7 +620,7 @@ pub(super) fn amount(ui: &mut Ui, id: &str, text: &mut String, hint: &str) {
                 ui.selectable_value(&mut currency, c.to_owned(), c);
             }
         });
-    if before != currency {
+    if set.is_some() || before != currency {
         ui.data_mut(|d| d.insert_temp(picked, currency.clone()));
     }
     if typed.changed() || before != currency {
@@ -891,5 +893,37 @@ mod tests {
         picked = None;
         u.follow(Some(Path::new("a.xml")), &mut picked);
         assert_eq!(picked.as_deref(), Some("Bossing"));
+    }
+
+    /// Dragged down to nothing and up again in one go, 5 exalted came back
+    /// in divines: at 0 the currency was forgotten with the number.
+    #[test]
+    fn a_number_down_to_0_and_up_again_keeps_its_currency() {
+        let ctx = egui::Context::default();
+        let mut text = "5 exalted".to_owned();
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| amount(ui, "test", &mut text, ""));
+            // egui panics when a frame's textures are dropped unlooked at.
+            output.textures_delta.clear();
+            text.clone()
+        };
+        // The number is the first thing drawn, in the corner.
+        let at = |x| egui::Event::PointerMoved(egui::pos2(x, 8.0));
+        let press = |x, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, 8.0),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![at(12.0)]);
+        frame(vec![press(12.0, true)]);
+        assert_eq!(frame(vec![at(-60.0)]), "", "none set at 0");
+        frame(vec![at(100.0)]);
+        let up = frame(vec![press(100.0, false)]);
+        assert!(up.ends_with(" exalted"), "{up:?}");
     }
 }

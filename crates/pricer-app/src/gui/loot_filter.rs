@@ -811,7 +811,7 @@ fn prices(ui: &mut Ui, s: &mut Settings) {
     .response
     .on_hover_text(
         "Drops worth this or more by poe.ninja (currency, stackables, unidentified uniques by \
-         their dearest unique) get a strong highlight",
+         their most expensive unique) get a strong highlight",
     );
     ui.horizontal(|ui| {
         ui.label("Cheaper drops");

@@ -390,7 +390,7 @@ impl Verdict {
         match self {
             Self::Waiting => "Not priced yet",
             Self::TooCheap => "Too cheap",
-            Self::TooDear => "Too dear",
+            Self::TooDear => "Too expensive",
             Self::Sitting => "Sitting too long",
             Self::Fine => "Good price",
             Self::Worthless => "Hardly worth selling",
