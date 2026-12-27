@@ -2993,6 +2993,9 @@ impl eframe::App for App {
                 }
                 // The Character window shows the build as it now is.
                 self.pob_windows_changed();
+                if matches!(answer, Ok(TraderAnswer::Dropped(_))) {
+                    self.optimizer.plan_dropped();
+                }
                 // Done: the open panel compares again.
                 if let Some(open) = self.open.as_mut().filter(|o| o.id == id & !PLAN) {
                     match answer {
