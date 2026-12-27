@@ -16,8 +16,9 @@ name: Guarding the gauntlet
 # step that does.
 #
 # GitHub blocks this trigger in public repositories since 2026-12-02: every run
-# ends as "startup failure", with no job, until the owner allows it for this one
-# file (Settings, Actions, Policies: this file's path, "Restrict events",
+# ends as "startup failure", with no job, unless the owner allows it for this one
+# file. Ches did on 2026-12-26, and it needs doing again if this file is ever
+# renamed (Settings, Actions, Policies: this file's path, "Restrict events",
 # pull_request_target). `pull_request` would start without that, but runs the
 # pull request's own copy of this file, which its author can edit.
 #
