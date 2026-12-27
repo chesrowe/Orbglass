@@ -1059,7 +1059,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       anywhere else) closes the list; dragging the button moves it (and
       closes the list), and it comes back there after a restart.
       Unticking "Show the menu button" in Settings hides it. The red dot
-      (favourites moved) shows on the button and on the Market row.
+      (something new: favourites moved, flips, upgrades, live listings, a
+      patch report) shows on the button and on the row it belongs to.
       Partly automated: the list's rows and what they open
       (`scripts/harness/menu_button.json`, in the panel); the button over
       the game (stand-in game test).

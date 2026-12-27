@@ -232,7 +232,23 @@ fn pick_lines(
         return;
     }
     if purse(o, state).is_none() {
-        small(ui, "Waiting for poe.ninja's prices.");
+        // The search may need no prices of its own, and then nobody else
+        // asks for the rates this waits for.
+        o.purse_needs_rates = true;
+        match &o.prices {
+            None => {
+                small(ui, "Waiting for poe.ninja's prices.");
+            }
+            Some(Ok(_)) => {
+                small(ui, "poe.ninja has no rate for that currency. Pick another.");
+            }
+            Some(Err(e)) => {
+                small(ui, &format!("No prices from poe.ninja: {e}"));
+                if ui.small_button("Try again").clicked() {
+                    o.prices = None;
+                }
+            }
+        }
         return;
     }
     let Some(pick) = &d.pick else {
@@ -564,5 +580,42 @@ mod tests {
                 vec![],
             ]
         );
+    }
+
+    /// Audit (2026-12-26): what the player can spend is turned into the
+    /// search's currency with poe.ninja's rates, which were asked for only
+    /// when something ticked needs a price. With nothing of the kind ticked,
+    /// "Waiting for poe.ninja's prices." stood there for good.
+    #[test]
+    fn a_purse_in_another_currency_asks_for_the_rates() {
+        let mut o = Optimizer::new();
+        o.open = true;
+        for priced in [
+            &mut o.ask.items,
+            &mut o.ask.flasks,
+            &mut o.ask.jewels,
+            &mut o.ask.anoints,
+            &mut o.ask.socketables,
+            &mut o.ask.rares,
+        ] {
+            *priced = false;
+        }
+        assert!(!o.take_prices_ask(), "nothing needs them");
+        o.kept.purse = Some(5.0);
+        o.kept.budget_currency = Some("divine".into());
+        let mut state = LongState::default();
+        state.ask.currency = "exalted".into();
+        let look = |o: &mut Optimizer| {
+            let ctx = egui::Context::default();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                pick_lines(ui, o, Path::new("s.json"), &state, &Drawn::default(), 0);
+            });
+            // egui panics when a frame's textures are dropped unlooked at.
+            output.textures_delta.clear();
+        };
+        look(&mut o);
+        assert!(o.take_prices_ask(), "the purse does");
+        look(&mut o);
+        assert!(!o.take_prices_ask(), "asked for once");
     }
 }

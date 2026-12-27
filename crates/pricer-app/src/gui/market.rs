@@ -331,6 +331,16 @@ impl Market {
         self.filter.clear();
     }
 
+    /// Shows the Market window at tab `tab`, whatever way it was: closed, on
+    /// another tab or in a search. For a button elsewhere that says "see it
+    /// there" (a live alert, the waystone's Stash search, a flip's note).
+    pub fn bring_up(&mut self, tab: usize, fold: &mut super::title_bar::Fold) {
+        self.open = true;
+        // Folded up, only its title bar would come to the front.
+        fold.open_out();
+        self.show_tab(tab);
+    }
+
     /// Boards for these settings from now on: another league or display
     /// currency drops the boards loaded (they are asked for again), so the
     /// tabs never show the old league's prices and the price-move alerts
@@ -1544,14 +1554,17 @@ fn rewards_header(ui: &mut Ui, quote: &MarketQuote, rewards: &runeshape::Status,
     list(
         "gems unpriced",
         format!(
-            "{} gems still to price, about one a minute",
-            gems.unpriced.len()
+            "{} still to price, about one a minute",
+            pricer_core::words::count(gems.unpriced.len(), "gem")
         ),
         &gems.unpriced,
     );
     list(
         "gems none listed",
-        format!("{} gems with none on sale", gems.none_listed.len()),
+        format!(
+            "{} with none on sale",
+            pricer_core::words::count(gems.none_listed.len(), "gem")
+        ),
         &gems.none_listed,
     );
     list(
@@ -1761,6 +1774,17 @@ mod tests {
                 "item":{{"name":"Doom Bite","typeLine":"Withered Wand"}}}}"#
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn a_button_that_shows_a_tab_opens_out_a_folded_market() {
+        let mut m = market();
+        let mut fold = super::super::title_bar::Fold::folded_up();
+        m.open = true;
+        m.bring_up(STASH, &mut fold);
+        assert!(m.open);
+        assert_eq!(m.tab, STASH);
+        assert!(!fold.folded(), "only its title bar is to be seen");
     }
 
     #[test]

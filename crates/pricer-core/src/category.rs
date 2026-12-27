@@ -78,7 +78,12 @@ const BY_CLASS: &[(&str, &str)] = &[
     ("Helmets", "Helmet"),
     ("Gloves", "Gloves"),
     ("Boots", "Boots"),
+    // One class before 1.0.1, three since. "Shields" stays first: `class_for`
+    // gives the first one of a trade category.
     ("Shields", "Shield"),
+    ("Tower Shields", "Shield"),
+    ("Crest Shields", "Shield"),
+    ("Targes", "Targe"),
     ("Bucklers", "Buckler"),
     ("Foci", "Focus"),
     ("Quivers", "Quiver"),
@@ -193,6 +198,20 @@ mod tests {
             category_of("Item Class: Traps\nRarity: Rare\nX\nBasket Trap"),
             Some("weapon.trap")
         );
+    }
+
+    /// A new league's shield, whose base the item list lacks, is known by its
+    /// class alone; since 1.0.1 the game names each kind of shield apart
+    /// (audit loop of 2026-12-26).
+    #[test]
+    fn a_shield_of_an_unknown_base_is_known_by_its_class() {
+        for class in ["Shields", "Tower Shields", "Crest Shields", "Targes"] {
+            assert_eq!(
+                category_of(&format!("Item Class: {class}\nRarity: Rare\nX\nUnheard Of")),
+                Some("armour.shield"),
+                "{class}"
+            );
+        }
     }
 
     #[test]

@@ -70,6 +70,16 @@ pub fn noun(class: &str) -> String {
     }
 }
 
+/// Words that go with an item's `noun`: one ring is "this ring" and "is", but
+/// boots and gloves are "these boots" and "are". `(this, is)`.
+pub fn this_is(noun: &str) -> (&'static str, &'static str) {
+    if matches!(noun, "boots" | "gloves") {
+        ("these", "are")
+    } else {
+        ("this", "is")
+    }
+}
+
 /// "a" or "an" before `word`.
 fn a(word: &str) -> &'static str {
     match word.chars().next() {
@@ -258,15 +268,17 @@ fn omen_step(omen: OmenKind, data: &CraftData, costs: &Costs) -> Option<Step> {
 /// The one step left when no craft makes money.
 pub fn sell_step(session: &Session, now: f64) -> Step {
     let item = noun(&session.base.class);
+    let (this, is) = this_is(&item);
+    let it = if is == "are" { "they" } else { "it" };
     // Under an Exalted Orb nobody bothers to list it (`Market`).
     let (title, note) = if now > 0.0 {
         (
-            format!("Sell the {item} as it is"),
+            format!("Sell the {item} as {it} {is}"),
             "Anything you could use on it costs more than it adds, on average.",
         )
     } else {
         (
-            format!("Leave this {item}"),
+            format!("Leave {this} {item}"),
             "It sells for next to nothing, and nothing within your budget changes that.",
         )
     };
@@ -563,6 +575,16 @@ mod tests {
         ] {
             assert_eq!(in_ten(share), is, "{share}");
         }
+    }
+
+    /// The step said "Leave this boots" and "The boots is done".
+    #[test]
+    fn boots_and_gloves_are_spoken_of_as_a_pair() {
+        assert_eq!(this_is(&noun("Boots")), ("these", "are"));
+        assert_eq!(this_is(&noun("Gloves")), ("these", "are"));
+        assert_eq!(this_is(&noun("Rings")), ("this", "is"));
+        // One of these, though the word ends in an "s" too.
+        assert_eq!(this_is(&noun("Foci")), ("this", "is"));
     }
 
     #[test]

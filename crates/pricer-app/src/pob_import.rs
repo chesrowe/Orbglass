@@ -601,6 +601,9 @@ pub struct Importer {
     /// The sign-in may search the trade site (the Trader); a sign-in kept
     /// from before the app asked for trade may not.
     pub can_trade: bool,
+    /// How many times the player signed in this run: what waited for a sign-in
+    /// (the upgrade watch) goes on when it rises.
+    pub sign_ins: u32,
     /// What happened last, for the Settings.
     pub status: String,
 }
@@ -617,6 +620,7 @@ impl Importer {
             last_look: None,
             account,
             can_trade,
+            sign_ins: 0,
             status: String::new(),
         }
     }
@@ -753,6 +757,7 @@ impl Importer {
                 self.account = Some(account.unwrap_or_default());
                 // A new sign-in asks for trade too.
                 self.can_trade = true;
+                self.sign_ins += 1;
                 false
             }
             Err(Err(e)) => {

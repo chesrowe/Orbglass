@@ -272,9 +272,39 @@ pub struct CraftPob {
     before: Option<PobCalc>,
     /// A skill picked in the dropdown, for the app to keep (`pob_skill`).
     pub picked_skill: Option<String>,
+    /// What the numbers are of, besides the item ([`CraftPob::look_at`]).
+    about: Option<PobAbout>,
+    /// The build changed since PoB was asked: the same item is asked about
+    /// again. (`asked` itself isn't emptied, as an answer on its way would
+    /// then be nobody's, and the rows say "working" until the next orb.)
+    again: bool,
 }
 
+/// The build's file, when it was saved, and the skill PoB counts.
+pub type PobAbout = (std::path::PathBuf, Option<SystemTime>, String);
+
 impl CraftPob {
+    /// The build in use, each frame: another one, saved again, or with
+    /// another skill picked (in any window), its numbers are asked again.
+    pub fn look_at(&mut self, about: Option<PobAbout>) {
+        if self.about != about {
+            self.about = about;
+            self.build_changed();
+        }
+    }
+
+    /// The build changed without its file saying so (planned on, or a
+    /// patch to PoB turned on or off).
+    pub fn build_changed(&mut self) {
+        self.again = true;
+    }
+
+    /// Whether PoB is to be asked about `text`: another item than the last,
+    /// or the build changed since.
+    fn due(&self, text: &str) -> bool {
+        self.again || self.asked.as_ref().is_none_or(|(_, t)| t != text)
+    }
+
     /// What to draw: the answer, or while PoB works out a new one, the
     /// last it gave (`true`: out of date).
     fn shown(&self) -> Option<(&PobCalc, bool)> {
@@ -287,6 +317,7 @@ impl CraftPob {
     /// PoB asked about `text` as job `id`: its last answer stays shown
     /// until the new one comes.
     fn ask(&mut self, id: u64, text: String) {
+        self.again = false;
         self.asked = Some((id, text));
         if let Some(got @ PobCalc::Got(_)) = self.answer.replace(PobCalc::Asking) {
             self.before = Some(got);
@@ -401,8 +432,7 @@ impl Craft {
             return None;
         }
         let text = item_copy(o);
-        let asked = self.pob.asked.as_ref().is_some_and(|(_, t)| *t == text);
-        (!asked).then_some(text)
+        self.pob.due(&text).then_some(text)
     }
 
     /// Path of Building's answer for the job `id`, kept if it's the newest.
@@ -415,6 +445,8 @@ impl Craft {
     /// window's to say.
     pub fn open_item(&mut self, item: ParsedItem, price: Option<Price>) {
         self.problem = None;
+        // "Put in the build's plan" was said of the item here before.
+        self.put = None;
         self.prices.by_item.clear();
         if let Some(p) = price {
             self.prices
@@ -2847,6 +2879,19 @@ mod tests {
         })
     }
 
+    /// "Put in the build's plan" is said of the item that was put there. It
+    /// stayed beside the next item brought in, which nobody had put anywhere.
+    #[test]
+    fn what_became_of_one_item_isn_t_said_of_the_next() {
+        let text = include_str!("../../../../fixtures/items/ee2_rare_item.txt");
+        let item = pricer_core::parse::parse(text).unwrap();
+        let mut c = Craft::new();
+        c.edit_answered(&Err("no room".to_owned()));
+        assert!(c.put.is_some());
+        c.open_item(item, None);
+        assert_eq!(c.put, None);
+    }
+
     /// Asking for a price stops the check before it, whose answer then
     /// never comes. Going back to that state asks again: it once said
     /// "pricing..." for ever.
@@ -2914,5 +2959,45 @@ mod tests {
         assert!(pob.shown().is_none());
         pob.ask(5, "new item".into());
         assert!(matches!(pob.shown(), Some((PobCalc::Asking, false))));
+    }
+
+    /// The numbers beside the item being crafted are the build's too: they
+    /// stayed those of the build before when it was saved, switched or
+    /// planned on (as "Put in build" does), until the next orb (audit,
+    /// 2026-12-26).
+    #[test]
+    fn pob_is_asked_again_when_the_build_changes() {
+        let build = |name: &str, saved: u64, skill: &str| {
+            let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(saved);
+            Some((name.into(), Some(at), skill.to_owned()))
+        };
+        let mut pob = CraftPob::default();
+        pob.look_at(build("a.xml", 1, ""));
+        pob.ask(1, "ring".into());
+        pob.answered(1, got(100.0));
+        pob.look_at(build("a.xml", 1, ""));
+        assert!(!pob.due("ring"), "nothing changed");
+
+        let changes = [
+            ("saved", build("a.xml", 2, "")),
+            ("another skill", build("a.xml", 2, "Whirling Slash")),
+            ("another build", build("b.xml", 2, "Whirling Slash")),
+            ("no build", None),
+            ("a build again", build("b.xml", 2, "Whirling Slash")),
+        ];
+        for (n, (why, now)) in (2..).zip(changes) {
+            pob.look_at(now.clone());
+            assert!(pob.due("ring"), "{why}");
+            pob.ask(n, "ring".into());
+            pob.look_at(now);
+            assert!(!pob.due("ring"), "{why}: asked once");
+        }
+
+        // Planned on while PoB works: the answer on its way still counts,
+        // and the build as it is now is asked about.
+        pob.build_changed();
+        assert!(pob.due("ring"));
+        pob.answered(6, got(120.0));
+        assert_eq!(dps(pob.shown()), Some((Some(120.0), false)));
     }
 }

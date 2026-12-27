@@ -99,11 +99,8 @@ impl RotationWorked {
                 // too (only the command line did, until the skill rotation
                 // audit, 2026-12-18).
                 if !r.missing.is_empty() {
-                    r.notes.push(format!(
-                        "{} step setting{} weren't worked out by Path of Building in time: those uses count the closest settings' numbers.",
-                        r.missing.len(),
-                        if r.missing.len() == 1 { "" } else { "s" }
-                    ));
+                    r.notes
+                        .push(crate::words::settings_unanswered(r.missing.len()));
                 }
                 // On a pack, the same rotation on its main enemy alone
                 // (the tough one, if it has one): the same steps and
@@ -207,7 +204,8 @@ pub struct StepResult {
     /// its own, the enemy Poisoned), by their names.
     pub conditions: Vec<String>,
     /// The enemies its hit reached a use, on average (on a pack layout:
-    /// those within its area; 1 for the main target alone).
+    /// those within its area; 1 for the main target alone). A storm's: a
+    /// hit of its, as it hits many times a use.
     #[serde(default)]
     pub reached: f64,
     /// Its area's radius in metres (PoB's), under the settings it was used

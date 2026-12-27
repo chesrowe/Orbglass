@@ -673,11 +673,8 @@ fn status(ui: &mut Ui, lf: &mut LootFilter) {
     });
     match &last {
         Some(Ok(w)) => {
-            let ago = SystemTime::now()
-                .duration_since(w.at)
-                .map(pricer_core::price::age_text)
-                .unwrap_or_default();
-            ui.label(RichText::new(format!("Written {} ({ago} ago)", utc_text(w.at))).color(PRICE));
+            let ago = lf::how_long_ago(w.at, SystemTime::now());
+            ui.label(RichText::new(format!("Written {} ({ago})", utc_text(w.at))).color(PRICE));
             ui.label(
                 RichText::new(w.path.display().to_string())
                     .small()
@@ -710,12 +707,9 @@ fn status(ui: &mut Ui, lf: &mut LootFilter) {
         ui.label(RichText::new("Reloads in the game after the next loading screen.").small());
     }
     if let Some((at, outcome)) = &r.last {
-        let ago = SystemTime::now()
-            .duration_since(*at)
-            .map(pricer_core::price::age_text)
-            .unwrap_or_default();
+        let ago = lf::how_long_ago(*at, SystemTime::now());
         match outcome {
-            Ok(()) => ui.label(RichText::new(format!("Reloaded in the game {ago} ago")).small()),
+            Ok(()) => ui.label(RichText::new(format!("Reloaded in the game {ago}")).small()),
             Err(e) => ui.label(
                 RichText::new(format!(
                     "Not reloaded ({e}): tried again at the next loading screen"

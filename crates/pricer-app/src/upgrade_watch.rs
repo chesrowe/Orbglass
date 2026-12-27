@@ -130,6 +130,14 @@ pub enum Held {
     Failed(String),
 }
 
+/// What still holds the looks up after the player signed in to GGG: a missing
+/// sign-in no longer does, so the next look is at once and the window stops
+/// asking for one. (It had gone on asking for up to ten minutes.)
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn held_after_sign_in(held: Option<Held>) -> Option<Held> {
+    held.filter(|h| !matches!(h, Held::SignIn(_)))
+}
+
 impl From<NetError> for Held {
     fn from(e: NetError) -> Held {
         match e {
@@ -710,6 +718,19 @@ pub fn run(req: Request) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Audit, sixth pass: signed in as asked, the Trader went on asking for the
+    /// sign-in, and looked for nothing, until the next look was due.
+    #[test]
+    fn signing_in_ends_the_wait_for_a_sign_in() {
+        assert_eq!(
+            held_after_sign_in(Some(Held::SignIn("sign in".into()))),
+            None
+        );
+        let busy = Some(Held::Busy(Duration::from_secs(60)));
+        assert_eq!(held_after_sign_in(busy.clone()), busy, "that's still so");
+        assert_eq!(held_after_sign_in(None), None);
+    }
 
     #[test]
     fn a_watch_is_kept_for_each_build() {

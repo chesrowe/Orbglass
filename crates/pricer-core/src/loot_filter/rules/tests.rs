@@ -309,6 +309,82 @@ fn hide_groups_come_first_but_never_hide_a_valuable_unique_by_another_name() {
     assert!(rule_with(&text[keep..], "\"Exalted Orb\"").starts_with("Show"));
 }
 
+/// A unique that comes on several bases (Grand Spectrum) is all of them:
+/// only the last one by name was shown, marked for chancing or hidden.
+#[test]
+fn a_unique_on_several_bases_means_each_of_them() {
+    let mut p = prices();
+    // Beside a dear one on one of the bases, which a hide leaves alone.
+    let on = |with: &[(&str, f64)]| UniqueBase {
+        top_name: with[0].0.into(),
+        max_ex: with[0].1,
+        uniques: with.iter().map(|(n, v)| unique(n, *v, 30)).collect(),
+    };
+    let twin = ("Twin Stone", 1.0);
+    let bases = [
+        ("Gold Ring", on(&[twin])),
+        ("Heavy Belt", on(&[("Headhunter", 8000.0), twin])),
+        ("Utility Belt", on(&[twin])),
+    ];
+    p.unique_bases = bases.map(|(b, u)| (b.to_owned(), u)).into();
+    let group = |mode, name: &str| Group {
+        name: name.into(),
+        mode,
+        items: vec!["Twin Stone".into()],
+        ..Group::default()
+    };
+    let written = |s: &Settings| generate(s, &p, &known(), "2026-12-19 12:00");
+    let all = "BaseType == \"Gold Ring\" \"Heavy Belt\" \"Utility Belt\"";
+
+    let (text, _) = written(&Settings {
+        groups: vec![group(GroupMode::Show, "Mine")],
+        ..Settings::default()
+    });
+    let mine = &text[position(&text, "YOUR SHOW GROUP: MINE")..];
+    assert!(rule_with(mine, "Rarity Unique").contains(all), "{mine}");
+
+    let (text, _) = written(&Settings {
+        always_show: vec!["Twin Stone".into()],
+        chance_bases: vec!["Twin Stone".into()],
+        ..Settings::default()
+    });
+    let kept = &text[position(&text, "# ALWAYS SHOW")..];
+    assert!(rule_with(kept, "Rarity Unique").contains(all), "{kept}");
+    let chance = &text[position(&text, "# CHANCE BASES")..];
+    assert!(rule_with(chance, "Rarity Normal").contains(all), "{chance}");
+
+    let (text, st) = written(&Settings {
+        groups: vec![group(GroupMode::Hide, "Junk")],
+        ..Settings::default()
+    });
+    let junk = &text[position(&text, "YOUR HIDE GROUP: JUNK")..];
+    let hides = "BaseType == \"Gold Ring\" \"Utility Belt\"";
+    assert!(rule_with(junk, "Rarity Unique").contains(hides), "{junk}");
+    let told = st.warnings.join("\n");
+    assert!(told.contains("Heavy Belt can also be Headhunter"), "{told}");
+}
+
+/// "Splinter|x15" (a stack) counts in the show groups alone. Written in
+/// "Always show" or a hide group it did nothing, and nothing said so.
+#[test]
+fn a_stack_size_where_it_does_nothing_is_told() {
+    let s = Settings {
+        always_show: vec!["Simulacrum Splinter|x15".into()],
+        groups: vec![Group {
+            name: "Junk".into(),
+            mode: GroupMode::Hide,
+            items: vec!["Simulacrum Splinter|x5".into()],
+            ..Group::default()
+        }],
+        ..Settings::default()
+    };
+    let told = run(&s).1.warnings;
+    for entry in ["Simulacrum Splinter|x15", "Simulacrum Splinter|x5"] {
+        let one = format!("\"{entry}\"");
+        assert!(told.iter().any(|w| w.contains(&one)), "{one}: {told:?}");
+    }
+}
+
 /// A typo in a show group used to write no rule and say nothing, where the
 /// hide groups and the lists warn (audit, 2026-12-26).
 #[test]

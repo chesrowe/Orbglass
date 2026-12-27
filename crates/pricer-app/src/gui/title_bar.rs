@@ -140,6 +140,15 @@ impl Fold {
         self.ppp
     }
 
+    /// One folded up already, for a test.
+    #[cfg(test)]
+    pub fn folded_up() -> Self {
+        Fold {
+            folded: true,
+            ..Fold::default()
+        }
+    }
+
     /// Opens the window out: something is to be shown in it.
     pub fn open_out(&mut self) {
         self.folded = false;

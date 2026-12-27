@@ -573,6 +573,36 @@ fn a_build_that_stops_pob_is_not_loaded_again_until_saved() {
     assert_eq!(starts.get(), 3);
 }
 
+/// A PC short of memory is not the build's fault: the same build is tried
+/// again after the wait a failed start gets. It was taken for a build that
+/// stops PoB, so no window had numbers again until it was saved.
+#[test]
+fn a_build_pob_had_no_memory_for_is_loaded_again_after_a_while() {
+    let dir = tempfile::tempdir().unwrap();
+    let j = job(1, dir.path(), true);
+    std::fs::write(&j.build, "<PathOfBuilding2/>").unwrap();
+    let starts = std::cell::Cell::new(0);
+    let start = |job: &Job| -> Result<Calc> {
+        starts.set(starts.get() + 1);
+        let calc = dead_helper(&resolve(job.cache_dir()).unwrap());
+        let said = "memory allocation of 1048576 bytes failed".to_owned();
+        calc.printed.lock().unwrap().push_back(said);
+        Ok(calc)
+    };
+    let (mut calc, mut memo) = (None, Memo::default());
+    let e = run(&mut calc, &mut memo, &j, &start).unwrap_err();
+    assert!(e.contains("ran out of free memory"), "{e}");
+    // Not at once: another start would only be refused the memory too.
+    let again = run(&mut calc, &mut memo, &job(2, dir.path(), true), &start);
+    assert_eq!(again.unwrap_err(), e);
+    assert_eq!(starts.get(), 1);
+    if let Some((_, at, _)) = memo.failed_start.as_mut() {
+        *at = at.checked_sub(RETRY_AFTER).unwrap_or(*at);
+    }
+    let _ = run(&mut calc, &mut memo, &job(3, dir.path(), true), &start);
+    assert_eq!(starts.get(), 2);
+}
+
 #[cfg(windows)]
 #[test]
 fn a_helper_is_bound_to_the_app() {

@@ -804,6 +804,31 @@ fn trouble_text(all: u32, at_work: u32, waiting: bool, for_memory: bool) -> Stri
     text
 }
 
+/// Waits until the first worker's seed is in and the others may start with
+/// it. No: the first one ended before that (stopped, failed), so there is
+/// nothing to start them for; whoever joins it sees why.
+///
+/// Not while the search is held, though the seed is in: each new worker
+/// loads a Path of Building of its own and works out a whole step before it
+/// first looks whether to pause, so a search said to be paused went on (seen
+/// on GitHub, 2026-12-26: a calculation more counted while paused).
+fn others_may_start(
+    seed_known: &dyn Fn() -> bool,
+    held: &dyn Fn() -> bool,
+    ended: &dyn Fn() -> bool,
+    look: Duration,
+) -> bool {
+    loop {
+        std::thread::sleep(look);
+        if seed_known() && !held() {
+            return true;
+        }
+        if ended() {
+            return false;
+        }
+    }
+}
+
 /// Holds a worker until its helper may start again: `wait` long, then
 /// (`memory_left`) until the PC has room for it. Some: the search ends or
 /// starts over meanwhile, and the worker with it.
@@ -1438,18 +1463,16 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
             handles.push(spawn(w)?);
         }
         if first < at_once {
-            loop {
-                std::thread::sleep(SEED_LOOK);
-                if seed_known() {
-                    for w in first..at_once {
-                        handles.push(spawn(w)?);
-                    }
-                    break;
-                }
-                // The first one ended before its seed (stopped, failed):
-                // the others aren't started; the loop below sees why.
-                if handles.iter().all(|h| h.is_finished()) {
-                    break;
+            // Held the way a worker at work is: by a pause asked for, or by
+            // the game in front.
+            let held = || {
+                pause_path(&file).exists()
+                    || long.pause && game_in_front(&title) && !plays_on(long.config_file.as_deref())
+            };
+            let ended = || handles.iter().all(|h| h.is_finished());
+            if others_may_start(&seed_known, &held, &ended, SEED_LOOK) {
+                for w in first..at_once {
+                    handles.push(spawn(w)?);
                 }
             }
         }
@@ -2479,6 +2502,32 @@ mod tests {
             trouble_text(2, 1, false, false),
             "Path of Building stopped unexpectedly. 1 of 2 workers still searching."
         );
+    }
+
+    /// The other workers wait for the first one's seed, and for a pause to
+    /// be over: one started while the search was held worked out a step
+    /// before it paused.
+    #[test]
+    fn the_other_workers_dont_start_while_the_search_is_held() {
+        use std::cell::Cell;
+        let looks = Cell::new(0);
+        // The seed is in from the second look, the pause over at the fifth.
+        let look = |of: u32| looks.get() >= of;
+        let seed = || {
+            looks.set(looks.get() + 1);
+            look(2)
+        };
+        let start = |held: &dyn Fn() -> bool, ended: &dyn Fn() -> bool| {
+            looks.set(0);
+            others_may_start(&seed, held, ended, Duration::ZERO)
+        };
+        assert!(start(&|| false, &|| false));
+        assert_eq!(looks.get(), 2);
+        assert!(start(&|| !look(5), &|| false));
+        assert_eq!(looks.get(), 5, "started while held");
+        // Stopped while held, or before the seed: they never start.
+        assert!(!start(&|| true, &|| look(7)));
+        assert!(!start(&|| false, &|| true));
     }
 
     /// The memory the PC has, as the test below has it.

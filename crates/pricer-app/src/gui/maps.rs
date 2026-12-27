@@ -17,6 +17,7 @@ use eframe::egui::{self, RichText, Ui};
 use pricer_core::item::ParsedItem;
 use pricer_core::maps::{self, Group, Journal, Key, Run, Sort, Waystone, clock};
 use pricer_core::road;
+use pricer_core::words::count;
 
 use super::panel::{BAD, MUTED, PRICE};
 
@@ -361,10 +362,6 @@ fn whose(ui: &mut Ui, m: &mut MapTracker, journal: &Journal, name: &str) {
                 }
             }
         });
-}
-
-fn count(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Deaths a map from which they are told as a number and not as `1 in 2`.

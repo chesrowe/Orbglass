@@ -312,6 +312,14 @@ impl FlipsTab {
         if c.made_for == asked && c.at.is_some_and(|at| at.elapsed() < good_for) {
             return false;
         }
+        // Another league's rates are no stand-in for this one's, neither
+        // until the new ones come nor if they don't. (Another limit's are:
+        // the same prices, cut elsewhere.)
+        let league = |made_for: &str| made_for.rsplit_once('|').map(|(l, _)| l.to_owned());
+        if league(&c.made_for) != league(&asked) {
+            c.got = None;
+            c.failed = None;
+        }
         c.asking = true;
         c.made_for = asked;
         true
@@ -974,5 +982,34 @@ mod tests {
         f.looked(watch, Ok(None));
         assert!(f.held.is_none());
         assert_eq!(f.watch.last, Some(ask.now), "the pace holds");
+    }
+
+    /// Audit (2026-12-26): after a change of league the old league's rates
+    /// stayed on screen until the new ones came, and for as long as poe.ninja
+    /// had none.
+    #[test]
+    fn another_leagues_rates_are_not_shown() {
+        let mut f = tab();
+        f.may_look = true;
+        f.list = List::Currency;
+        let mut config = Config {
+            league: "Old League".into(),
+            ..Config::default()
+        };
+        assert!(f.next_currency(&config));
+        let quote = CurrencyQuote {
+            flips: Default::default(),
+            age: Duration::ZERO,
+        };
+        f.currency_came(&FlipsTab::currency_asked_with(&config), Ok(quote));
+        assert!(f.currency.got.is_some());
+        // Another limit: the same league's rates, good to look at meanwhile.
+        config.flip_spend = "9 divine".into();
+        assert!(f.next_currency(&config));
+        assert!(f.currency.got.is_some());
+        f.currency.asking = false;
+        config.league = "New League".into();
+        assert!(f.next_currency(&config));
+        assert!(f.currency.got.is_none());
     }
 }

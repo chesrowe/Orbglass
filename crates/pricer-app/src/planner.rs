@@ -54,9 +54,9 @@ impl Sent {
         );
         if self.missing > 0 {
             line.push_str(&format!(
-                "; {} passive{} had no game id and were left out",
-                self.missing,
-                if self.missing == 1 { "" } else { "s" }
+                "; {} had no game id and {} left out",
+                pricer_core::words::count(self.missing as usize, "passive"),
+                if self.missing == 1 { "was" } else { "were" }
             ));
         }
         if let Some(note) = &self.note {
@@ -65,6 +65,27 @@ impl Sent {
         }
         line
     }
+}
+
+/// What the Build window says when the planner folder couldn't be changed:
+/// its two buttons share one line for the answer, so the words have to say
+/// which of them it was (`clearing`: "Clear from in-game planner").
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn trouble(clearing: bool, why: &str) -> String {
+    let what = if clearing { "Not cleared" } else { "Not sent" };
+    format!("{what}: {why}")
+}
+
+/// The same for the optimizer's two buttons, whose answers share a line too
+/// (`removing`: "Remove from in-game planner").
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn not_done(removing: bool, why: &str) -> String {
+    let what = if removing {
+        "Not removed from"
+    } else {
+        "Not sent to"
+    };
+    format!("{what} the in-game planner: {why}")
 }
 
 /// Writes the helper's answer into `dir` (the game's folder when `None`),
@@ -180,6 +201,38 @@ mod tests {
         write(&made("Poison Shadow"), Some(dir.path())).unwrap();
         let files: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
         assert_eq!(files.len(), 1, "{files:?}");
+    }
+
+    #[test]
+    fn one_passive_left_out_is_said_as_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sent = write(&made("Poison Shadow"), Some(dir.path())).unwrap();
+        sent.missing = 1;
+        let line = sent.line();
+        assert!(
+            line.ends_with("; 1 passive had no game id and was left out"),
+            "{line}"
+        );
+    }
+
+    /// A file of the same name that the app didn't write is left alone, and
+    /// the player is told: it said "Not sent" of what they wanted removed.
+    #[test]
+    fn a_removal_that_failed_isn_t_said_to_be_unsent() {
+        assert_eq!(
+            not_done(true, "no folder"),
+            "Not removed from the in-game planner: no folder"
+        );
+        assert_eq!(
+            not_done(false, "no folder"),
+            "Not sent to the in-game planner: no folder"
+        );
+    }
+
+    #[test]
+    fn a_clearing_that_failed_isn_t_said_to_be_unsent() {
+        assert_eq!(trouble(false, "no folder"), "Not sent: no folder");
+        assert_eq!(trouble(true, "no folder"), "Not cleared: no folder");
     }
 
     #[test]

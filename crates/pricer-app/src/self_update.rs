@@ -111,6 +111,54 @@ pub fn is_dev_build(exe: &Path) -> bool {
         })
 }
 
+/// Why an update wasn't installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum NotInstalled {
+    /// Its program didn't come whole: the connection, or GitHub.
+    Download(String),
+    /// It came, and couldn't be put in the running one's place.
+    Replace(String),
+}
+
+impl std::fmt::Display for NotInstalled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Download(why) | Self::Replace(why)) = self;
+        f.write_str(why)
+    }
+}
+
+/// Downloads `release`'s program and puts it in `exe`'s place.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub async fn download_and_install(
+    contact_email: &str,
+    release: &pricer_core::update::Release,
+    exe: PathBuf,
+) -> Result<(), NotInstalled> {
+    let asset = pricer_core::update::exe_asset(release).ok_or_else(|| {
+        NotInstalled::Download(format!("{} has no program to install", release.tag_name))
+    })?;
+    let program = pricer_net::update::download(contact_email, asset)
+        .await
+        .map_err(|e| NotInstalled::Download(e.to_string()))?;
+    let shown = exe.display().to_string();
+    tokio::task::spawn_blocking(move || install(&exe, &program))
+        .await
+        .map_err(|e| NotInstalled::Replace(e.to_string()))?
+        .map_err(|e| NotInstalled::Replace(format!("couldn't replace {shown}: {e}")))
+}
+
+/// Whether the updates that install themselves go on being looked for after
+/// one was `tried`. Once installed there is no more to do until the restart,
+/// and a program that can't be replaced would only be downloaded again every
+/// half hour. A download that broke off is another matter: the app may stay
+/// open for days, and one dropped connection would have left it on the old
+/// version for all of them.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn looks_on(tried: &Result<(), NotInstalled>) -> bool {
+    matches!(tried, Err(NotInstalled::Download(_)))
+}
+
 /// Puts `program` in `exe`'s place. On an error `exe` is what it was.
 pub fn install(exe: &Path, program: &[u8]) -> io::Result<()> {
     let new = with_suffix(exe, ".new");
@@ -308,6 +356,63 @@ mod tests {
             "the exe's own name doesn't count"
         );
         assert!(!is_dev_build(Path::new("/apps/targets/poe2-pricer.exe")));
+    }
+
+    /// Audit, sixth pass: one download that broke off ended the look for
+    /// updates until the app was started again.
+    #[tokio::test]
+    async fn an_update_that_broke_off_is_tried_again() {
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
+        let server = MockServer::start().await;
+        Mock::given(path("/gone"))
+            .respond_with(ResponseTemplate::new(502))
+            .mount(&server)
+            .await;
+        Mock::given(path("/new"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"new".to_vec()))
+            .mount(&server)
+            .await;
+        let release = |at: &str| -> pricer_core::update::Release {
+            serde_json::from_value(serde_json::json!({
+                "tag_name": "v9.9.9",
+                "html_url": "",
+                "assets": [{
+                    "name": "orbglass-9.9.9-windows-x64.exe",
+                    "size": 3,
+                    "browser_download_url": format!("{}/{at}", server.uri()),
+                    // "new"'s own.
+                    "digest": "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
+                }],
+            }))
+            .unwrap()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("orbglass.exe");
+        std::fs::write(&exe, b"old").unwrap();
+        let get = |at: &str, exe: &Path| {
+            let (release, exe) = (release(at), exe.to_owned());
+            async move { download_and_install("me@example.com", &release, exe).await }
+        };
+
+        let broke_off = get("gone", &exe).await;
+        assert!(
+            matches!(broke_off, Err(NotInstalled::Download(_))),
+            "{broke_off:?}"
+        );
+        assert!(looks_on(&broke_off), "tried again at the next look");
+        assert_eq!(std::fs::read(&exe).unwrap(), b"old");
+
+        let installed = get("new", &exe).await;
+        assert_eq!(installed, Ok(()));
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        assert!(!looks_on(&installed), "only the restart is left");
+
+        let nowhere = get("new", &dir.path().join("no folder/orbglass.exe")).await;
+        assert!(
+            matches!(nowhere, Err(NotInstalled::Replace(_))),
+            "{nowhere:?}"
+        );
+        assert!(!looks_on(&nowhere), "it would only be downloaded again");
     }
 
     #[test]

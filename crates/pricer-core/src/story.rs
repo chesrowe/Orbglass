@@ -394,6 +394,19 @@ pub struct Story {
     pub missing: Vec<Missing>,
 }
 
+impl Story {
+    /// The words under the number of deaths: "deaths, 2 with an omen", and one
+    /// death isn't "1 deaths".
+    pub fn deaths_words(&self) -> String {
+        match (self.deaths, self.omens) {
+            (1, 0) => "death".to_owned(),
+            (1, _) => "death, with an omen".to_owned(),
+            (_, 0) => "deaths".to_owned(),
+            (_, n) => format!("deaths, {n} with an omen"),
+        }
+    }
+}
+
 /// Tells the story; none for a character the log never saw played.
 pub fn tell(s: Sources<'_>) -> Option<Story> {
     let life = &s.who.life;
@@ -629,6 +642,26 @@ mod tests {
             local: &|at| at as i64,
         })
         .unwrap()
+    }
+
+    /// Audit, sixth pass: a first death that used up an omen read "1 deaths,
+    /// 1 with an omen".
+    #[test]
+    fn one_death_with_an_omen_is_no_plural() {
+        let mut road = Road::default();
+        log(
+            &mut road,
+            &[&hideout("24 10:00:00"), &hideout("24 11:00:00")],
+        );
+        let mut story = told(&mut road, |_, _, _| {});
+        let mut words = |deaths, omens| {
+            (story.deaths, story.omens) = (deaths, omens);
+            story.deaths_words()
+        };
+        assert_eq!(words(1, 1), "death, with an omen");
+        assert_eq!(words(1, 0), "death");
+        assert_eq!(words(3, 1), "deaths, 1 with an omen");
+        assert_eq!(words(0, 0), "deaths");
     }
 
     #[test]
