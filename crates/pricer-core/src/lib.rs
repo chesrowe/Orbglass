@@ -37,6 +37,7 @@ pub mod hideout;
 pub mod history;
 pub mod inventory;
 pub mod item;
+pub mod item_rules;
 pub mod items;
 pub mod kalguuran;
 pub mod links;

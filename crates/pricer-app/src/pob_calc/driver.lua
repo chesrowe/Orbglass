@@ -1664,6 +1664,37 @@ local hands = {
 	-- PoB 0.28's shields that are the site's "Shield".
 	shields = { ["Targe"] = true, ["Tower Shield"] = true, ["Crest Shield"] = true },
 }
+-- What the game lets an item hold: pricer_core::item_rules, the app's one
+-- place for it, asked about one of PoB's items (POE2_PRICER_RULES is those
+-- Rust functions themselves, set by host.rs). Nothing here may work such a
+-- rule out for itself: the crafting simulator and the price check go by the
+-- same ones, and two copies had drifted apart (Ches, 2026-12-27).
+local item_rules = {}
+-- An item's implicit lines: its own, or a blank base's.
+function item_rules.implicits(item)
+	local lines = {}
+	for _, line in ipairs(item.implicitModLines or {}) do lines[#lines + 1] = StripEscapes(line.line or "") end
+	if #lines == 0 and item.base and type(item.base.implicit) == "string" then
+		for line in item.base.implicit:gmatch("[^\n]+") do lines[#lines + 1] = line end
+	end
+	return lines
+end
+-- Whether it is Bejewelled: no rune goes in it, whatever sockets PoB says.
+function item_rules.bejewelled(item)
+	if not item then return false end
+	return POE2_PRICER_RULES.is_bejewelled(item.baseName or "", item_rules.implicits(item))
+end
+-- The most rune sockets it can hold without a Vaal Orb. A unique can have
+-- one all the same where its kind has none. PoB's socketLimit is no guide: it gives Bejewelled swords one.
+function item_rules.rune_sockets(item)
+	if not item or not item.base then return 0 end
+	return POE2_PRICER_RULES.rune_sockets(item.base.type or "", item.baseName or "", item_rules.implicits(item))
+end
+-- Whether nothing can be changed on it any more.
+function item_rules.finished(item)
+	return POE2_PRICER_RULES.finished(item.corrupted and true or false, item.mirrored and true or false,
+		item.sanctified and true or false)
+end
 -- What lets an off-hand be held that otherwise can't be: the flag a passive
 -- gives, and what PoB's IsItemValidForSlot calls it.
 hands.RULES = {
@@ -3015,7 +3046,10 @@ local function new_item(b, c)
 		item.runes = {}
 		item.quality = base.quality and 0 or nil
 		if base.socketLimit and (base.weapon or base.armour or base.tags.wand or base.tags.staff or base.tags.sceptre) then
-			for _ = 1, base.socketLimit do item.sockets[#item.sockets + 1] = { group = 0 } end
+			-- As many as the game gives one without a Vaal Orb. PoB's
+			-- socketLimit is the most there could ever be (3 or 4): Ches's
+			-- long search (2026-12-19) crafted a dagger with three runes.
+			for _ = 1, math.min(base.socketLimit, item_rules.rune_sockets({ base = base, baseName = c.name })) do item.sockets[#item.sockets + 1] = { group = 0 } end
 			item.itemSocketCount = #item.sockets
 		end
 		item.rarity = "NORMAL"
@@ -5007,7 +5041,9 @@ function ops.item_runes(req)
 	local item = item_from_text(req.item)
 	local runes = setmetatable({}, { __jsontype = "array" })
 	local worn = augments_worn(b, tonumber(req.id))
-	for _, rune in ipairs(b.itemsTab:GetValidRunesForItem(item)) do
+	-- PoB lists every weapon's runes for a Bejewelled sword.
+	local takes = not item_rules.bejewelled(item)
+	for _, rune in ipairs(takes and b.itemsTab:GetValidRunesForItem(item) or {}) do
 		if rune.name ~= "None" then
 			local lines = setmetatable({}, { __jsontype = "array" })
 			for _, line in ipairs(rune.lines or {}) do lines[#lines + 1] = StripEscapes(line) end
@@ -5028,7 +5064,9 @@ function ops.item_runes(req)
 	return {
 		ok = true,
 		runes = runes,
-		socket_limit = item.base and item.base.socketLimit or 0,
+		-- PoB's own limit, a Vaal Orb's sockets and all: what the player has
+		-- may be corrupted.
+		socket_limit = takes and item.base and item.base.socketLimit or 0,
 	}
 end
 
@@ -5073,7 +5111,7 @@ end
 -- heeds it, and the optimizer told a corrupted amulet to be anointed
 -- (audit, 2026-12-26).
 local function is_anointable(item)
-	if item.corrupted or item.mirrored or item.sanctified then return false end
+	if item_rules.finished(item) then return false end
 	return item.canBeAnointed or (item.base and item.base.type == "Amulet") or false
 end
 
@@ -5652,15 +5690,8 @@ function gem_rules.in_the_way(gemList, gemData)
 	end
 	return places
 end
--- "The number of Kalguuran Support Gems you can use is limited by your
--- character level" (the game's words): from these levels on, one more each.
-gem_rules.KALGUURAN_LEVELS = { 1, 17, 33, 45, 65, 80 }
 function gem_rules.kalguuran_most(b)
-	local most = 0
-	for _, level in ipairs(gem_rules.KALGUURAN_LEVELS) do
-		if (tonumber(b.characterLevel) or 100) >= level then most = most + 1 end
-	end
-	return most
+	return POE2_PRICER_RULES.kalguuran_supports(tonumber(b.characterLevel) or 100)
 end
 -- Whether a support gives the character something for as long as a persistent
 -- skill is on (Clarity, Vitality...). The game takes one copy of each such
@@ -6175,22 +6206,6 @@ local OPT_RESISTS = { "FireResist", "ColdResist", "LightningResist", "ChaosResis
 local OPT_ATTRS = { "Str", "Dex", "Int" }
 local OPT_SKIP_SLOTS = { Flask = true, Charm = true }
 
--- A Bejewelled item (some swords: Twilight Longsword, Ornate Longsword...)
--- has jewel sockets, and can't take augments: no rune, soul core or idol
--- (Ches, 2026-12-19: "you can't socket normal runes on a bejeweled
--- item"). PoB 0.26 gives these bases a socketLimit and offers them every
--- weapon rune all the same, so the search would put runes in sockets the
--- game doesn't let one fill. Found by the base's implicit ("Bejewelled")
--- or, on an item read from text, the implicit line itself.
-local function bejewelled(item)
-	if not item then return false end
-	local implicit = item.base and item.base.implicit
-	if type(implicit) == "string" and implicit:find("Bejewelled", 1, true) then return true end
-	for _, line in ipairs(item.implicitModLines or {}) do
-		if line.line == "Bejewelled" then return true end
-	end
-	return false
-end
 -- The Check-up window: the facts about the build it judges
 -- (pricer_core::checkup says what's wrong and how to put it right; nothing
 -- is judged here). All of it is in the other windows already, a piece in
@@ -6247,24 +6262,23 @@ function ops.checkup(req)
 			}
 			if item then
 				local tags = item.base and item.base.tags or {}
-				local takes_runes = (tonumber(item.base and item.base.socketLimit) or 0) > 0 and not bejewelled(item)
+				local most_sockets = item_rules.rune_sockets(item)
 				fact.name = StripEscapes(tostring(item.title or item.name or "?"))
 				fact.base = item.baseName
 				fact.type = item.type
 				fact.two_handed = tags.twohand and true or false
 				fact.gear = (item.base and (item.base.weapon or item.base.armour)) and true or false
-				fact.corrupted = (item.corrupted or item.mirrored or item.sanctified) and true or false
+				fact.corrupted = item_rules.finished(item)
 				fact.quality = tonumber(item.quality) or 0
-				if takes_runes then
+				if most_sockets > 0 then
 					fact.sockets = tonumber(item.itemSocketCount) or 0
 					local empty = 0
 					for i = 1, fact.sockets do
 						if (item.runes[i] or "None") == "None" then empty = empty + 1 end
 					end
 					fact.empty_sockets = empty
-					-- What Artificer's Orbs can bring it to, uncorrupted
-					-- (rare_of, in the optimizer, says how that's known).
-					fact.most_sockets = (tags.twohand or item.type == "Body Armour") and 2 or 1
+					-- What Artificer's Orbs can bring it to, uncorrupted.
+					fact.most_sockets = most_sockets
 				end
 				if is_anointable(item) then
 					fact.anointable = true
@@ -9747,7 +9761,7 @@ function full_rage.optimize(req)
 			local slots = own_slots(function(worn, slot)
 				return (worn.itemSocketCount or 0) > 0 and not slot.nodeId
 					and not OPT_SKIP_SLOTS[slot.slotName:match("^(%a+)") or ""]
-					and not bejewelled(worn)
+					and not item_rules.bejewelled(worn)
 			end)
 			for _, slot in ipairs(slots) do
 				local worn = itemsTab.items[slot.selItemId]
@@ -9882,19 +9896,6 @@ function full_rage.optimize(req)
 	local function rare_of(entry, picks)
 		local item = new_item(b, { source = "base", name = entry.label })
 		item.rarity = "RARE"
-		-- The sockets the game lets an uncorrupted item of its kind have
-		-- (Artificer's Orbs add up to it): two on a two-handed weapon or a
-		-- body armour, one on anything else that takes them. PoB's blank
-		-- base gets its base's socketLimit (3 or 4 in 0.26: the most with
-		-- a Vaal Orb's extra and more), and the socket phase then filled
-		-- them all: Ches's long search (2026-12-19) crafted a dagger with
-		-- three runes, which no one-handed weapon can hold uncorrupted.
-		local tags = entry.base.tags or {}
-		local most = (tags.twohand or entry.base.type == "Body Armour") and 2 or 1
-		while #item.sockets > most do item.sockets[#item.sockets] = nil end
-		if item.itemSocketCount and item.itemSocketCount > #item.sockets then
-			item.itemSocketCount = #item.sockets
-		end
 		-- A made-up name: the item isn't a real listing, and the app
 		-- (inventory, price check) shows this name for it.
 		item.title = "Optimizer's Pick"
@@ -9990,12 +9991,8 @@ function full_rage.optimize(req)
 	-- until the audit of 2026-12-27: a rare on such a base could have one
 	-- that can't exist, and never the room it is worn for.)
 	function long_fns.rare_room(item)
-		local room = { Prefix = 3, Suffix = 3 }
-		for _, line in ipairs(item.implicitModLines or {}) do
-			local n, side = StripEscapes(line.line):match("^([%+%-]%d+) (%a+) Modifiers? allowed$")
-			if n and room[side] then room[side] = math.max(0, room[side] + tonumber(n)) end
-		end
-		return room
+		local prefixes, suffixes = POE2_PRICER_RULES.rare_room(item_rules.implicits(item))
+		return { Prefix = prefixes, Suffix = suffixes }
 	end
 	-- The best rare of a base for a slot, as PoB works it out, and its
 	-- output: mods added one at a time, the most needed first.
@@ -10380,7 +10377,7 @@ function full_rage.optimize(req)
 				-- (PoB leaves the listing's own socket-bound runes where they
 				-- are when it copies: those sockets stay as they are for good.)
 				local bound = bound_sockets(item)
-				if itemsTab.CopyAnointsAndAugments and not bejewelled(item) then
+				if itemsTab.CopyAnointsAndAugments and not item_rules.bejewelled(item) then
 					local worn = itemsTab.items[slots_saved[name] or slot.selItemId or 0]
 					local fresh_ok, fresh = pcall(new_item, b, { source = "text", item = l.text })
 					if worn and fresh_ok and fresh then

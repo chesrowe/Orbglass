@@ -102,6 +102,14 @@ const BY_CLASS: &[(&str, &str)] = &[
     ("Meta Gems", "MetaSkillGem"),
 ];
 
+/// EE2's category for a game class (`Bows` -> `Bow`).
+pub fn of_class(class: &str) -> Option<&'static str> {
+    BY_CLASS
+        .iter()
+        .find(|(c, _)| *c == class)
+        .map(|(_, category)| *category)
+}
+
 /// The item's EE2 category, e.g. `Bow`.
 pub fn item_category(item: &ParsedItem) -> Option<String> {
     let index = items::index();
@@ -114,13 +122,7 @@ pub fn item_category(item: &ParsedItem) -> Option<String> {
     } else {
         index.base(base_name).and_then(|b| b.category.clone())
     };
-    from_list.or_else(|| {
-        let class = item.class.as_deref()?;
-        BY_CLASS
-            .iter()
-            .find(|(c, _)| *c == class)
-            .map(|(_, cat)| (*cat).to_owned())
-    })
+    from_list.or_else(|| of_class(item.class.as_deref()?).map(str::to_owned))
 }
 
 /// The trade site's category id for the item, if it has one.

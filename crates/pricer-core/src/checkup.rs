@@ -1085,26 +1085,14 @@ fn anoint(facts: &Facts, r: &mut Report) {
             any = true;
             continue;
         }
-        // Whether a corrupted one still takes an anoint couldn't be
-        // confirmed (2026-12-26), so it is said as a question.
-        let (weight, fix) = if s.corrupted {
-            (
-                Weight::Polish,
-                "It is corrupted, so look in game whether it still takes one.",
-            )
-        } else {
-            (
-                Weight::Missing,
-                "It gives a notable passive for free. The optimizer finds the best one for your \
-                 budget (Runes & anoints).",
-            )
-        };
         r.findings.push(Finding {
             id: format!("anoint:{}", s.slot),
-            weight,
+            weight: Weight::Missing,
             title: format!("Your {} has no anoint", slot_name(s).to_lowercase()),
             details: Vec::new(),
-            fix: fix.into(),
+            fix: "It gives a notable passive for free. The optimizer finds the best one for your \
+                  budget (Runes & anoints)."
+                .into(),
             place: Some(Place::Optimizer),
         });
     }

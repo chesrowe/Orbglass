@@ -126,6 +126,10 @@ user configured on their machine; if there is none, ask them.
 crates/
   pricer-core/   pure: no I/O, no async, #![forbid(unsafe_code)]
     parse.rs, item.rs, numbers.rs      item text -> ParsedItem
+    item_rules.rs                      what the game lets an item hold, the one place for it: rune
+                                       sockets, Bejewelled, prefixes and suffixes, finished
+                                       (corrupted...) items, Kalguuran supports by level. PoB's
+                                       side asks these same functions (POE2_PRICER_RULES)
     items.rs, stats.rs, data.rs        EE2's vendored item and stat lists (data/en/)
     matching.rs                        mod lines -> trade stat ids
     category.rs                        item -> trade category
@@ -708,6 +712,13 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   people do have in PoB's own folder keep loading (`pob.rs`).
 - **Keep one source of truth.**
   - Currency conversion lives only in `price::Rates`.
+  - What the game lets an item hold lives only in `item_rules.rs`, for Rust
+    and for `driver.lua` (Ches, 2026-12-27: Bejewelled swords had been fixed
+    in the optimizer, then turned up wrong in the crafting). Its head says
+    where the other game rules live. Before writing a rule down, look for it
+    there; never copy one beside the screen that needs it. A copy that can't
+    be avoided (PoB's data, Claude's prose) gets a test that holds it to the
+    original.
   - Routing lives only in `route.rs` (the exchange category -> poe.ninja
     type table too).
   - Config keys and their comments live only in `config::KEYS`.

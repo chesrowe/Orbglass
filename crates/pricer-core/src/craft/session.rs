@@ -187,7 +187,11 @@ pub(super) enum BoneTakes {
 impl Session {
     pub fn new(mut item: CraftItem, base: BaseDef) -> Session {
         // What its class holds and takes, from its base.
-        item.sockets.max = super::orbs::most_sockets(&base.class, &base.name);
+        item.sockets.max = if item.sockets.bejewelled {
+            0
+        } else {
+            crate::item_rules::rune_sockets(&base.class, &base.name, [])
+        };
         if let Some(c) = crate::items::index().category_of_base(&base.name) {
             item.sockets.category = Some(c.to_owned());
         }
@@ -937,6 +941,7 @@ impl Session {
         match self.orb.map(|o| o.kind) {
             Some(OrbKind::Vaal) => vaal::vaal_outcomes(
                 &self.base.class,
+                self.item.sockets.max,
                 self.item.rarity == Rarity::Unique,
                 self.rule.always_changes,
             ),
@@ -2118,6 +2123,54 @@ mod tests {
         };
         assert_eq!(sword("Iron Greatsword"), None);
         assert!(sword("Twilight Longsword").is_some());
+    }
+
+    /// Nor does a Vaal Orb give it one ("cannot gain Augment Sockets"): the
+    /// simulator added a socket to a Bejewelled sword, going by its class.
+    #[test]
+    fn a_vaal_orb_gives_a_bejewelled_sword_no_rune_socket() {
+        let (data, _, _) = setup();
+        let extra = |name: &str| {
+            let mut s = session(&data);
+            s.item.base = name.into();
+            let base = BaseDef {
+                id: String::new(),
+                name: name.into(),
+                class: "Two Hand Swords".into(),
+                drop_level: 1,
+            };
+            let mut s = Session::new(s.item, base);
+            s.orb = Some(Orb::new(OrbKind::Vaal, Tier::Normal));
+            s.outcomes().last().unwrap().0
+        };
+        assert_eq!(extra("Iron Greatsword"), Outcome::Extra(Extra::Socket));
+        assert_eq!(extra("Twilight Longsword"), Outcome::Extra(Extra::Nothing));
+    }
+
+    /// The game has two Montantes, one Bejewelled and one not: the simulator
+    /// refused both a rune socket, going by the name.
+    #[test]
+    fn the_montante_that_isnt_bejewelled_gains_rune_sockets() {
+        let (data, _, _) = setup();
+        let most = |implicit: &str| {
+            let text = format!(
+                "Item Class: Two Hand Swords\nRarity: Rare\nDoom Edge\nMontante\n--------\n\
+                 Item Level: 80\n--------\n{implicit} (implicit)\n--------\n+20 to Strength\n"
+            );
+            let copy = crate::parse(&text).unwrap();
+            let mut item = session(&data).item;
+            item.base = "Montante".into();
+            item.sockets = crate::craft::item::sockets_of(&copy);
+            let base = BaseDef {
+                id: String::new(),
+                name: "Montante".into(),
+                class: "Two Hand Swords".into(),
+                drop_level: 1,
+            };
+            Session::new(item, base).item.sockets.max
+        };
+        assert_eq!(most("17% increased Area of Effect for Attacks"), 2);
+        assert_eq!(most("Bejewelled"), 0);
     }
 
     #[test]

@@ -436,7 +436,7 @@ pub struct Candidate {
 /// A rare's best mods' ratings together, and the item as the app reads one;
 /// `None` for one that can't be sold on as it is or isn't read.
 pub fn rating(item: &FetchedItem) -> Option<(ParsedItem, f64)> {
-    if item.corrupted || item.mirrored || item.identified == Some(false) {
+    if item.finished() || item.identified == Some(false) {
         return None;
     }
     let read = parsed(item)?;
@@ -671,10 +671,7 @@ fn seller(l: &FetchResult) -> &str {
 /// this; an answer that isn't it (the site ignoring a filter) mustn't send
 /// the player to a hideout.
 fn buyable(l: &FetchResult, own: Option<&str>) -> bool {
-    crate::hideout::can_travel(l)
-        && !l.item.corrupted
-        && !l.item.mirrored
-        && !own.is_some_and(|a| is_own(l, a))
+    crate::hideout::can_travel(l) && !l.item.finished() && !own.is_some_and(|a| is_own(l, a))
 }
 
 impl Rules<'_> {
@@ -1442,6 +1439,16 @@ mod tests {
             w.tried(&look, 1000);
         }
         assert!(matches!(w.next(&[], 1000), Some(Look::Hunt(_))));
+    }
+
+    /// A sanctified item can't be worked on any more, like a corrupted or
+    /// mirrored one, so it says nothing of what one that can is worth.
+    #[test]
+    fn a_sanctified_rare_is_no_flip() {
+        let mut l = ring("done", 5.0, &GOOD);
+        assert!(rating(&l.item).is_some() && buyable(&l, None));
+        l.item.sanctified = true;
+        assert!(rating(&l.item).is_none() && !buyable(&l, None));
     }
 
     /// Look 11 on the real site (2026-12-26), a chaos among divines.

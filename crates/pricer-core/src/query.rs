@@ -11,6 +11,7 @@ use crate::category;
 use crate::config::{Config, ListingStatus};
 use crate::filler;
 use crate::item::{Affix, ModKind, ParsedItem, Rarity};
+use crate::item_rules::{Allowed, affixes_a_side};
 use crate::matching::{self, MatchedStat, Part};
 use crate::pseudo;
 use crate::quick;
@@ -660,10 +661,10 @@ const EMPTY_SUFFIXES: &str = "pseudo.pseudo_number_of_empty_suffix_mods";
 /// The most prefixes (and suffixes) an item of this rarity and category
 /// can have: magic one, rare three, a rare jewel two.
 fn affix_limit(rarity: &Rarity, category: Option<&str>) -> Option<usize> {
+    let jewel = category == Some("jewel");
     match rarity {
-        Rarity::Magic => Some(1),
-        Rarity::Rare if category == Some("jewel") => Some(2),
-        Rarity::Rare => Some(3),
+        Rarity::Magic => Some(affixes_a_side(false, jewel)),
+        Rarity::Rare => Some(affixes_a_side(true, jewel)),
         _ => None,
     }
 }
@@ -679,21 +680,30 @@ fn add_empty_affixes(
     options: &QueryOptions,
 ) {
     let f = &item.flags;
-    let fixed = f.corrupted || f.mirrored || f.unidentified || f.unmodifiable || f.sanctified;
-    if fixed || category.is_none_or(|c| c.starts_with("map.")) {
+    if f.finished() || f.unidentified || category.is_none_or(|c| c.starts_with("map.")) {
         return;
     }
     let Some(limit) = affix_limit(&item.rarity, category) else {
         return;
     };
+    // The base's own changes ("-1 Prefix Modifier allowed") and its runes'.
+    let (most_prefixes, most_suffixes) = Allowed::of_item(item).room(limit);
     let count = |affix: Affix| item.mods.iter().filter(|m| m.affix == Some(affix)).count();
     let (prefixes, suffixes) = (count(Affix::Prefix), count(Affix::Suffix));
     if prefixes + suffixes == 0 {
         return;
     }
     for (n, (open, id, kind)) in [
-        (limit.saturating_sub(prefixes), EMPTY_PREFIXES, "Prefix"),
-        (limit.saturating_sub(suffixes), EMPTY_SUFFIXES, "Suffix"),
+        (
+            most_prefixes.saturating_sub(prefixes),
+            EMPTY_PREFIXES,
+            "Prefix",
+        ),
+        (
+            most_suffixes.saturating_sub(suffixes),
+            EMPTY_SUFFIXES,
+            "Suffix",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -867,7 +877,7 @@ pub fn weapon_dps(item: &ParsedItem) -> Option<(f64, f64)> {
     let p = &item.properties;
     let aps = p.attacks_per_second.filter(|a| *a > 0.0)?;
     let f = &item.flags;
-    let modifiable = !(f.corrupted || f.mirrored || f.unmodifiable || f.sanctified);
+    let modifiable = !f.finished();
     let quality = item.quality.as_ref().map_or(0, |q| q.value);
     let mean = |min: u32, max: u32| f64::from(min + max) / 2.0;
     let pdps = p.physical_damage.map_or(0.0, |d| {
@@ -911,7 +921,7 @@ fn defence_filters(item: &ParsedItem, options: &QueryOptions) -> Vec<DefenceFilt
         return Vec::new();
     }
     let f = &item.flags;
-    let modifiable = !(f.corrupted || f.mirrored || f.unmodifiable || f.sanctified);
+    let modifiable = !f.finished();
     let quality = item.quality.as_ref().map_or(0, |q| q.value);
     let p = &item.properties;
     [
@@ -2027,5 +2037,42 @@ mod tests {
         );
         assert!(!p.drop_lowest_tier().is_empty());
         assert_eq!(on(&p), ["+30% total Elemental Resistance"]);
+    }
+
+    /// Some rings and amulets change how many modifiers fit ("-1 Prefix
+    /// Modifier allowed"), and so does a rune: a full one was offered as
+    /// having room.
+    #[test]
+    fn empty_modifiers_go_by_what_the_base_allows() {
+        let empty = |base: &str, more: &str| -> Vec<String> {
+            let text = format!(
+                "Item Class: Rings\nRarity: Rare\nDoom Loop\n{base}\n--------\nItem Level: 80\n\
+                 --------\n{more}\
+                 {{ Prefix Modifier \"Hale\" (Tier: 1) }}\n+20 to maximum Life\n\
+                 {{ Prefix Modifier \"Beryl\" (Tier: 1) }}\n+20 to maximum Mana\n\
+                 {{ Suffix Modifier \"of the Brute\" (Tier: 1) }}\n+10 to Strength\n"
+            );
+            let item = crate::parse(&text).unwrap();
+            assert_eq!(item.mods.iter().filter(|m| m.affix.is_some()).count(), 3);
+            plan(&text)
+                .stats
+                .into_iter()
+                .filter(|s| s.text.contains(" Empty "))
+                .map(|s| s.text)
+                .collect()
+        };
+        assert_eq!(
+            empty("Ruby Ring", ""),
+            ["1 Empty Prefix Modifier", "2 Empty Suffix Modifiers"]
+        );
+        // By the base's name, and by the line on the item.
+        assert_eq!(empty("Gloam Ring", ""), ["3 Empty Suffix Modifiers"]);
+        let own = "-1 Prefix Modifier allowed (implicit)\n--------\n";
+        assert_eq!(empty("Ruby Ring", own), ["2 Empty Suffix Modifiers"]);
+        let rune = "+1 Suffix Modifier allowed (rune)\n--------\n";
+        assert_eq!(
+            empty("Ruby Ring", rune),
+            ["1 Empty Prefix Modifier", "3 Empty Suffix Modifiers"]
+        );
     }
 }

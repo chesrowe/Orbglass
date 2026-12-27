@@ -93,15 +93,17 @@ pub enum Extra {
     Socket,
     /// Up to 10% quality, up or down (not simulated).
     Quality,
-    /// Rings, amulets, belts and quivers take no socket.
+    /// Nothing that has no rune sockets gains one: jewellery, quivers and
+    /// Bejewelled swords.
     Nothing,
 }
 
 impl Extra {
-    /// By the game's item class name.
-    pub fn of(class: &str) -> Extra {
+    /// By the game's item class name and the most rune sockets it holds
+    /// ([`super::orbs::Sockets::max`]).
+    pub fn of(class: &str, sockets: u32) -> Extra {
         match class {
-            "Rings" | "Amulets" | "Belts" | "Quivers" => Extra::Nothing,
+            _ if sockets == 0 => Extra::Nothing,
             "Wands" | "Staves" | "Sceptres" => Extra::Quality,
             _ => Extra::Socket,
         }
@@ -132,7 +134,12 @@ impl Outcome {
 /// A Vaal Orb's outcomes on an item of `class`, each with its chance in
 /// percent: `unique` for a unique, `no_nothing` with an Omen of
 /// Corruption.
-pub fn vaal_outcomes(class: &str, unique: bool, no_nothing: bool) -> Vec<(Outcome, f64)> {
+pub fn vaal_outcomes(
+    class: &str,
+    sockets: u32,
+    unique: bool,
+    no_nothing: bool,
+) -> Vec<(Outcome, f64)> {
     let mut groups: Vec<Vec<Outcome>> = Vec::new();
     if !no_nothing {
         groups.push(vec![Outcome::NoChange]);
@@ -143,7 +150,7 @@ pub fn vaal_outcomes(class: &str, unique: bool, no_nothing: bool) -> Vec<(Outcom
         vec![Outcome::Reroll(1), Outcome::Reroll(2), Outcome::Reroll(3)]
     });
     groups.push(vec![Outcome::Enchant]);
-    groups.push(vec![Outcome::Extra(Extra::of(class))]);
+    groups.push(vec![Outcome::Extra(Extra::of(class, sockets))]);
     let each = 100.0 / groups.len() as f64;
     groups
         .iter()
@@ -165,20 +172,20 @@ mod tests {
 
     #[test]
     fn a_vaal_orb_has_four_even_outcomes_and_the_omen_takes_one_away() {
-        let ring = vaal_outcomes("Rings", false, false);
+        let ring = vaal_outcomes("Rings", 0, false, false);
         let total: f64 = ring.iter().map(|(_, c)| c).sum();
         assert!((total - 100.0).abs() < 1e-9);
         assert_eq!(ring[0], (Outcome::NoChange, 25.0));
         assert!((ring[1].1 - 25.0 / 3.0).abs() < 1e-9);
         assert_eq!(ring.last().unwrap().0, Outcome::Extra(Extra::Nothing));
-        let omen = vaal_outcomes("Body Armours", false, true);
+        let omen = vaal_outcomes("Body Armours", 2, false, true);
         assert!(!omen.iter().any(|(o, _)| *o == Outcome::NoChange));
         assert!(
             (omen.iter().find(|(o, _)| *o == Outcome::Enchant).unwrap().1 - 100.0 / 3.0).abs()
                 < 1e-9
         );
         assert_eq!(omen.last().unwrap().0, Outcome::Extra(Extra::Socket));
-        let unique = vaal_outcomes("Wands", true, false);
+        let unique = vaal_outcomes("Wands", 1, true, false);
         assert!(unique.contains(&(Outcome::Values, 25.0)));
         assert!(unique.contains(&(Outcome::Extra(Extra::Quality), 25.0)));
     }

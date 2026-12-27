@@ -158,14 +158,13 @@ impl QueryPlan {
 /// Fractured items stay too (see the module's notes).
 pub fn applies(item: &ParsedItem, category: Option<&str>) -> bool {
     let f = &item.flags;
-    let finished = f.corrupted || f.mirrored || f.sanctified || f.unmodifiable;
     let Some(c) = category else {
         return false;
     };
     matches!(item.rarity, Rarity::Magic | Rarity::Rare)
         && !f.unidentified
         && !f.fractured
-        && !finished
+        && !f.finished()
         && !["map.", "sanctum.", "flask."]
             .iter()
             .any(|p| c.starts_with(p))

@@ -5,10 +5,11 @@
 use super::coe::CoeData;
 use super::desc::{Descriptions, Value};
 use super::forge::Mark;
-use super::orbs::{Allowed, CraftItem, Rarity, Sockets};
+use super::orbs::{CraftItem, Rarity, Sockets};
 use super::pool::{self, Entry, ItemMod};
 use super::{Affix, BaseDef, CraftData, ModDef};
 use crate::item::{self, ModKind, ParsedItem, ParsedMod};
+use crate::item_rules::Allowed;
 
 /// Why an item can't be opened in the simulator.
 pub fn refuses(item: &ParsedItem) -> Option<&'static str> {
@@ -139,19 +140,10 @@ pub fn from_parsed<'a>(
             added_sockets: 0,
             sockets: sockets_of(item),
             unique_lines: Vec::new(),
-            allowed: allowed_on(item, base),
+            allowed: Allowed::of_implicits(item, &base.name),
         },
         base,
     ))
-}
-
-/// How many more or fewer modifiers its implicit ones allow it. By its own
-/// lines, so a base a patch brings is right too; an item made up here (a new
-/// base) has none, and goes by the base.
-fn allowed_on(item: &ParsedItem, base: &BaseDef) -> Allowed {
-    let implicit = item.mods.iter().filter(|m| m.kind == ModKind::Implicit);
-    Allowed::of_lines(implicit.flat_map(|m| m.lines.iter().map(|l| l.text.as_str())))
-        .unwrap_or_else(|| Allowed::of_base(&base.name))
 }
 
 /// The copy's rune sockets and what's in them, as worked out from its
@@ -159,9 +151,11 @@ fn allowed_on(item: &ParsedItem, base: &BaseDef) -> Allowed {
 /// are kept as they are. The class's limit and category are the
 /// session's to set.
 pub(crate) fn sockets_of(item: &ParsedItem) -> Sockets {
+    let bejewelled = crate::item_rules::is_item_bejewelled(item);
     let Some(found) = crate::socketables::identify(item) else {
         return Sockets {
             known: true,
+            bejewelled,
             ..Sockets::default()
         };
     };
@@ -174,6 +168,7 @@ pub(crate) fn sockets_of(item: &ParsedItem) -> Sockets {
         known: true,
         own: found.sockets.max(filled.len() as u32),
         max: 0,
+        bejewelled,
         category: crate::socketables::category_of(item),
         filled,
         other_lines: found.unexplained,

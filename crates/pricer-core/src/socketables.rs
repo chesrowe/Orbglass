@@ -341,55 +341,6 @@ pub fn category_of(item: &ParsedItem) -> Option<String> {
     items::index().category_of_base(base).map(str::to_owned)
 }
 
-/// The most rune sockets an item of this class (the game's name: `Bows`,
-/// `Body Armours`) holds without a Vaal Orb: two on two-handed weapons and
-/// body armour, one on other weapons and armour, none on jewellery and the
-/// rest.
-pub fn max_sockets(class: &str) -> u32 {
-    const TWO: &[&str] = &[
-        "Body Armours",
-        "Bows",
-        "Crossbows",
-        "Staves",
-        "Quarterstaves",
-        "Warstaves",
-        "Two Hand Swords",
-        "Two Hand Axes",
-        "Two Hand Maces",
-        "Talismans",
-        "Traps",
-    ];
-    const ONE: &[&str] = &[
-        "Helmets",
-        "Gloves",
-        "Boots",
-        // The one class every shield but a buckler had before 1.0.1, and the
-        // three it was split into.
-        "Shields",
-        "Tower Shields",
-        "Crest Shields",
-        "Targes",
-        "Bucklers",
-        "Foci",
-        "Wands",
-        "Sceptres",
-        "Claws",
-        "Daggers",
-        "Flails",
-        "Spears",
-        "One Hand Swords",
-        "One Hand Axes",
-        "One Hand Maces",
-    ];
-    if TWO.contains(&class) {
-        2
-    } else if ONE.contains(&class) {
-        1
-    } else {
-        0
-    }
-}
-
 /// The lines socketables named add to an item of `category`, as the
 /// game's copy shows them (without ` (rune)`): each stat once, the same
 /// stat from several summed. "Bonded" effects are left out (they need a
@@ -652,6 +603,7 @@ fn adds_up<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::item_rules::sockets_of_kind as max_sockets;
 
     fn fixture(name: &str) -> ParsedItem {
         let path = format!("{}/../../fixtures/items/{name}", env!("CARGO_MANIFEST_DIR"));

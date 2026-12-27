@@ -29,6 +29,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::item_rules::{is_bejewelled, sockets_of_kind};
 use crate::trade::FetchResult;
 
 /// The lowest quality only an exceptional base drops with.
@@ -49,36 +50,15 @@ pub const MAX_AGE_TO_HIDE_OWN: Duration = Duration::from_secs(8 * 24 * 3600);
 pub const MIN_LISTINGS_TO_HIDE: u32 = 10;
 pub const MIN_SAMPLES_TO_HIDE: u32 = 3;
 
-/// Game classes that normally roll at most 2 sockets: 3 or more is
-/// exceptional. (The names the loot filter's `Class` takes, MrW's table.)
-pub const THREE_SOCKET_CLASSES: &[&str] = &[
-    "Body Armours",
-    "Bows",
-    "Crossbows",
-    "Quarterstaves",
-    "Staves",
-    "Talismans",
-    "Traps",
-    "Two Hand Maces",
-    "Two Hand Swords",
-];
-/// Classes that normally roll 1 socket: 2 or more is exceptional.
-pub const TWO_SOCKET_CLASSES: &[&str] = &[
-    "Boots",
-    "Bucklers",
-    "Crest Shields",
-    "Daggers",
-    "Foci",
-    "Gloves",
-    "Helmets",
-    "One Hand Maces",
-    "One Hand Swords",
-    "Sceptres",
-    "Spears",
-    "Targes",
-    "Tower Shields",
-    "Wands",
-];
+/// The classes the filter names whose gear normally has `most` rune sockets
+/// ([`sockets_of_kind`]): one more is exceptional.
+pub fn classes_with_sockets(most: u32) -> Vec<&'static str> {
+    super::rules::GEAR_CLASSES
+        .iter()
+        .copied()
+        .filter(|class| sockets_of_kind(class) == most)
+        .collect()
+}
 
 /// What makes a base exceptional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -210,28 +190,13 @@ pub fn newest(prices: &[Price]) -> Option<SystemTime> {
     prices.iter().filter_map(Price::scanned).max()
 }
 
-/// The socket count that makes a base of this game class exceptional
-/// (`None`: the class has no exceptional socket count).
-pub fn socket_min(class: &str) -> Option<u32> {
-    if THREE_SOCKET_CLASSES.contains(&class) {
-        Some(3)
-    } else if TWO_SOCKET_CLASSES.contains(&class) {
-        Some(2)
-    } else {
-        None
-    }
-}
-
-/// EE2's craftable category (`items::ItemInfo::category`, an older list
-/// with one `Shield` for the three shield classes) -> the socket count
-/// that is exceptional for it.
-pub fn socket_min_of_category(category: &str) -> Option<u32> {
-    match category {
-        "Body Armour" | "Bow" | "Crossbow" | "Warstaff" | "Staff" | "Talisman" | "TrapTool"
-        | "Two Hand Mace" | "Two Hand Sword" => Some(3),
-        "Boots" | "Buckler" | "Shield" | "Dagger" | "Focus" | "Gloves" | "Helmet"
-        | "One Hand Mace" | "One Hand Sword" | "Sceptre" | "Spear" | "Targe" | "Wand" => Some(2),
-        _ => None,
+/// The socket count that makes a base of this kind exceptional, by its game
+/// class or EE2's category: one more than it normally has (`None`: it has
+/// none).
+pub fn socket_min(kind: &str) -> Option<u32> {
+    match sockets_of_kind(kind) {
+        0 => None,
+        most => Some(most + 1),
     }
 }
 
@@ -291,7 +256,9 @@ pub fn candidates(neversink: &str, category_of: impl Fn(&str) -> Option<String>)
         });
         if let Some(min) = category_of(&base)
             .as_deref()
-            .and_then(socket_min_of_category)
+            .and_then(socket_min)
+            // Never on a Bejewelled one: a search for nothing.
+            .filter(|_| !is_bejewelled(&base, []))
         {
             out.push(Target {
                 base,
@@ -543,6 +510,17 @@ Show # $type->other
         let got = candidates(text, |b| items.category_of_base(b).map(str::to_owned));
         assert!(got.len() > 60, "{}", got.len());
         assert!(got.iter().any(|t| t.kind == Kind::Sockets));
+    }
+
+    /// A Bejewelled sword never has rune sockets: looking for one with three
+    /// would only spend a search.
+    #[test]
+    fn no_scan_looks_for_rune_sockets_on_a_bejewelled_sword() {
+        let filter = "Show # $type->exotic->exceptional $tier->any\n\
+                      BaseType \"Corroded Longsword\" \"Twilight Longsword\"\n";
+        let found = candidates(filter, |_| Some("Two Hand Sword".into()));
+        let of = |base: &str| found.iter().filter(|t| t.base == base).count();
+        assert_eq!((of("Corroded Longsword"), of("Twilight Longsword")), (2, 1));
     }
 
     #[test]
