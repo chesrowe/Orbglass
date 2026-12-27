@@ -522,8 +522,12 @@ fn the_optimizer_makes_rares() {
     assert!(info.moves.iter().all(|m| m.kind == "rare"));
     for rare in &rares {
         println!("{}\n", rare.game_text());
-        let count = |k: &str| rare.mods.iter().filter(|m| m.kind == k).count();
-        assert!(count("prefix") <= 3 && count("suffix") <= 3, "{rare:?}");
+        let count = |k: &str| rare.mods.iter().filter(|m| m.kind == k).count() as i32;
+        // Three of each, but for the bases that say otherwise: a Penumbra
+        // Ring takes five prefixes and one suffix.
+        let room = pricer_core::craft::orbs::Allowed::of_base(&rare.base);
+        assert!(count("prefix") <= 3 + room.prefixes, "{rare:?}");
+        assert!(count("suffix") <= 3 + room.suffixes, "{rare:?}");
         assert!(rare.level <= level, "{rare:?} for level {level}");
         let item = pricer_core::parse(&rare.game_text()).unwrap();
         assert_eq!(item.base_type.as_deref(), Some(rare.base.as_str()));
