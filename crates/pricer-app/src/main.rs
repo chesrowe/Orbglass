@@ -2519,7 +2519,7 @@ fn slot_budget(s: &str) -> Result<(String, f64), String> {
 /// (PoB's base types, checked against the list it knows, so a typo is
 /// told at once rather than leaving the slot empty).
 fn slot_kind(s: &str) -> Result<(String, Vec<String>), String> {
-    use pricer_core::optimize::{ANY_KIND, WEAPON_KINDS};
+    use pricer_core::optimize::{ANY_KIND, weapon_kinds};
     let (slot, kinds) = s
         .split_once('=')
         .ok_or_else(|| format!("expected SLOT=KINDS, got {s:?}"))?;
@@ -2534,16 +2534,15 @@ fn slot_kind(s: &str) -> Result<(String, Vec<String>), String> {
         if k.eq_ignore_ascii_case(ANY_KIND) {
             return Ok((slot.to_owned(), vec![ANY_KIND.to_owned()]));
         }
-        let known = WEAPON_KINDS
-            .iter()
+        let known = weapon_kinds()
             .find(|w| w.eq_ignore_ascii_case(k))
             .ok_or_else(|| {
                 format!(
                     "{k:?} isn't a kind PoB knows; kinds: any, {}",
-                    WEAPON_KINDS.join(", ")
+                    weapon_kinds().collect::<Vec<_>>().join(", ")
                 )
             })?;
-        out.push((*known).to_owned());
+        out.push(known.to_owned());
     }
     if out.is_empty() {
         return Err(format!("no kinds named in {s:?}"));

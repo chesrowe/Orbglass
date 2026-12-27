@@ -567,6 +567,17 @@ function LoadModule(name, ...)
 		patch_Item(common.classes.Item)
 	elseif name == "Classes/ItemsTab.lua" and common.classes.ItemsTab then
 		patch_ItemsTab(common.classes.ItemsTab)
+	elseif name:find("^Data/Bases/") and type(r[1]) == "function" then
+		-- Kinds of base the game doesn't have yet are taken out as PoB reads
+		-- them, before anything (the optimizer, the Trader, the lists of
+		-- bases) can offer one.
+		local add = r[1]
+		r[1] = function(bases, ...)
+			add(bases, ...)
+			for id, base in pairs(bases) do
+				if (POE2_PRICER_NOT_IN_GAME or {})[base.type] then bases[id] = nil end
+			end
+		end
 	elseif name == "Classes/PassiveSpec.lua" and common.classes.PassiveSpec then
 		patch_PassiveSpec(common.classes.PassiveSpec)
 	elseif name == "Data/SkillStatMap.lua" and type(r[1]) == "function" then
@@ -1743,6 +1754,7 @@ function hands.kinds(b, slot)
 	local out = setmetatable({}, { __jsontype = "array" })
 	if not slot.slotName:match("^Weapon %d") or slot.parentSlot then return out end
 	for _, kind in ipairs(hands.order) do
+		-- (No blank: a kind the game doesn't have, LoadModule took its bases.)
 		local blank = hands.blanks(kind, 100)[1]
 		if blank and b.itemsTab:IsItemValidForSlot(blank, slot.slotName) then out[#out + 1] = kind end
 	end

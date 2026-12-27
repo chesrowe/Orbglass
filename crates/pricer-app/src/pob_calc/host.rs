@@ -188,6 +188,8 @@ fn install_search_parts(lua: &mlua::Lua) -> mlua::Result<()> {
 /// `POE2_PRICER_KALGUURAN_SUPPORTS`: the supports the game counts towards its
 /// "Kalguuran Support Gem Limit", by name. PoB's gem data doesn't tell them
 /// from the rest; the app's item list does.
+/// `POE2_PRICER_NOT_IN_GAME`: the kinds of base PoB has and the game doesn't
+/// yet ([`pricer_core::items::NOT_IN_GAME`]).
 fn install_gem_lists(lua: &mlua::Lua) -> mlua::Result<()> {
     let list = lua.create_table()?;
     for name in pricer_core::kalguuran::names() {
@@ -195,7 +197,12 @@ fn install_gem_lists(lua: &mlua::Lua) -> mlua::Result<()> {
             list.set(name, true)?;
         }
     }
-    lua.globals().set("POE2_PRICER_KALGUURAN_SUPPORTS", list)
+    lua.globals().set("POE2_PRICER_KALGUURAN_SUPPORTS", list)?;
+    let kinds = lua.create_table()?;
+    for kind in pricer_core::items::NOT_IN_GAME {
+        kinds.set(*kind, true)?;
+    }
+    lua.globals().set("POE2_PRICER_NOT_IN_GAME", kinds)
 }
 
 /// The patches, and the names of those turned off (from the environment

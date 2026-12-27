@@ -10,7 +10,8 @@ You have been wrong about these before, or are likely to be, because they are ne
 - The same support gem can be in several skills at once, with two exceptions that are one copy per character: Lineage supports, and supports that give you something for as long as a persistent skill is on (Clarity, Vitality, Precision...).
 - A skill can't have two supports of one Category, and a support can have more than one Category: Burst Nova is both "Additional Projectiles" and "Nova Projectiles", so it goes with neither [[Multishot I]] nor Nova Projectiles.
 - Kalguuran supports (Runic Infusion, Scouring Flame, Fist Of Kalguur...) are limited over the whole character by its level: 1 from level 1, 2 from 17, 3 from 33, 4 from 45, 5 from 65, 6 from 80.
-- What an off hand can hold depends on the main hand. A claw goes only with another claw: no shield, focus or sceptre beside it. Flails, spears and wands can't be dual wielded, and nobody holds two sceptres. A quiver goes only with a bow.
+- What an off hand can hold depends on the main hand. A claw goes only with another claw: no shield, focus or sceptre beside it. Spears and wands can't be dual wielded, and nobody holds two sceptres. A quiver goes only with a bow.
+- There are no flails in the game yet, though databases and guides list them (they are read out of the game's files). Never recommend one, or a passive or modifier that needs one.
 - Crafting: an item can be desecrated once, and a desecrated modifier can't be fractured. It can have one crafted modifier (an essence's), or two with [[Astrid's Creativity]] in it. A Bejewelled item can't gain rune sockets. An item with a Fractured modifier takes no Forgemark.
 - Two charms of the same type never act at the same time.
 - An item or gem works only if the character meets its level, Strength, Dexterity and Intelligence. A new item can also take away attributes, resistances or Spirit that the rest of the build needs, so look at those before you recommend it.

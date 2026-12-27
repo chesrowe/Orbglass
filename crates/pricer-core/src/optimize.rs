@@ -89,12 +89,21 @@ pub fn balance_words(dps: u32, label: &str) -> String {
 /// In [`OptimizeRequest::slot_kinds`]: any kind PoB lets the slot hold.
 pub const ANY_KIND: &str = "any";
 
-/// The kinds a weapon slot can be locked to, as PoB up to 0.27 named its base
+/// The kinds a weapon slot can be locked to: [`WEAPON_KINDS`] without what
+/// the game doesn't have yet.
+pub fn weapon_kinds() -> impl Iterator<Item = &'static str> {
+    WEAPON_KINDS
+        .iter()
+        .copied()
+        .filter(|k| !crate::items::NOT_IN_GAME.contains(k))
+}
+
+/// Every kind a weapon slot could be locked to, as PoB up to 0.27 named its base
 /// types: what the window offers. One-handed weapons first (main hand or
 /// a second one), then off-hand only, then two-handed. PoB 0.28 split
 /// Shield and Staff up; the names stay, as saved requests hold them, and
 /// the driver (`hands.type`) puts PoB's new types under them.
-pub const WEAPON_KINDS: &[&str] = &[
+const WEAPON_KINDS: &[&str] = &[
     "Dagger",
     "Claw",
     "One Hand Sword",
