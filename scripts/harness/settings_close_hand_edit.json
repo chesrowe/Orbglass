@@ -1,0 +1,19 @@
+{
+  "about": "A league written in config.toml by hand while the Settings are open stays when they are closed with nothing changed in them, also after the app has saved something of its own (a star).",
+  "steps": [
+    "settings",
+    {"wait": "ready"},
+    {"edit_config_file": {"league": "Hand Edited League"}},
+    {"market": "Omens"},
+    {"wait": "ready"},
+    {"click": {"label": "Star", "nth": 0}},
+    {"expect_state": {"path": "/config/league", "equals": "Hand Edited League"}},
+    "close_window",
+    {"window": "General"},
+    {"wait_ms": 1000},
+    {"close_real_window": "Settings"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/config/league", "equals": "Hand Edited League"}},
+    {"expect_state": {"path": "/config_file/league", "equals": "Hand Edited League"}}
+  ]
+}

@@ -1571,8 +1571,6 @@ pub(super) mod tests {
         assert_eq!(ids(1, &rolls), ["middle", "high"]);
     }
 
-    /// One orb in four gives the modifier, and only another base another
-    /// try: (1 + 2) x 4, less the base that is there.
     /// Ches's dagger, item level 67, has an essence's modifier of level 72:
     /// an essence adds its own whatever the item's level, an orb doesn't.
     #[test]
@@ -1610,6 +1608,8 @@ pub(super) mod tests {
         );
     }
 
+    /// One orb in four gives the modifier, and only another base another
+    /// try: (1 + 2) x 4, less the base that is there.
     #[test]
     fn one_try_in_four_costs_four_tries() {
         let kit = kit(&[("Chaos1", 100), ("Kill1", 300)]);

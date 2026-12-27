@@ -3779,7 +3779,10 @@ impl App {
             }
         }
         if let Some(settings) = &mut self.settings {
-            change(&mut settings.config);
+            // With what the file had been edited to: closing the Settings saves
+            // whatever in them differs from the app's.
+            settings.config =
+                crate::config_file::open_settings_after(&settings.config, &before, &config, change);
         }
         crate::pob_calc::set_patches_off(&config.pob_patches_off);
         *self.shared.config.lock().unwrap() = config.clone();
