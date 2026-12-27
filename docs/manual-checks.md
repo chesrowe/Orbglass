@@ -265,6 +265,11 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       that is gone opens on the nearest one. It also opens at the size it
       was last resized to (`market_window_width`/`_height`). Minimizing or
       maximizing it doesn't change where it opens or its size.
+- [ ] Fold two windows and stack their bars low on the screen. Open each
+      out and fold it again, then close and open each: the bars are where
+      they were left. (Harness, `window_fold_place`, for one window.)
+- [ ] Ask Claude opens where it was last left, also after a restart
+      (`ask_window_x`/`_y`).
 - [ ] The menu button is the game's HUD menu button
       (`ingame/hud/4k/menu*`) inside its ornate gold surround (cut from
       `pbrtextures/hud/kbm/hud_l_front_albedo` at 822, 221, 122x68, the
@@ -727,6 +732,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       says "dragging" when a drag starts and "dropped" where it ends. If it
       still doesn't move and the log has no "dragging", egui never saw the
       drag start. (The panel's title drag got the same fix; not reported yet.)
+- [ ] Closing the Settings saves them (2026-12-27): tick "Boss timer runs by
+      itself (new)" without pressing Save, close the window with its x, open
+      it again: still ticked.
 - [ ] The Settings window draws (it, and the market window, are extra
       windows like the panel; their drawing has only been seen in `preview`
       pictures, not on a screen).
@@ -1262,6 +1270,8 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `shop`) With nobody signed in it asks whose shop; then the
       made-up shop's three items come up judged, an item that left is asked
       about, and a reading that failed takes nothing for gone.
+- [ ] (Harness, `shop_by_hand`) With "Price them by itself" off, the shop is
+      listed and nothing is priced until an item's "Price it" is pressed.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every
       item you have for sale on instant buyout, nobody else's, and nothing
       from a tab priced for whispers.

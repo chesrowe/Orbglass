@@ -149,6 +149,11 @@ impl Fold {
         }
     }
 
+    /// Folds the window or opens it out, as its arrow does (a harness run's).
+    pub fn toggle(&mut self) {
+        self.folded = !self.folded;
+    }
+
     /// Opens the window out: something is to be shown in it.
     pub fn open_out(&mut self) {
         self.folded = false;

@@ -514,7 +514,7 @@ impl Maker {
         if self.base_asked.is_some() || matches!(self.buy, Buy::Asking(_)) || self.working() {
             return None;
         }
-        let goal = self.goal(kit).filter(|g| g.impossible(kit).is_none())?;
+        let goal = self.goal(kit)?;
         let blank = making::checked(&base, self.item_level).ok()?;
         self.count += 1;
         // What one costs to buy first: it may settle the question.
@@ -525,7 +525,8 @@ impl Maker {
             self.buy = Buy::Asking(self.count);
             return Some(Ask::Buy(self.count, Box::new(item)));
         }
-        if self.base_cost.is_none() {
+        // What can't be made can still be bought; only its base is no use.
+        if self.base_cost.is_none() && goal.impossible(kit).is_none() {
             self.base_asked = Some(self.count);
             return Some(Ask::Price(self.count, Box::new(blank)));
         }
@@ -538,8 +539,9 @@ impl Maker {
             || self.base_asked.is_some()
             || matches!(self.buy, Buy::Asking(_))
             || (!self.picks.is_empty()
-                && self.answer.as_ref().is_none_or(|a| a.cannot.is_none())
-                && (self.buy == Buy::NotAsked || self.base_cost.is_none()))
+                && (self.buy == Buy::NotAsked
+                    || (self.base_cost.is_none()
+                        && self.answer.as_ref().is_none_or(|a| a.cannot.is_none()))))
     }
 
     pub fn wake(&self) -> Option<Duration> {
@@ -876,6 +878,32 @@ mod tests {
         m.tick(&kit, "Ctrl+D", || {});
         assert_eq!(m.picks, ["Life1"]);
         assert_eq!(m.not_copied, ["+80 to Chaos Resistance"]);
+    }
+
+    /// Buying one is priced all the same where no way to make it is known: it
+    /// showed as being looked up for ever.
+    #[test]
+    fn an_item_nothing_known_makes_can_still_be_bought() {
+        let mut kit = kit();
+        for m in &mut Arc::get_mut(&mut kit).unwrap().data.mods {
+            m.level = 72;
+        }
+        let mut m = Maker::new(Duration::ZERO);
+        m.open = true;
+        m.bring(ring(67, ""));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))));
+        m.costs_answered(Ok((costs(), rates())));
+        settle(&mut m, &kit);
+        assert!(m.answer.as_ref().unwrap().cannot.is_some());
+        assert!(!m.settled());
+        let Some(Ask::Buy(n, _)) = m.ask(&kit) else {
+            panic!("no price asked");
+        };
+        m.price_answered(n, Ok(Some(worth(30.0))));
+        assert_eq!(m.buy, Buy::Found(Some(30.0)));
+        assert_eq!(m.ask(&kit), None);
+        assert!(m.settled());
     }
 
     /// Nothing can be made of a Normal ring when none of the orbs that begin

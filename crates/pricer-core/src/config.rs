@@ -92,6 +92,9 @@ pub struct Config {
     /// Whose shop the Market's My shop tab shows (`Name#1234`); empty: the
     /// account signed in.
     pub shop_account: String,
+    /// Whether the shop's items are priced one after another by themselves
+    /// while the tab is open; off, only the one pressed for is.
+    pub shop_auto_price: bool,
     /// Where the Progress window opens, and its size.
     pub road_window_x: i32,
     pub road_window_y: i32,
@@ -102,6 +105,11 @@ pub struct Config {
     pub sheet_window_y: i32,
     pub sheet_window_width: i32,
     pub sheet_window_height: i32,
+    /// Where the Ask Claude window opens, and its size.
+    pub ask_window_x: i32,
+    pub ask_window_y: i32,
+    pub ask_window_width: i32,
+    pub ask_window_height: i32,
     /// Where the Calcs window opens, and its size.
     pub calcs_window_x: i32,
     pub calcs_window_y: i32,
@@ -338,6 +346,7 @@ impl Default for Config {
             checkup_window_width: 0,
             checkup_window_height: 0,
             shop_account: String::new(),
+            shop_auto_price: true,
             road_window_x: 500,
             road_window_y: 160,
             road_window_width: 0,
@@ -346,6 +355,10 @@ impl Default for Config {
             sheet_window_y: 120,
             sheet_window_width: 0,
             sheet_window_height: 0,
+            ask_window_x: 600,
+            ask_window_y: 140,
+            ask_window_width: 0,
+            ask_window_height: 0,
             calcs_window_x: 620,
             calcs_window_y: 100,
             calcs_window_width: 0,
@@ -601,6 +614,10 @@ const KEYS: &[(&str, &str)] = &[
         "whose shop the Market's My shop tab shows, like Name#1234; empty = the account signed in to GGG",
     ),
     (
+        "shop_auto_price",
+        "price what's in your shop by itself while the My shop tab is open; false = only an item you press",
+    ),
+    (
         "road_window_x",
         "where the Progress window opens (pixels); move it to change",
     ),
@@ -620,6 +637,16 @@ const KEYS: &[(&str, &str)] = &[
         "its size (pixels; 0 = its own); resize it to change",
     ),
     ("sheet_window_height", ""),
+    (
+        "ask_window_x",
+        "where the Ask Claude window opens (pixels); move it to change",
+    ),
+    ("ask_window_y", ""),
+    (
+        "ask_window_width",
+        "its size (pixels; 0 = its own); resize it to change",
+    ),
+    ("ask_window_height", ""),
     (
         "calcs_window_x",
         "where the Calcs window opens (pixels); move it to change",
@@ -1309,6 +1336,7 @@ mod tests {
             checkup_window_width: 440,
             checkup_window_height: 640,
             shop_account: "Me#1234".into(),
+            shop_auto_price: false,
             road_window_x: 45,
             road_window_y: 65,
             road_window_width: 390,
@@ -1317,6 +1345,10 @@ mod tests {
             sheet_window_y: 60,
             sheet_window_width: 360,
             sheet_window_height: 800,
+            ask_window_x: 50,
+            ask_window_y: 70,
+            ask_window_width: 530,
+            ask_window_height: 690,
             calcs_window_x: 60,
             calcs_window_y: 80,
             calcs_window_width: 560,

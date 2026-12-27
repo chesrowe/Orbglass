@@ -169,8 +169,8 @@ impl Wanted {
 }
 
 impl Goal {
-    /// Why no crafting makes it, in words for the player; `None` when some
-    /// might.
+    /// Why the app knows no way to make it, in words for the player; `None`
+    /// when some craft might.
     pub fn impossible(&self, kit: &Kit) -> Option<String> {
         if self.wanted.is_empty() {
             return Some("Pick at least one modifier".into());
@@ -187,19 +187,34 @@ impl Goal {
             if self.wanted[..i].iter().any(same) {
                 return Some("Two of these modifiers never come on one item".into());
             }
+            // An essence adds its own modifier whatever the item's level
+            // (Ches's dagger, item level 67, has one of level 72); only what
+            // is rolled at random is held to it.
+            let given = |id: &str| {
+                kit.coe
+                    .essences
+                    .iter()
+                    .flat_map(|e| kit.coe.essence_mods(e, &self.base.id))
+                    .any(|m| m == id)
+            };
             let level = w
                 .mods
                 .iter()
                 .filter_map(|id| kit.find(id))
-                .map(|m| m.level)
+                .map(|m| if given(&m.id) { 0 } else { m.level })
                 .min();
             match level {
                 Some(level) if level > self.item_level => {
+                    let named = kit
+                        .find(&w.least)
+                        .map_or_else(String::new, |m| super::making_words::line(m, kit));
                     return Some(format!(
-                        "One of these modifiers needs item level {level} or more"
+                        "As far as the app knows, \"{named}\" needs item level {level} or more."
                     ));
                 }
-                None => return Some("One of these modifiers can't be crafted".into()),
+                None => {
+                    return Some("The app doesn't know what adds one of these modifiers.".into());
+                }
                 _ => {}
             }
         }
@@ -1558,6 +1573,43 @@ pub(super) mod tests {
 
     /// One orb in four gives the modifier, and only another base another
     /// try: (1 + 2) x 4, less the base that is there.
+    /// Ches's dagger, item level 67, has an essence's modifier of level 72:
+    /// an essence adds its own whatever the item's level, an orb doesn't.
+    #[test]
+    fn an_essences_modifier_needs_no_item_level() {
+        use crate::craft::CurrencyDef;
+        use crate::craft::coe::CoeEssence;
+        let mut kit = kit(&[("Life1", 100), ("Kill1", 100)]);
+        for id in ["Chaos1", "Kill1"] {
+            kit.data.mods.iter_mut().find(|m| m.id == id).unwrap().level = 72;
+        }
+        let item = "Metadata/Items/Currency/Essence";
+        kit.data.essences.push(CurrencyDef {
+            id: item.into(),
+            name: "Essence of Ruin".into(),
+            text: String::new(),
+        });
+        kit.coe.essences.push(CoeEssence {
+            item: item.into(),
+            removes: false,
+            mods: [(1, vec!["Chaos1".to_owned()])].into(),
+        });
+        let at_67 = |wanted: &str| Goal {
+            item_level: 67,
+            ..goal(&kit, &[wanted])
+        };
+        let g = at_67("Chaos1");
+        assert_eq!(g.impossible(&kit), None);
+        let costs = costs(&[("Orb of Transmutation", 1.0), ("Essence of Ruin", 1.0)]);
+        let ways = make(&kit, &g, &g.fresh(), &costs, 2.0).unwrap();
+        assert!(ways[0].uses.iter().any(|(n, _)| n == "Essence of Ruin"));
+        let why = at_67("Kill1").impossible(&kit).unwrap();
+        assert!(
+            why.contains("72") && why.contains("Life gained on Kill"),
+            "{why}"
+        );
+    }
+
     #[test]
     fn one_try_in_four_costs_four_tries() {
         let kit = kit(&[("Chaos1", 100), ("Kill1", 300)]);

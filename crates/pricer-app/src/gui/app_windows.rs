@@ -562,11 +562,37 @@ impl App {
             }
         }
         // A preview or harness run shows it in the panel.
-        if !self.ask.open || self.preview.is_some() || self.harness.is_some() {
+        if !self.ask.open || self.in_panel() {
             return;
         }
         ask::window(ctx, &mut self.ask, &mut self.ask_window.fold);
         self.ask_window.follow_fold(ask::WINDOW_TITLE);
+        // Where it was left, as the others: it came up wherever Windows put
+        // it (Ches, 2026-12-27).
+        let config = self.config();
+        let saved = [
+            config.ask_window_x,
+            config.ask_window_y,
+            config.ask_window_width,
+            config.ask_window_height,
+        ];
+        let saved = self.for_run(ask::WINDOW_TITLE, saved);
+        let open = self.ask.open;
+        let kept = self
+            .ask_window
+            .keep(open, ask::WINDOW_TITLE, saved, None, (0, 0));
+        if let Some([x, y, w, h]) = kept {
+            self.note_run_place(ask::WINDOW_TITLE, [x, y, w, h]);
+            self.change_config("where the Ask Claude window is", |c| {
+                c.ask_window_x = x;
+                c.ask_window_y = y;
+                c.ask_window_width = w;
+                c.ask_window_height = h;
+            });
+        }
+        if self.ask_window.busy() {
+            ctx.request_repaint();
+        }
         if !self.ask_iconed
             && let Some(window) = win::find(ask::WINDOW_TITLE)
         {
@@ -1651,20 +1677,15 @@ impl App {
         if config.alert_move_pct > 0 && !config.market_favourites.is_empty() {
             ctx.request_repaint_after(ALERT_WAKE);
         }
-        let mut saved = [
+        let saved = [
             config.market_window_x,
             config.market_window_y,
             config.market_window_width,
             config.market_window_height,
         ];
-        if self.harness.is_some() {
-            // On the run's own screen, not in the user's way.
-            [saved[0], saved[1]] = [self.stage.0 + 40, self.stage.1 + 40];
-        }
         if self.market.open
             && let Some(used) = market::window(
                 ctx,
-                (saved[0], saved[1]),
                 &mut self.market,
                 &mut self.icons,
                 &mut self.market_window.fold,
@@ -1721,6 +1742,7 @@ impl App {
         };
         let league = config.league.trim().to_owned();
         self.market.shop.configure(account, &league);
+        self.market.shop.auto = config.shop_auto_price;
         for (press, reply) in presses {
             let how = self.market.shop.press(&press);
             self.phone.answer(reply, how);

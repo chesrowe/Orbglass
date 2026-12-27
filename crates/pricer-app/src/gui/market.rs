@@ -186,6 +186,8 @@ pub enum MarketUse {
     Open(String),
     /// Show this account's shop (empty: the one signed in).
     ShopAccount(String),
+    /// My shop: whether its items are priced by themselves.
+    ShopAutoPrice(bool),
     /// Show this row's prices by day (`market::favourite_key`).
     ShowChart(String),
     /// Put this search on the clipboard, for the game's search box.
@@ -704,24 +706,22 @@ impl Market {
 /// The Market window's title (found by it, to give it the exe's icon).
 pub const WINDOW_TITLE: &str = "Market at a glance";
 
-/// The market window, when open, at `at` (its top left in screen pixels;
-/// the app puts it there exactly once it exists). Closing it sets `m.open`
-/// false. `shot`: a harness run wants its picture there.
+/// The market window, when open (the app puts it where it was left once it
+/// exists, as every window: `Placed`). Closing it sets `m.open` false.
+/// `shot`: a harness run wants its picture there.
 pub fn window(
     ctx: &egui::Context,
-    at: (i32, i32),
     m: &mut Market,
     icons: &mut Icons,
     fold: &mut super::title_bar::Fold,
     shot: Option<&super::shell::WindowShot>,
 ) -> Option<MarketUse> {
-    // The builder takes points (scaled by the UI scale): near enough on a
-    // monitor of another scale, and corrected in pixels when it is found.
-    let ppp = ctx.pixels_per_point().max(0.1);
+    // No place here: egui moves the window whenever the builder's changes,
+    // so each place saved would move it again, and wrongly on a monitor of
+    // another scale than the panel's.
     let builder = super::title_bar::undecorated(egui::ViewportBuilder::default())
         .with_title(WINDOW_TITLE)
         .with_always_on_top()
-        .with_position([at.0 as f32 / ppp, at.1 as f32 / ppp])
         // Its six tabs in one row, the picture on each.
         .with_inner_size([700.0, 720.0])
         .with_min_inner_size(fold.least([360.0, 300.0]));

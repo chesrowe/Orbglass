@@ -564,6 +564,10 @@ whispers is left out.
   is changed in the game, in your shop tab: the app only looks.
 - **Compare** opens the trade search the item was priced by, and **Price
   again** prices it now.
+- **Price them by itself** is on to begin with. Untick it and the app looks no
+  prices up on its own: your items are still listed, what left is still asked
+  about, and **Price it** or **Price again** prices the one you press. Prices
+  found before stay, with how old they are.
 - An item the trade site won't search for says why, and the others go on.
   "Worth roughly" means the prices found are few, far apart, or cut short
   (the site stops counting at 10,000 matches); "Can't tell" means they are
@@ -871,6 +875,11 @@ left out, which the window says. The chances are Craft of Exile's estimates. Not
 Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens the
 simulator doesn't have (listed above). A tier is what is aimed for, not the
 roll within it.
+
+"I don't know a way to make this" is about the app, not the item: an item in
+your hands was made somehow. It says why (a modifier that needs a higher item
+level, a currency without a price), and still looks up what buying one costs.
+An essence's own modifier needs no item level; what orbs roll does.
 
 ### Crafting simulator
 
@@ -2600,6 +2609,7 @@ key (`alert_move_pct: invalid type …`).
 | `market_window_x`, `market_window_y` | `400`, `120` | Where Market at a glance opens (its top left, in pixels; kept on the nearest screen); moving the window sets them |
 | `market_window_width`, `market_window_height` | `0`, `0` | Its size in pixels (0: its own size); resizing the window sets them |
 | `shop_account` | `""` | Whose shop the Market's My shop tab shows (`Name#1234`); empty = the account signed in to GGG |
+| `shop_auto_price` | `true` | Price what's in your shop by itself while the My shop tab is open; `false` = only an item you press |
 | `character_window_x`, `character_window_y`, `character_window_width`, `character_window_height` | `420`, `90`, `0`, `0` | Where the My character window opens and its size, in pixels (0: its own size); saved when you move or resize it |
 | `sheet_sidebar` | `true` | Show the character's stats beside My character's tabs |
 | `upgrades_window_x`, `upgrades_window_y`, `upgrades_window_width`, `upgrades_window_height` | `700`, `120`, `0`, `0` | The same for the Upgrades window |
@@ -2612,6 +2622,7 @@ key (`alert_move_pct: invalid type …`).
 | `recap_hotkey` | `"F8"` | The key that takes that picture, held only while the note asks for it; empty = only the note's button |
 | `omen_reminders` | `true` | Remind on screen when no Omen of Amelioration is ticked as active, and after a death that used one up or had none (the Road to 100's "Remind me on screen") |
 | `sheet_window_x`, `sheet_window_y`, `sheet_window_width`, `sheet_window_height` | `580`, `120`, `0`, `0` | The same for the Character window |
+| `ask_window_x`, `ask_window_y`, `ask_window_width`, `ask_window_height` | `600`, `140`, `0`, `0` | The same for Ask Claude |
 | `calcs_window_x`, `calcs_window_y`, `calcs_window_width`, `calcs_window_height` | `620`, `100`, `0`, `0` | The same for the Calcs window |
 | `rotation_window_x`, `rotation_window_y`, `rotation_window_width`, `rotation_window_height` | `640`, `120`, `0`, `0` | The same for the Skill rotation window |
 | `pob_config_window_x`, `pob_config_window_y`, `pob_config_window_width`, `pob_config_window_height` | `660`, `80`, `0`, `0` | The same for the Configuration window |
