@@ -15,8 +15,6 @@
     {"wait_ms": 300},
     {"wait": "ready"},
     {"expect_state": {"path": "/items/finder/count", "equals": 1}},
-    {"scroll": [0, -800]},
-    {"wait_ms": 300},
     {"hover": "Wear"},
     {"wait_ms": 600},
     {"expect_text": "No slot of the build's for it"},
