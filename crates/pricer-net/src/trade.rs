@@ -55,6 +55,12 @@ pub const ITEMS_PATH: &[&str] = &["api", "trade2", "data", "items"];
 
 /// The longest a request may wait for the rate limit before it is refused.
 pub const MAX_WAIT: Duration = Duration::from_secs(10);
+/// The most one price check sends (CLAUDE.md, rule 8: three searches, and
+/// fetches of ten up to a hundred listings): what everything that isn't a
+/// price check leaves free of the site's limits, so that a press of the
+/// hotkey always finds room.
+pub const CHECK_SEARCHES: u32 = 3;
+pub const CHECK_FETCHES: u32 = 10;
 /// How long a search's or fetch's result is reused: a check of the same
 /// item (or a press of Search with the same filters) within it sends
 /// nothing. Ten minutes since 2026-12-19, as mrw-overlay-poe2 keeps its own
@@ -142,6 +148,18 @@ pub enum Policy {
 }
 
 impl Policy {
+    /// What a 429 without any rules stops: everything asked of the trade
+    /// site but the whisper endpoint, which has a limit of its own and whose
+    /// press the player is waiting for.
+    const WHOLE_SITE: &[Policy] = &[
+        Policy::Search,
+        Policy::Fetch,
+        Policy::Exchange,
+        Policy::Data,
+        Policy::SessionFetch,
+        Policy::SessionSearch,
+    ];
+
     /// The policies the site counts as one with this one (itself first).
     pub fn shared(self) -> &'static [Policy] {
         match self {
@@ -200,7 +218,21 @@ fn merge_saved(
     let wall = SystemTime::now();
     for (policy, snapshot) in saved.get(base).into_iter().flatten() {
         match limiters.get_mut(policy) {
-            Some(limiter) => limiter.merge(snapshot, now, wall),
+            Some(limiter) => {
+                let before = limiter.blocked_until(now);
+                limiter.merge(snapshot, now, wall);
+                // Said, as this program's own log has no refusal to show for
+                // it. (A second's slack: the file keeps whole milliseconds.)
+                if let Some(until) = limiter.blocked_until(now)
+                    && before.is_none_or(|b| until > b + Duration::from_secs(1))
+                {
+                    tracing::info!(
+                        ?policy,
+                        wait = ?(until - now),
+                        "blocked by the trade site: another program of this app was refused"
+                    );
+                }
+            }
             None => {
                 limiters.insert(*policy, Limiter::restore(snapshot, now, wall));
             }
@@ -337,12 +369,13 @@ async fn answer(
         .and_then(|v| v.to_str().ok())
         .and_then(parse_retry_after);
     let too_many = response.status() == StatusCode::TOO_MANY_REQUESTS;
-    tracing::debug!(
+    // One line a request, always: which part of the app spent the limits
+    // couldn't be told from a player's log without it (2026-12-27).
+    tracing::info!(
         ?policy,
         status = response.status().as_u16(),
-        ?limits,
-        ?retry_after,
-        "trade response"
+        used = limits.as_ref().map(used).unwrap_or_default(),
+        "trade request"
     );
     let retry_in = {
         let now = Instant::now();
@@ -351,7 +384,21 @@ async fn answer(
             .entry(policy)
             .or_insert_with(|| policy.initial_limiter());
         if let Some(limits) = &limits {
-            limiter.update(limits, now);
+            let others = limiter.update(limits, now);
+            // The site counts by internet address. Requests of another
+            // program, or of someone sharing the address, use up the same
+            // limits, and nothing else in the log would show it.
+            if !others.is_empty() {
+                let others: Vec<String> = others
+                    .iter()
+                    .map(|(hits, period)| format!("{hits} in {} s", period.as_secs()))
+                    .collect();
+                tracing::info!(
+                    ?policy,
+                    others = others.join(", "),
+                    "the trade site counted requests this app didn't send"
+                );
+            }
         }
         if too_many {
             // Without a Retry-After, wait out the longest penalty we know of.
@@ -366,9 +413,18 @@ async fn answer(
                 now,
             );
         }
-        // A block stops the policies the site counts as this one too.
+        // A block stops the policies the site counts as this one too. One
+        // that names no rules isn't a policy's at all: it covers the whole
+        // trade site for this address. Seen in a player's log (2026-12-19 and
+        // 12-27): a search sent minutes after a refused fetch was refused
+        // with exactly what was left of the same 600 s, and so were the lists.
         if let Some(until) = limiter.blocked_until(now) {
-            for other in &policy.shared()[1..] {
+            let stopped = if too_many && limits.is_none() && policy != Policy::Whisper {
+                Policy::WHOLE_SITE
+            } else {
+                &policy.shared()[1..]
+            };
+            for other in stopped {
                 limiters
                     .entry(*other)
                     .or_insert_with(|| other.initial_limiter())
@@ -401,6 +457,23 @@ async fn answer(
     Ok(Answer { status, body })
 }
 
+/// A site's counts in short, for the log: `3/30 in 300 s, 9/600 in 21600 s`.
+fn used(limits: &crate::rate_limit::ServerLimits) -> String {
+    let counts: Vec<String> = limits
+        .rules
+        .iter()
+        .filter_map(|(rule, state)| {
+            let hits = state.as_ref()?.hits;
+            Some(format!(
+                "{hits}/{} in {} s",
+                rule.max_hits,
+                rule.period.as_secs()
+            ))
+        })
+        .collect();
+    counts.join(", ")
+}
+
 /// What the price check needs from the trade site.
 pub trait TradeClient {
     fn leagues(&self) -> impl Future<Output = Result<Vec<League>, NetError>> + Send;
@@ -412,6 +485,13 @@ pub trait TradeClient {
     ) -> impl Future<Output = Result<SearchResult, NetError>> + Send;
     /// Fetches up to [`FETCH_BATCH`] results; `null` entries are left out.
     fn fetch(
+        &self,
+        search_id: &str,
+        ids: &[String],
+    ) -> impl Future<Output = Result<Vec<FetchResult>, NetError>> + Send;
+    /// [`Self::fetch`] for what a live alert announced: only into the room
+    /// a price check leaves.
+    fn fetch_announced(
         &self,
         search_id: &str,
         ids: &[String],
@@ -535,6 +615,42 @@ impl HttpTradeClient {
         own.max(blocked)
     }
 
+    /// Waits until a request under `policy` leaves a price check's room
+    /// ([`Self::spare_wait`]), or refuses it when that takes longer than
+    /// [`MAX_WAIT`], as any request is.
+    ///
+    /// For what the player did ask for, but in bulk (the optimizer, the
+    /// Trader's "Find best", live alerts): until 2026-12-27 these took the
+    /// limits' last request, and every price check for the next minutes was
+    /// refused. Unlike the background watches they wait a short while: the
+    /// site's shortest windows empty in seconds, and giving up at once would
+    /// lose half the slots of a search.
+    async fn leave_room(&self, policy: Policy, keep: u32) -> Result<(), NetError> {
+        let until = Instant::now() + MAX_WAIT;
+        loop {
+            let wait = self.spare_wait(policy, keep);
+            if wait.is_zero() {
+                return Ok(());
+            }
+            let now = Instant::now();
+            // The site's own block is told as what it is, not as our pacing:
+            // the optimizer stops asking at the one and not at the other.
+            let blocked = blocked_until(&self.limiters.lock().unwrap(), policy, now);
+            if let Some(b) = blocked {
+                return Err(NetError::Penalized {
+                    service: SERVICE,
+                    retry_in: b - now,
+                });
+            }
+            if now + wait > until {
+                tracing::info!(?policy, retry_in = ?wait, "not sent: the rest is kept for price checks");
+                return Err(NetError::RateLimited { retry_in: wait });
+            }
+            // Looked at again after: a price check may have gone meanwhile.
+            tokio::time::sleep(wait).await;
+        }
+    }
+
     fn url(&self, segments: &[&str], last: &[&str]) -> Url {
         let mut url = self.base.clone();
         url.path_segments_mut()
@@ -590,7 +706,12 @@ impl HttpTradeClient {
             let now = Instant::now();
             now + limiter
                 .reserve(now, MAX_WAIT)
-                .map_err(|l| limited(l, SERVICE))?
+                .map_err(|l| {
+                    // Said in the log too: a player who is refused often can
+                    // send it, and it tells our own pacing from a block.
+                    tracing::info!(?policy, retry_in = ?l.retry_in, "not sent: no room in the site's limits");
+                    limited(l, SERVICE)
+                })?
         };
         let mut reservation = Reservation {
             limiters: &self.limiters,
@@ -874,6 +995,36 @@ impl HttpTradeClient {
         self.fetch_as(search_id, ids, auth).await
     }
 
+    /// [`Self::search_value`], sent only into the room a price check leaves
+    /// ([`Self::leave_room`]). An answer still kept needs no room.
+    pub async fn search_sparing(
+        &self,
+        league: &str,
+        request: &serde_json::Value,
+        bearer: Option<&Bearer>,
+    ) -> Result<SearchResult, NetError> {
+        let kept = search_key(league, &request.to_string());
+        if self.searches.lock().unwrap().get(&kept).is_none() {
+            self.leave_room(Policy::Search, CHECK_SEARCHES).await?;
+        }
+        self.search_value(league, request, bearer).await
+    }
+
+    /// [`Self::fetch_signed_in`], as [`Self::search_sparing`].
+    pub async fn fetch_sparing(
+        &self,
+        search_id: &str,
+        ids: &[String],
+        bearer: Option<&Bearer>,
+    ) -> Result<Vec<FetchResult>, NetError> {
+        let ids = &ids[..ids.len().min(FETCH_BATCH)];
+        let kept = fetch_key(search_id, ids);
+        if !ids.is_empty() && self.fetches.lock().unwrap().get(&kept).is_none() {
+            self.leave_room(Policy::Fetch, CHECK_FETCHES).await?;
+        }
+        self.fetch_signed_in(search_id, ids, bearer).await
+    }
+
     /// [`Self::search_value`], anonymous and never from memory: what the
     /// site says now. For the user's own shop, where an answer some minutes
     /// old would show what has sold since as still there, and miss a price
@@ -912,8 +1063,7 @@ impl HttpTradeClient {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let joined = ids.join(",");
-        let key = format!("{search_id}\n{joined}");
+        let key = fetch_key(search_id, ids);
         if let Some(hit) = self.fetches.lock().unwrap().get(&key) {
             return Ok(hit);
         }
@@ -1025,7 +1175,7 @@ impl HttpTradeClient {
         body: String,
         auth: Auth<'_>,
     ) -> Result<SearchResult, NetError> {
-        let key = format!("{league}\n{body}");
+        let key = search_key(league, &body);
         if let Some(hit) = self.searches.lock().unwrap().get(&key) {
             return Ok(hit);
         }
@@ -1074,12 +1224,22 @@ impl TradeClient for HttpTradeClient {
         self.fetch_as(search_id, ids, Auth::Anonymous).await
     }
 
+    async fn fetch_announced(
+        &self,
+        search_id: &str,
+        ids: &[String],
+    ) -> Result<Vec<FetchResult>, NetError> {
+        self.fetch_sparing(search_id, ids, None).await
+    }
+
     async fn fetch_live(
         &self,
         search_id: &str,
         token: &str,
         session: &Session,
     ) -> Result<Vec<FetchResult>, NetError> {
+        // A busy alert announces many, and each is a fetch of its own.
+        self.leave_room(Policy::SessionFetch, CHECK_FETCHES).await?;
         // A token is new each time: nothing to reuse, nothing kept.
         let mut url = self.url(FETCH_PATH, &[token]);
         url.query_pairs_mut()
@@ -1096,6 +1256,16 @@ impl TradeClient for HttpTradeClient {
             .await?;
         Ok(response.result.into_iter().flatten().collect())
     }
+}
+
+/// What a search's answer is kept under.
+fn search_key(league: &str, body: &str) -> String {
+    format!("{league}\n{body}")
+}
+
+/// What a fetch's answer is kept under.
+fn fetch_key(search_id: &str, ids: &[String]) -> String {
+    format!("{search_id}\n{}", ids.join(","))
 }
 
 /// The trade site's page for a search, to open in a browser.

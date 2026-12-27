@@ -91,7 +91,8 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    the listings come from at least 10 sellers, never more than 100 listings
    (EE2's ceiling). The upgrade watch and the flip finder look only when the limits leave room
    for a whole check besides (`Limiter::spare_wait`): a check never waits
-   for it. A refused or failed fetch ends the fetching; what was
+   for it. So do the optimizer, "Find best" and live alerts
+   (`HttpTradeClient::search_sparing`, `fetch_sparing`). A refused or failed fetch ends the fetching; what was
    found is kept. (The user relaxed the old 20-listing cap on 2026-12-11.)
 9. **No test reaches a live server by default.** Live checks are `#[ignore]`
    tests, run by hand with `--ignored`.

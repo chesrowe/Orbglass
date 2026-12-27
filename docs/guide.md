@@ -421,11 +421,18 @@ alerts' fetches too, and the other way round: the site counts them as one. The a
 least one request), so a request counted differently (the trade website opened
 in a browser counts against the same limits) can't earn a penalty, which lasts
 minutes. Each request counts from when its answer came, not when it was sent,
-so a slow answer can't make the next request early. The log has a "trade
-search" line per check with the requests it sent. Two waits can show: "Rate limited, try again in N s" is the app pacing
+so a slow answer can't make the next request early. Searches made in bulk (the
+optimizer's, "Find best", live alerts) stop while a whole price check still
+fits, as the app's background looks do. The log has a "trade
+search" line per check with the requests it sent, and a "trade request" line
+for every request, with what the site has counted so far. "The trade site
+counted requests this app didn't send" there means that something else on the
+same internet address uses up the limits: another tool, a browser, or, with
+some providers, other customers. Two waits can show: "Rate limited, try again in N s" is the app pacing
 itself (nothing was sent, the site is fine); "The trade site blocked requests
 ... nothing is sent for N s" is the site's own penalty, logged with everything
-the site said about its limits. A Search that is refused or fails says so
+the site said about its limits. A penalty that comes without any limits holds
+for the whole trade site, so everything asked of it waits. A Search that is refused or fails says so
 above the filters, which stay as you left them (with the listings found
 before, or poe.ninja's price after "Search exact rolls"), so Search can be
 pressed again once the wait is over.
@@ -2150,7 +2157,8 @@ picked listings' prices add up at the bottom. Each "Find best" sends at
 most three searches (a second one with a lower least weight when too few
 match, as PoB does, or a higher one when too many; fewer mods if the
 site says the search is too complex), beside the uniques', and fetches `trader_listings` (20)
-listings, ten at a time, under the same rate limits as a price check.
+listings, ten at a time, under the same rate limits as a price check, of
+which it always leaves a price check's share.
 The trade site takes these weighted searches only signed in, so they go
 with your GGG sign-in from Settings > Character import, as PoB's
 own Trader's do (nothing else is sent signed in). A sign-in made before
