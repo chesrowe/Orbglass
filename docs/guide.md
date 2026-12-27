@@ -626,7 +626,10 @@ of the game's screen when it finds one, in town or your hideout only, with
   similar items from other sellers ask clearly more. What they ask is shown
   beside it: point at a price to see that item's mods, and at the find to see
   its own, before you travel.
-- "Sell for" is a little under the next cheapest one.
+- "Sell for" is the price **My shop** would suggest for the item, moved by your
+  own sales as there. A find is only listed if it still makes enough at the
+  lower of that price and a little under the next cheapest one. The two tabs
+  can still differ later on, once the market has moved.
 - For its first hour or two it is mostly learning how good a ring, a belt or
   a bow has to be before anyone pays for it, so finds are fewer at first (and
   again after you change the limits).

@@ -1712,17 +1712,19 @@ impl Pricer {
 
     /// One look of the flip finder ([`pricer_core::flips`]), at `now` (unix
     /// seconds): `watch` as it is after it, and how it went. One search and
-    /// one fetch at most, both anonymous, and like the upgrade watch's only
-    /// into room to spare. The prices to go by are poe.ninja's overviews,
-    /// kept an hour as any.
+    /// one fetch, both anonymous, and like the upgrade watch's only into
+    /// room to spare; what looks like a flip is then priced as My shop would
+    /// ([`Self::shop_worth`]), mostly out of the same answers. The prices to
+    /// go by are poe.ninja's overviews, kept an hour as any.
     ///
-    /// `own`: the player's account when known. `Ok(None)`: nothing was due.
+    /// `own`: the player's shop when known: its listings are no bargains,
+    /// and its sales move the price to sell for. `Ok(None)`: nothing was due.
     pub async fn flip_look(
         &self,
         mut watch: flips::Watch,
         spend: &str,
         profit: &str,
-        own: Option<&str>,
+        own: Option<&shop::Shop>,
         now: u64,
     ) -> (flips::Watch, Result<Option<FlipLook>, NetError>) {
         let result = self.flip_look_in(&mut watch, spend, profit, own, now).await;
@@ -1734,7 +1736,7 @@ impl Pricer {
         watch: &mut flips::Watch,
         spend: &str,
         profit: &str,
-        own: Option<&str>,
+        own: Option<&shop::Shop>,
         now: u64,
     ) -> Result<Option<FlipLook>, NetError> {
         let league = self.league().await?;
@@ -1776,14 +1778,21 @@ impl Pricer {
         watch.tried(&look, now);
         let rules = flips::Rules {
             limits,
-            own,
+            own: own.map(|s| s.account.as_str()),
             rates: &rates,
             display: &self.config.display_currency,
             now,
         };
-        let body = match &look {
-            flips::Look::Hunt(hunt) => hunt.search(limits.spend, watch.level(hunt)),
-            flips::Look::Named(target) => target.search(),
+        // Another league's sales say nothing of this one's.
+        let lean = own
+            .filter(|s| s.league == league)
+            .map_or(1.0, shop::Shop::leaning);
+        let found = match &look {
+            flips::Look::Hunt(hunt) => {
+                let body = hunt.search(limits.spend, watch.level(hunt));
+                self.trade.search_now(&league, &body).await?
+            }
+            flips::Look::Named(target) => self.trade.search_now(&league, &target.search()).await?,
             flips::Look::Rare(c) => {
                 let stats = self.trade.stat_list().await.ok();
                 let Some((item, _)) = flips::rating(&c.listing.item) else {
@@ -1796,23 +1805,21 @@ impl Pricer {
                 options.quick_mods = true;
                 options.collapse_listings = true;
                 options.listing_status = ListingStatus::Securable;
-                serde_json::to_value(query::build(&item, &options).to_request()).map_err(|e| {
-                    NetError::Unexpected {
-                        service: "the trade site",
-                        message: format!("no search could be made: {e}"),
-                    }
-                })?
+                // Kept a few minutes, as a price check's: with the usual
+                // settings this is the search My shop's price begins with
+                // (`flip_priced`), which then costs none of its own.
+                let request = query::build(&item, &options).to_request();
+                self.trade.search(&league, &request).await?
             }
         };
-        let found = self.trade.search_now(&league, &body).await?;
         let ids = match &look {
             flips::Look::Hunt(_) => watch.unrated(&found.result, FETCH_BATCH),
             _ => found.result.iter().take(FETCH_BATCH).cloned().collect(),
         };
-        let listings = if ids.is_empty() {
-            Vec::new()
-        } else {
-            self.trade.fetch_now(&found.id, &ids).await?
+        let listings = match &look {
+            _ if ids.is_empty() => Vec::new(),
+            flips::Look::Rare(_) => self.trade.fetch(&found.id, &ids).await?,
+            _ => self.trade.fetch_now(&found.id, &ids).await?,
         };
         let url = trade::search_page_url(&league, &found.id);
         let price = |l: &pricer_core::trade::FetchResult| {
@@ -1850,6 +1857,7 @@ impl Pricer {
             }
             flips::Look::Named(target) => {
                 let find = flips::judge(target, &listings, found.total, &rules, &url);
+                let find = self.flip_priced(find, lean, &rules).await?;
                 tracing::info!(name = target.name, flip = find.is_some(), "priced a flip");
                 (
                     FlipKind::Priced(target.name.clone()),
@@ -1859,6 +1867,15 @@ impl Pricer {
             flips::Look::Rare(c) => {
                 ask = price(&c.listing);
                 let find = flips::judge_rare(c, &listings, found.total, &rules, &url);
+                let find = match self.flip_priced(find, lean, &rules).await {
+                    // Only no room now: its turn comes again, and what was
+                    // asked already is still kept then.
+                    Err(e @ (NetError::RateLimited { .. } | NetError::Penalized { .. })) => {
+                        watch.again(&look);
+                        return Err(e);
+                    }
+                    other => other?,
+                };
                 let name = flips::title(&c.listing.item);
                 tracing::info!(
                     name,
@@ -1879,6 +1896,32 @@ impl Pricer {
             ask,
             read,
         }))
+    }
+
+    /// A would-be flip with the price My shop would give it, asked the way
+    /// My shop asks it, so that the two never name different prices for one
+    /// item (Ches, 2026-12-27). Its seller's listings are left out, as the
+    /// player's own will be once they have it. A unique or a gem is priced
+    /// by poe.ninja there, which costs no trade request; a rare a search and
+    /// two fetches at most in practice, as it has several others like it,
+    /// and finds are few: that isn't asked for room apart, or the look
+    /// already spent on it would be lost.
+    async fn flip_priced(
+        &self,
+        find: Option<flips::Find>,
+        lean: f64,
+        rules: &flips::Rules<'_>,
+    ) -> Result<Option<flips::Find>, NetError> {
+        let Some(find) = find else {
+            return Ok(None);
+        };
+        let (worth, _) = self.shop_worth(&find.listing).await?;
+        let name = find.name.clone();
+        let priced = find.sold_as_shop_says(worth.as_ref(), lean, rules);
+        if priced.is_none() {
+            tracing::info!(name, ?worth, "no flip at My shop's price");
+        }
+        Ok(priced)
     }
 
     /// Currency worth flipping on the game's exchange

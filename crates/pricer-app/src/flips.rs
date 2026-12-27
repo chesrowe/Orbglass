@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use pricer_core::Config;
 use pricer_core::flips::{EVERY, Find, Watch};
+use pricer_core::shop::{self, Shops};
 use pricer_core::upgrade_watch::Budget;
 use pricer_net::pricer::Pricer;
 
@@ -62,6 +63,12 @@ pub fn run(req: &Request) -> Result<()> {
     if Budget::parse(&req.config.flip_spend).is_none() {
         bail!("set the most to spend first: --spend \"5 divine\"");
     }
+    // As the overlay looks: the player's own sales move the prices.
+    let shops = std::fs::read_to_string(req.cache_dir.join(shop::FILE))
+        .ok()
+        .and_then(|text| Shops::from_json(&text).ok())
+        .unwrap_or_default();
+    let own = crate::shop::own_shop(req.config, req.cache_dir, &shops);
     let mut watch = Watch::default();
     let mut shown_before = BTreeSet::new();
     for i in 0..req.looks {
@@ -75,7 +82,7 @@ pub fn run(req: &Request) -> Result<()> {
             watch,
             &req.config.flip_spend,
             &req.config.flip_profit,
-            None,
+            own.as_ref(),
             unix_now(),
         ));
         watch = after;

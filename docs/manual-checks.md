@@ -2291,6 +2291,9 @@ that names are covered; it never touches the PC's clipboard. By hand:
       are priced; the asks printed show how near each came.
 - [ ] A price check pressed during a look is never refused for it.
 - [ ] Judgement: do the finds sell for about what "sell for" says?
+- [ ] A flip bought and listed: My shop's "Price again" soon after names the
+      same price (or none, with it listed at that price), unless other listings
+      have changed.
 - [ ] A flip bought, listed in your shop and sold: "Yours to sell" has your
       shop's price filled in (once My shop was read), and "Sold" in My shop's
       "Did these sell?" moves it to Sold here, or "Sold it" here answers there.
