@@ -1530,7 +1530,7 @@ impl App {
                 self.pob_copy_first |= first;
                 self.build_win.history.patch.look();
                 if let Some(settings) = &mut self.settings {
-                    settings.update_note = Some((note, None));
+                    settings.pob_note = Some(note);
                     settings.pob_copy = settings::pob_copy_line(&self.paths.cache_dir);
                 }
             }
@@ -1721,7 +1721,7 @@ impl App {
             let waker = ctx.clone();
             self.importer.import(req, move || waker.request_repaint());
         } else {
-            self.open_settings();
+            self.open_settings_on(settings::Page::Import);
         }
     }
 
@@ -2217,18 +2217,15 @@ impl App {
                                         &self.window_hotkey_status,
                                     );
                                     if let Some(s) = self.settings.as_mut() {
-                                        egui::ScrollArea::vertical()
-                                            .max_height(SETTINGS_HEIGHT)
-                                            .show(ui, |ui| {
-                                                self.settings_clicked = Some(settings::contents(
-                                                    ui,
-                                                    true,
-                                                    s,
-                                                    &mut self.phone,
-                                                    &self.paths,
-                                                    &status,
-                                                ));
-                                            });
+                                        self.settings_clicked = Some(settings::contents(
+                                            ui,
+                                            true,
+                                            s,
+                                            &mut self.phone,
+                                            &self.paths,
+                                            &status,
+                                            SETTINGS_HEIGHT,
+                                        ));
                                     }
                                 }
                                 _ => {
@@ -2498,14 +2495,18 @@ impl App {
             // Not signed in (a scripted run never is): the Settings, where
             // the sign-in is (drawn in the panel in a scripted run).
             Some(Action::ImportPob) => {
-                if harnessed {
-                    if self.settings.is_none() {
-                        self.settings = Some(settings::Settings::new(
+                // On the page with the sign-in. (Not `open_settings_on`: the
+                // panel is borrowed here.)
+                self.settings
+                    .get_or_insert_with(|| {
+                        settings::Settings::new(
                             &config,
                             self.session.is_some(),
                             &self.paths.cache_dir,
-                        ));
-                    }
+                        )
+                    })
+                    .page = settings::Page::Import;
+                if harnessed {
                     open.content = Content::Settings;
                 } else {
                     self.window_asks
@@ -3352,6 +3353,7 @@ impl App {
                 .get_or_insert_with(|| settings::Settings::new(&config, false, &cache_dir));
             s.session_status =
                 "Live alerts need your POESESSID: paste it below and save it.".into();
+            s.page = settings::Page::Travel;
             if self.harness.is_none() {
                 self.show_entry(menu::Entry::Settings);
             }
@@ -3841,6 +3843,18 @@ impl App {
         }
     }
 
+    /// Opens the Settings on `page`, for a button that is about something
+    /// there: the user shouldn't have to look for it.
+    fn open_settings_on(&mut self, page: settings::Page) {
+        if self.settings.is_none() {
+            self.new_settings();
+        }
+        if let Some(settings) = &mut self.settings {
+            settings.page = page;
+        }
+        self.open_settings();
+    }
+
     fn new_settings(&mut self) {
         let config = self.config();
         self.settings = Some(settings::Settings::new(
@@ -3963,16 +3977,16 @@ impl App {
                 let Some(s) = app.settings.as_mut() else {
                     return;
                 };
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    outcome = Some(settings::contents(
-                        ui, // Its window's title says it.
-                        false,
-                        s,
-                        &mut app.phone,
-                        &app.paths,
-                        &status,
-                    ));
-                });
+                let height = ui.available_height();
+                outcome = Some(settings::contents(
+                    ui, // Its window's title says it.
+                    false,
+                    s,
+                    &mut app.phone,
+                    &app.paths,
+                    &status,
+                    height,
+                ));
             });
             outcome
         } else {
@@ -4035,10 +4049,6 @@ impl App {
                 self.save_settings(ctx, &mut settings, &config);
                 self.settings = Some(settings);
             }
-            settings::Outcome::Price(text) => {
-                self.price_text(text);
-                self.settings = Some(settings);
-            }
             settings::Outcome::SaveSession(text) => {
                 // Put back first: keeping it marks it saved there.
                 self.settings = Some(settings);
@@ -4055,8 +4065,7 @@ impl App {
                 self.open_login(ctx);
             }
             settings::Outcome::PobUpdateNow => {
-                settings.update_note =
-                    Some(("Looking for newer build calculations...".to_owned(), None));
+                settings.pob_note = Some("Looking for newer build calculations...".to_owned());
                 self.worker.pob_update_now(self.config().contact_email);
                 self.settings = Some(settings);
             }
@@ -4069,7 +4078,7 @@ impl App {
                     Err(e) => format!("Couldn't go back: {e:#}"),
                 };
                 settings.pob_copy = settings::pob_copy_line(&self.paths.cache_dir);
-                settings.update_note = Some((note, None));
+                settings.pob_note = Some(note);
                 self.settings = Some(settings);
                 self.build_win.history.patch.look();
             }

@@ -12,6 +12,7 @@
     {"shot": "gloves-hover.png"},
     "settings",
     {"wait": "ready"},
+    {"click": "Character import"},
     {"expect_text": "using build: level 90 Witchhunter"}
   ]
 }

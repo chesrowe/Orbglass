@@ -63,10 +63,10 @@ changed" bullets of every release since the version you had, newest first
 (one request to GitHub; without a contact email it shows only a "What's
 new" link). It stays up for 90 seconds once the notes are in, and as long
 as the pointer is on it; its x closes it, and "Release notes on GitHub"
-opens the full notes. "Check for updates", in Settings or the tray
-icon's menu, asks at once, and Settings then offers "Update now". Turn the
-automatic updates off with "Install updates by themselves" in Settings
-(`auto_update = false`). A build run from a Cargo `target` folder is never
+opens the full notes. The top of Settings says which version you have, with
+"Check for updates" beside it (the tray icon's menu has it too): it asks at
+once, and Settings then offers "Update now". Turn the automatic updates off
+with "Install updates automatically" there (`auto_update = false`). A build run from a Cargo `target` folder is never
 replaced: git and cargo update those. The folder holding the exe must be
 writable for an update to install.
 
@@ -125,8 +125,7 @@ first, with the size of one trade, their stock and whether they are online.
 "min stock" under them (EE2's stack-size filter) keeps to sellers with at
 least that many; "Ask again" asks with it (`check --bulk --min-stock N`). The tray icon's menu has "Price the clipboard", the app's windows
 (all but the crafting simulator), Settings, Reload data, the logs folder,
-Check for updates and Quit; Settings also has a box to price pasted item text without the
-game.
+Check for updates and Quit.
 
 Filler mods are marked "filler" in the panel and start off in the search:
 light radius, attribute requirements, low life or mana per enemy killed
@@ -209,7 +208,7 @@ itself. The app never sees your password, only the session (POESESSID) the
 site gives once you're in. When the site stops taking that session, the
 next press opens the window again; if the site still remembers you there,
 it closes without asking. Then press Travel once more. Settings has the
-same "Log in to pathofexile.com" button, under "pathofexile.com session".
+same "Log in to pathofexile.com" button, under "Travel login".
 The window needs Microsoft Edge WebView2, which Windows 11 has.
 GGG's terms don't allow giving the session to tools, and
 GGG has reportedly locked an account over a tool that travelled this way:
@@ -461,7 +460,7 @@ windows: Market at a glance, My character, Upgrades, Crafting,
 Progress, Ask Claude and Settings. A row opens its window, or closes it when it is open (the row is
 lit then); a click anywhere else closes the list. Untick "Show the menu
 button" in Settings (`menu_button`) to hide it. Each window can also have
-its own hotkey (Settings, "Window hotkeys", e.g. Ctrl+M for the Market):
+its own hotkey (Settings > In game, "Window hotkeys", e.g. Ctrl+M for the Market):
 it opens and closes that window, and shows on its row. The app takes these
 keys only while the game or one of its windows is in front, so they don't
 reach the game then but work as usual in other programs; one that is the
@@ -474,7 +473,10 @@ Items, Skills, Passive tree, Skill rotation, Configuration, Calcs,
 History, and Notes and share, with the character's stats beside whichever is shown.
 Upgrades has Optimizer and Trade for items. Progress has the campaign and
 what the game's log tells of your maps, deaths and bosses. Settings has the
-loot filter beside the app's settings. The menu opens a window on
+loot filter beside the app's settings, which are on six short pages: Basics,
+Price checks, In game (the menu button, hotkeys, boss timer and death
+journal), Character import, Travel login and Phone page. The app's version
+and Save stay in view on all of them. The menu opens a window on
 the tab it was left on; a tab's own hotkey opens it on that tab, moves an
 open window to it, and closes the window when that tab is showing. The
 small arrow on the current tab lifts it out into a window of its own, to
@@ -663,7 +665,7 @@ with the app running.
 It needs [Tailscale](https://tailscale.com/download), a separate free program
 that doesn't come with this app. It links your own PC and phone privately, so
 the page is never on the internet and nobody else can reach it. To set it up,
-open Settings and find "Phone page":
+open Settings > Phone page:
 
 1. Press **Turn on the phone page**, then **Get Tailscale**. Install it and
    sign in.
@@ -805,8 +807,8 @@ After a trade search, "Live alert" in the panel
 watches it for new listings, which appear in Market at a glance's "Live"
 tab (newest first: price, item, seller; the menu button's dot counts
 them). The trade site only does this for a logged-in account, so it needs
-your **POESESSID** (the session cookie of pathofexile.com). In Settings'
-"pathofexile.com session", "Log in to pathofexile.com" opens a small
+your **POESESSID** (the session cookie of pathofexile.com). Under
+Settings > Travel login, "Log in to pathofexile.com" opens a small
 browser window that gets it once you've logged in. It is a browser of the
 app's own (its profile is the `browser` folder beside the cache folder): it
 never reads your Chrome's, Edge's or Firefox's. Or paste it by hand: "Or
@@ -1073,7 +1075,7 @@ resistances or attributes" says only that): the PoB line below has it.
 The build comes from importing your character (below), and is read again
 whenever it changes, so the next price check shows your new gear. Below the
 comparison, "Poison Shadow, last saved 2 days ago" names the build and how
-old it is. Settings shows which build is in use; `poe2-pricer pob` lists
+old it is. Settings > Character import shows which build is in use; `poe2-pricer pob` lists
 its gear.
 
 **Where builds are kept:** in the app's own folder
@@ -2342,7 +2344,7 @@ The note goes when the picture is taken, when you close it, or when you
 leave the area; the death is in the journal either way. Your omen reminder
 is in the same note. F8 is also the game's own screenshot key: the app takes
 it only while the note asks for a picture. Another key is `recap_hotkey`
-(Settings, "Death picture key"); the journal's box turns the note off.
+(Settings > In game, "Death picture key"); the journal's box turns the note off.
 
 Nothing is read from the game's memory and nothing is sent to it. The game
 must be in Windowed or Windowed Fullscreen, and Windows needs a language with
@@ -2356,7 +2358,7 @@ How long your bosses take to die.
 
 - **Timing a kill:** click the small hourglass over the game when the boss
   can first be hurt, and click it again when it dies. The time counts up
-  beside it. A key does the same: set "Boss timer key" in Settings
+  beside it. A key does the same: set "Boss timer key" in Settings > In game
   (`boss_timer_hotkey`; none to start with). Drag the hourglass to move it;
   Settings can hide it (`boss_timer_button`), and with a key set it still
   shows while a fight is timed.
@@ -2371,7 +2373,7 @@ How long your bosses take to die.
   optimizer's rotation goal). The fight's length then keeps up with your
   average, in whole seconds, once it has moved by a second or more.
 
-- **By itself:** Settings > "Boss timer runs by itself (new)"
+- **By itself:** Settings > In game, "Start and stop the boss timer automatically (new)"
   (`boss_timer_auto`, off to start with; new, and still being tested).
   While you're in a map or a pinnacle boss's arena, the app looks at the
   boss's health bar at the top of the screen four times a second. The time

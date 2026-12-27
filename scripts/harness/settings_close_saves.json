@@ -3,6 +3,7 @@
   "steps": [
     "settings",
     {"wait": "ready"},
+    {"click": "In game"},
     {"expect_state": {"path": "/config/boss_timer_auto", "equals": false}},
     {"click": "Start and stop the boss timer automatically (new)"},
     {"expect_state": {"path": "/config/boss_timer_auto", "equals": false}},

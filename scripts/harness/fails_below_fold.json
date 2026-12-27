@@ -1,9 +1,13 @@
 {
-  "about": "A click on a button below the fold, not scrolled to, fails: it would reach nothing.",
-  "fails": {"step": 2, "with": "is outside the window"},
+  "about": "A click on a tick box below the fold, not scrolled to, fails: it would reach nothing.",
+  "fails": {"step": 6, "with": "is outside the window"},
   "steps": [
     "settings",
     {"wait": "ready"},
-    {"click": "Clear"}
+    {"click": "In game"},
+    {"click": "Window hotkeys"},
+    {"wait_for": "Market at a glance"},
+    {"wait_ms": 500},
+    {"click": "After a death, ask for a picture of the death summary"}
   ]
 }

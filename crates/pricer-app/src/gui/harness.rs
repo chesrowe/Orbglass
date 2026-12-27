@@ -2804,6 +2804,10 @@ pub(super) fn state(app: &App) -> serde_json::Value {
         "config_file": saved,
         "hotkey": hotkey,
     });
+    // Which of the Settings' pages is shown.
+    if let Some(s) = &app.settings {
+        state["settings"]["page"] = s.page.label().into();
+    }
     // What an installed update would wait for before it restarts the app.
     // Put in afterwards: `json!` takes only so many lines in one go.
     state["update_waits_for"] = app.update_waits_for().into();

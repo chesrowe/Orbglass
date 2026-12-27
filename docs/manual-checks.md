@@ -249,8 +249,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       plain look back. Market at a glance: its six tabs are the game's
       stash tabs, each with its picture, what they show sits in the game's
       frame, and its sections are parted by the currency separator. The
-      Settings: header bars for Settings, Live search alerts and Try an
-      item, and the currency separators.
+      Settings: a header bar for each part of a page (In game has three), and
+      the currency separators.
 - [ ] The panel's close button is the game's own (`common/4k/buttonclose*`):
       normal, brighter under the pointer, darker while pressed; the plain
       x comes back with `game_look = false`.
@@ -732,9 +732,14 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       says "dragging" when a drag starts and "dropped" where it ends. If it
       still doesn't move and the log has no "dragging", egui never saw the
       drag start. (The panel's title drag got the same fix; not reported yet.)
-- [ ] Closing the Settings saves them (2026-12-27): tick "Boss timer runs by
-      itself (new)" without pressing Save, close the window with its x, open
+- [ ] Closing the Settings saves them (2026-12-27): tick "Start and stop
+      the boss timer automatically (new)" (In game) without pressing Save, close the window with its x, open
       it again: still ticked.
+- [ ] The Settings' pages (2026-12-27): the version, "Check for updates" and
+      Save stay in view on every page and at the window's smallest size, only
+      the page between them scrolls, and "Import from game", signed out, opens
+      Character import. Automated in the panel (`settings_pages`,
+      `pob_import_button` scripts); the real window's sizes are left.
 - [ ] The Settings window draws (it, and the market window, are extra
       windows like the panel; their drawing has only been seen in `preview`
       pictures, not on a screen).
@@ -1075,7 +1080,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       Partly automated: the list's rows and what they open
       (`scripts/harness/menu_button.json`, in the panel); the button over
       the game and its tip (stand-in game test).
-- [ ] Window hotkeys (Settings, "Window hotkeys"): with one set for the
+- [ ] Window hotkeys (Settings > In game, "Window hotkeys"): with one set for the
       Market, pressing it in game opens and closes Market at a glance (the
       Settings' own key brings them to the front); the same keys typed in
       another program (the game not in front) reach that program. A key

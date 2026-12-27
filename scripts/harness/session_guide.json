@@ -6,16 +6,11 @@
     {
       "wait": "ready"
     },
+    {"click": "Travel login"},
     {
       "move_to": [
         200,
         300
-      ]
-    },
-    {
-      "scroll": [
-        0,
-        -800
       ]
     },
     {

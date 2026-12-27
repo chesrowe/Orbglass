@@ -9,7 +9,7 @@
     "settings",
     {"wait": "ready"},
     {"expect_text": "Size on screen"},
-    {"click": {"role": "SpinButton", "nth": 2}},
+    {"click": {"role": "SpinButton", "nth": 0}},
     {"key": "ctrl+a"},
     {"type": "150"},
     {"key": "Enter"},

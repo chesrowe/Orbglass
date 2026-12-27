@@ -23,9 +23,7 @@
     {
       "wait": "ready"
     },
-    {
-      "expect_text": "Try an item"
-    },
+    {"click": "Travel login"},
     {
       "expect_no_text": "Live search alerts"
     },
