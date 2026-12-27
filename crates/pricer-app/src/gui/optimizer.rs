@@ -1493,6 +1493,7 @@ impl Optimizer {
             RowId::Find((_, at, _)) => format!("find {at}"),
         }));
         v["rows_closed"] = json!(self.rows_closed);
+        v["plan_moved"] = json!(self.plan_moved);
         v["next_buys"] = self.buying.state();
         v["evolution"] = self.evolution.state(self.kept.purse);
         // Only while it's ticked, as a harness check can ask whether it's
