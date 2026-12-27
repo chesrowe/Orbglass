@@ -1151,10 +1151,14 @@ fn finder(ui: &mut Ui, it: &mut Items, info: &ItemsInfo, edits: &mut Vec<TraderA
                 ui.push_id(("pob-items-finder-wear", &key), |ui| {
                     if ui
                         .add_enabled(slot.is_some(), egui::Button::new("Wear").small())
-                        .on_hover_text(match slot {
-                            Some(s) => format!("Into the build's items and worn in {s}"),
-                            None => "No slot of the build's for it".to_owned(),
-                        })
+                        .on_hover_text(format!(
+                            "Into the build's items and worn in {}",
+                            slot.unwrap_or("its slot")
+                        ))
+                        // Its own call: egui shows `on_hover_text` only on a
+                        // button that can be pressed, so the reason this one
+                        // can't (a jewel, say) was never seen. (Audit.)
+                        .on_disabled_hover_text("No slot of the build's for it")
                         .clicked()
                     {
                         edits.push(TraderAsk::Edit(Change::AddItem {
