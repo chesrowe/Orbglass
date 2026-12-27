@@ -1486,9 +1486,10 @@ fn question_box(ui: &mut Ui, w: &mut AskWindow, height: f32) -> egui::Response {
                 // this the box could never grow past it.
                 .min_scrolled_height(tallest)
                 .auto_shrink([false, true])
-                // What is being typed is mostly at the end: at the end, the
-                // box stays there as the text grows, without waiting for
-                // egui's glide to the cursor.
+                // Straight to the cursor and to the end, without egui's
+                // glide: on Windows it stopped partway after a long paste,
+                // and what was being typed stayed out of sight.
+                .animated(false)
                 .stick_to_bottom(true);
             // A solid bar, there whenever the question is longer than the box:
             // egui's usual one hides until pointed at, and nothing else says

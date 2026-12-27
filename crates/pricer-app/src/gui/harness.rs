@@ -579,7 +579,14 @@ impl StateCheck {
         if let Some(want) = &self.equals
             && found != Some(want)
         {
-            return Err(format!("{} is {}, not {want}", self.path, shown()));
+            // A number that is off says little without those beside it.
+            let beside = self
+                .path
+                .rsplit_once('/')
+                .and_then(|(parent, _)| state.pointer(parent))
+                .filter(|_| found.is_some_and(serde_json::Value::is_number))
+                .map_or(String::new(), |v| format!(", in {}", short_json(v)));
+            return Err(format!("{} is {}, not {want}{beside}", self.path, shown()));
         }
         if let Some(want) = &self.contains {
             let text = match found {
