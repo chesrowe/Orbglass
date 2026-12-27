@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::report::Report;
 use crate::craft::takes;
-use crate::pob::Change;
+use crate::pob::{Change, NewItem};
 
 /// A tool as the API is told of it.
 #[derive(Debug, Clone)]
@@ -436,7 +436,12 @@ fn changes(values: Vec<Value>) -> Result<Vec<Change>, String> {
             }
             // What an item can hold is known before the build is worked out;
             // the rest (`compare --rules`) needs the whole build.
-            if let Change::Equip { item, .. } = &change {
+            if let Change::Equip { item, .. }
+            | Change::AddItem {
+                item: NewItem::Text { item },
+                ..
+            } = &change
+            {
                 let wrong = takes::impossible(item);
                 if !wrong.is_empty() {
                     return Err(format!("no such item can be: {}", wrong.join("; ")));
@@ -799,7 +804,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "compare_changes",
-            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. Use it before recommending any change. A few seconds a variant.",
+            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (level or attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. Use it before recommending any change. A few seconds a variant.",
             object(
                 json!({
                     "variants": {
@@ -1092,6 +1097,12 @@ mod tests {
         assert!(equip("Sockets: S\nRune: Astrid's Creativity\n").is_ok());
         let two = "Sockets: S S\nRune: Astrid's Creativity\nRune: Astrid's Creativity\n";
         let why = equip(two).unwrap_err();
+        assert!(why.contains("no such item can be"), "{why}");
+        // The same item, added the other way there is.
+        let item =
+            format!("Rarity: RARE\nSol Bane\nStorm Dagger\nItem Level: 80\n{two}Implicits: 0\n");
+        let add = json!({ "kind": "add_item", "source": "text", "item": item, "wear": true });
+        let why = step("change_build", &json!({ "why": "x", "changes": [add] })).unwrap_err();
         assert!(why.contains("no such item can be"), "{why}");
     }
 

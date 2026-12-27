@@ -238,6 +238,46 @@ fn a_build_the_game_doesnt_allow_is_told() {
     assert_eq!(three.len(), 3, "{three:?}");
 }
 
+/// Claude proposed a change without being told that the character is too low
+/// in level for it: Path of Building warns of attributes, not of levels.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn an_item_or_gem_above_the_characters_level_is_told() {
+    use pricer_core::checkup::not_allowed;
+    let mut p = Player::new(|x| x.replacen("level=\"90\"", "level=\"30\"", 1));
+    let before = p.calc.checkup(None).unwrap();
+    p.wears(
+        "Helmet",
+        "Rarity: RARE\nTest Crown\nGrand Visage\nImplicits: 0\n+30 to maximum Life\n",
+    );
+    let after = p.calc.checkup(None).unwrap();
+    let told = not_allowed(&before, &after);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("Test Crown needs level "), "{told:?}");
+    let before = after;
+    p.uses("Spark", &[]);
+    let gem = p.groups();
+    p.does(&Change::Gem {
+        group: gem,
+        gem: 1,
+        level: Some(20),
+        quality: None,
+        enabled: None,
+    });
+    let told = not_allowed(&before, &p.calc.checkup(None).unwrap());
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0].starts_with("Spark at level 20 needs level "),
+        "{told:?}"
+    );
+    // What isn't too high isn't told of.
+    p.does(&Change::Level { level: 90 });
+    assert_eq!(
+        not_allowed(&before, &p.calc.checkup(None).unwrap()),
+        Vec::<String>::new()
+    );
+}
+
 /// "You can Socket 2 additional copies of each Lineage Support Gem, in
 /// different Skills" (Solus Ipse): a second and a third may be had then.
 #[test]

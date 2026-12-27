@@ -124,6 +124,9 @@ pub struct SlotFact {
     pub runes: Vec<String>,
     #[serde(default)]
     pub unique: bool,
+    /// The character's level it asks for, its runes' own counted.
+    #[serde(default)]
+    pub level_needed: u32,
     #[serde(default)]
     pub anointable: bool,
     #[serde(default)]
@@ -184,6 +187,9 @@ pub struct SkillFact {
     /// allow.
     #[serde(default)]
     pub best_level: u32,
+    /// The character's level it asks for at the level it is.
+    #[serde(default)]
+    pub level_needed: u32,
     /// Nothing raises it any more.
     #[serde(default)]
     pub corrupted: bool,
@@ -1138,6 +1144,7 @@ pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
         .forbidden
         .iter()
         .chain(&before.warnings)
+        .chain(&too_high(before))
         .map(|l| kind(l))
         .collect();
     let said = after
@@ -1151,7 +1158,35 @@ pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
         .filter(|l| !known.contains(&kind(l)))
         .cloned()
         .collect();
+    let high = too_high(after);
+    out.extend(high.into_iter().filter(|l| !known.contains(&kind(l))));
     out.extend(runes_taken_out(before, after));
+    out
+}
+
+/// What the character's level is too low for. Path of Building warns of
+/// attributes, never of a level. Asked only of a change Claude proposes: a
+/// plan the player makes may well be for a later level.
+fn too_high(facts: &Facts) -> Vec<String> {
+    let items = facts.slots.iter().filter_map(|s| {
+        let name = s.name.as_deref()?;
+        Some((name.to_owned(), s.level_needed))
+    });
+    let gems = facts.gems.iter().map(|g| {
+        let name = format!("{} at level {}", g.name, g.level);
+        (name, g.level_needed)
+    });
+    let mut out: Vec<String> = Vec::new();
+    for (what, needs) in items.chain(gems).filter(|(_, l)| *l > facts.level) {
+        let line = format!(
+            "{what} needs level {needs}, and the character is level {}",
+            facts.level
+        );
+        // Once, for a weapon in both sets.
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
     out
 }
 
@@ -1349,6 +1384,27 @@ mod tests {
             ]
         );
         assert!(not_allowed(&after, &before).is_empty(), "put right");
+    }
+
+    /// Path of Building doesn't warn of levels, so nothing did.
+    #[test]
+    fn a_change_the_characters_level_is_too_low_for_is_told() {
+        let mut before = sound();
+        before.level = 60;
+        let mut after = before.clone();
+        after.slots.push(SlotFact {
+            name: Some("Doom Crown".into()),
+            level_needed: 75,
+            ..SlotFact::default()
+        });
+        assert_eq!(
+            not_allowed(&before, &after),
+            ["Doom Crown needs level 75, and the character is level 60"]
+        );
+        // Had before, or the level raised with it.
+        assert!(not_allowed(&after, &after).is_empty());
+        after.level = 75;
+        assert!(not_allowed(&before, &after).is_empty());
     }
 
     /// The dagger Claude said to put another rune in (Ches, 2026-12-27).
@@ -1594,6 +1650,7 @@ mod tests {
                 name: "Viper Strike".into(),
                 level: 17,
                 best_level: 19,
+                level_needed: 0,
                 corrupted: false,
                 main: true,
                 supports: 3,
