@@ -92,7 +92,11 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    (EE2's ceiling). The upgrade watch and the flip finder look only when the limits leave room
    for a whole check besides (`Limiter::spare_wait`): a check never waits
    for it. So do the optimizer, "Find best" and live alerts
-   (`HttpTradeClient::search_sparing`, `fetch_sparing`). A refused or failed fetch ends the fetching; what was
+   (`HttpTradeClient::search_sparing`, `fetch_sparing`). What the app looks up by itself (these watches, My shop, the
+   Kalguuran gems, the exceptional bases' scan) asks for its turn first
+   (`HttpTradeClient::background_turn`, `Pricer::watch_room`): one pace for all of it and every
+   copy of the app, none after 10 requests of any kind in 5 minutes. A new feature of that kind
+   must ask too. A refused or failed fetch ends the fetching; what was
    found is kept. (The user relaxed the old 20-listing cap on 2026-12-11.)
 9. **No test reaches a live server by default.** Live checks are `#[ignore]`
    tests, run by hand with `--ignored`.

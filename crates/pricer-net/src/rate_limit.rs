@@ -381,6 +381,19 @@ impl Limiter {
             - now
     }
 
+    /// The times of the requests counted within `period` before `now`, as the
+    /// rule that looks back furthest has them (every hit counts there).
+    pub fn counted_since(&self, period: Duration, now: Instant) -> Vec<Instant> {
+        let longest = (0..self.rules.len()).max_by_key(|&i| self.rules[i].period);
+        let extra = longest.into_iter().flat_map(|i| &self.server_only[i]);
+        self.hits
+            .iter()
+            .chain(extra)
+            .copied()
+            .filter(|h| now.saturating_duration_since(*h) < period)
+            .collect()
+    }
+
     /// Whether a request at `t` keeps every window within its rule. A window
     /// is any span of one period, so hits on either side of `t` count.
     fn has_room_at(&self, t: Instant) -> bool {

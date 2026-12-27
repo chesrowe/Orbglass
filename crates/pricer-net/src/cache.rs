@@ -135,6 +135,21 @@ impl DiskCache {
         fs::read_to_string(self.dir.join(name)).ok()
     }
 
+    /// Holds `name` (an empty file) for this program alone until the answer
+    /// is dropped: for reading a file and writing it back with nobody
+    /// between. Waits for another holder, who only ever needs it for the
+    /// time of a small read and write; one that crashes lets go by itself.
+    pub fn hold(&self, name: &str) -> io::Result<fs::File> {
+        fs::create_dir_all(&self.dir)?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join(name))?;
+        file.lock()?;
+        Ok(file)
+    }
+
     /// Writes one of the program's own files, whole or not at all.
     pub fn write_file(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;

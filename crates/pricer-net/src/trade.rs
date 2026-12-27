@@ -61,6 +61,20 @@ pub const MAX_WAIT: Duration = Duration::from_secs(10);
 /// hotkey always finds room.
 pub const CHECK_SEARCHES: u32 = 3;
 pub const CHECK_FETCHES: u32 = 10;
+/// The pace of everything the app looks up by itself (the flip finder, My
+/// shop, the upgrade watch, Kalguuran gems, the exceptional bases' scan): a
+/// look begins only while fewer than this many requests, of anyone's, went
+/// in the last [`BACKGROUND_PERIOD`].
+///
+/// One pace for all of them. Each used to keep its own, safe alone: on
+/// 2026-12-27 a player's flip finder and shop ran together, and the site
+/// blocked every price check for ten minutes, well within its published
+/// limits. The number is the pace that never drew such a block in days of
+/// scanning, a search and a fetch a minute (2026-12-19). The player's own
+/// requests count too: after a busy minute of price checks the background
+/// waits, instead of adding to them.
+pub const BACKGROUND_REQUESTS: usize = 10;
+pub const BACKGROUND_PERIOD: Duration = Duration::from_secs(5 * 60);
 /// How long a search's or fetch's result is reused: a check of the same
 /// item (or a press of Search with the same filters) within it sends
 /// nothing. Ten minutes since 2026-12-19, as mrw-overlay-poe2 keeps its own
@@ -77,6 +91,10 @@ pub const STATS_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// The limiters' file in the trade cache folder, so that the next program
 /// (another `check` or `preview`) knows what this one used.
 pub const LIMITS_FILE: &str = "rate_limits.json";
+
+/// Held while [`LIMITS_FILE`] is read, reserved in and written, so that two
+/// copies of the app can't both take the last request there is.
+const LIMITS_LOCK: &str = "rate_limits.lock";
 
 /// Each site's (by base URL) limiters, as [`LIMITS_FILE`] holds them.
 type SavedLimits = BTreeMap<String, BTreeMap<Policy, Snapshot>>;
@@ -95,7 +113,7 @@ pub fn forget_lists(cache_dir: &std::path::Path) -> std::io::Result<()> {
     };
     for file in files {
         let file = file?;
-        if file.file_name() != LIMITS_FILE {
+        if file.file_name() != LIMITS_FILE && file.file_name() != LIMITS_LOCK {
             std::fs::remove_file(file.path()).or_else(missing_is_fine)?;
         }
     }
@@ -241,6 +259,15 @@ fn merge_saved(
     saved
 }
 
+/// Holds the limits' file for this copy of the app ([`LIMITS_LOCK`]). `None`
+/// where a folder can't lock (some network drives): then two copies may at
+/// worst both take the last request, which the spare tenth allows for.
+fn hold_limits(disk: &DiskCache) -> Option<std::fs::File> {
+    disk.hold(LIMITS_LOCK)
+        .inspect_err(|e| tracing::debug!(error = %e, "the rate limits' file can't be held"))
+        .ok()
+}
+
 /// The limiters other programs kept for `base`.
 fn load_limiters(disk: &DiskCache, base: &str) -> HashMap<Policy, Limiter> {
     let mut limiters = HashMap::new();
@@ -378,6 +405,9 @@ async fn answer(
         "trade request"
     );
     let retry_in = {
+        // The file before the limiters, always, here and in `send_as`: the
+        // other order in one of them could have each wait for the other.
+        let _held = disk.as_ref().and_then(hold_limits);
         let now = Instant::now();
         let mut limiters = limiters.lock().unwrap();
         let limiter = limiters
@@ -548,6 +578,9 @@ pub struct HttpTradeClient {
     exchanges: Mutex<TtlCache<String, ExchangeResponse>>,
     disk: Option<DiskCache>,
     sent: AtomicU64,
+    /// Whether [`BACKGROUND_REQUESTS`] holds: on the real site. A stand-in
+    /// has no hidden limit, and scripted runs would wait minutes for it.
+    paced: bool,
 }
 
 impl HttpTradeClient {
@@ -563,7 +596,9 @@ impl HttpTradeClient {
             message: format!("bad base URL: {e}"),
         })?;
         let limiters = shared_limiters(&base, disk.as_ref());
+        let paced = base.host_str() == Url::parse(BASE_URL).ok().as_ref().and_then(Url::host_str);
         Ok(Self {
+            paced,
             http: http::limited_client(contact_email)?,
             base,
             limiters,
@@ -573,6 +608,12 @@ impl HttpTradeClient {
             disk,
             sent: AtomicU64::new(0),
         })
+    }
+
+    /// Keeps the background's pace against a stand-in too, for a test of it.
+    pub fn with_background_pace(mut self) -> Self {
+        self.paced = true;
+        self
     }
 
     /// The site this client talks to.
@@ -613,6 +654,52 @@ impl HttpTradeClient {
             .spare_wait(now, keep);
         let blocked = blocked_until(&limiters, policy, now).map_or(Duration::ZERO, |b| b - now);
         own.max(blocked)
+    }
+
+    /// Whether something the app does by itself may begin a look now: last in
+    /// the queue. The order, for every window and every copy of the app:
+    ///
+    /// 1. a price check, or a press of one button: goes at once, or waits
+    ///    only for the site's own limits;
+    /// 2. what a press set going in bulk ([`Self::leave_room`]): goes while a
+    ///    whole price check still fits, so one never waits behind it;
+    /// 3. this: as 2, and only at the pace of [`BACKGROUND_REQUESTS`].
+    ///
+    /// Asked once a look, not once a request: a search whose fetch was then
+    /// refused would be spent for nothing. [`NetError::RateLimited`] says when
+    /// to ask again; nothing is sent or reserved.
+    pub fn background_turn(&self) -> Result<(), NetError> {
+        let room = self
+            .spare_wait(Policy::Search, CHECK_SEARCHES)
+            .max(self.spare_wait(Policy::Fetch, CHECK_FETCHES));
+        let wait = room.max(self.pace_wait());
+        if wait.is_zero() {
+            Ok(())
+        } else {
+            Err(NetError::RateLimited { retry_in: wait })
+        }
+    }
+
+    /// How long until fewer than [`BACKGROUND_REQUESTS`] went lately.
+    fn pace_wait(&self) -> Duration {
+        if !self.paced {
+            return Duration::ZERO;
+        }
+        // (`spare_wait` has just read what other copies of the app sent.)
+        let limiters = self.limiters.lock().unwrap();
+        let now = Instant::now();
+        // The session's are counted under these too (`Policy::shared`).
+        let mut went: Vec<Instant> = [Policy::Search, Policy::Fetch, Policy::Exchange]
+            .iter()
+            .filter_map(|p| limiters.get(p))
+            .flat_map(|l| l.counted_since(BACKGROUND_PERIOD, now))
+            .collect();
+        went.sort();
+        // Room again once all but the newest nine are old enough.
+        match went.len().checked_sub(BACKGROUND_REQUESTS) {
+            Some(i) => (went[i] + BACKGROUND_PERIOD).saturating_duration_since(now),
+            None => Duration::ZERO,
+        }
     }
 
     /// Waits until a request under `policy` leaves a price check's room
@@ -726,8 +813,15 @@ impl HttpTradeClient {
             if !wait.is_zero() {
                 tokio::time::sleep(wait).await;
             }
+            // From here to the end of the turn that sends, no other copy of
+            // the app reads or writes the limits: until 2026-12-27 two could
+            // each find room for one request, and both send it.
+            let _held = self.disk.as_ref().and_then(hold_limits);
             let now = Instant::now();
             let mut limiters = self.limiters.lock().unwrap();
+            if let Some(disk) = &self.disk {
+                merge_saved(disk, self.base.as_str(), &mut limiters, now);
+            }
             // A 429 another request got while this one waited blocks it too.
             if let Some(until) = blocked_until(&limiters, policy, now) {
                 return Err(NetError::Penalized {
@@ -749,46 +843,43 @@ impl HttpTradeClient {
                 Ok(again) => {
                     reserved_at = now + again;
                     reservation.at = reserved_at;
-                    if again.is_zero() {
-                        break;
+                    if !again.is_zero() {
+                        continue;
                     }
+                    // The next run must be able to learn of this request and of a
+                    // 429 it may bring (rule 4): if the limits can't be kept, it
+                    // isn't sent.
+                    if let Some(disk) = &self.disk
+                        && let Err(e) = save_limiters(disk, self.base.as_str(), &mut limiters, now)
+                    {
+                        return Err(NetError::CacheUnwritable {
+                            service: SERVICE,
+                            message: format!("{}: {e}", disk.dir().display()),
+                        });
+                    }
+                    // Another program's 429, read in that save, stops it still.
+                    if let Some(until) = blocked_until(&limiters, policy, now) {
+                        return Err(NetError::Penalized {
+                            service: SERVICE,
+                            retry_in: until - now,
+                        });
+                    }
+                    // The site counts it against the policies it shares, too: once
+                    // the server has told their rules (until then, its state on
+                    // their first answer counts it).
+                    for other in &policy.shared()[1..] {
+                        if let Some(limiter) = limiters.get_mut(other)
+                            && limiter.rules() != [INITIAL_RULE]
+                        {
+                            limiter.count_hit(reserved_at);
+                        }
+                    }
+                    break;
                 }
                 Err(e) => {
                     // `recheck` already gave the hit back.
                     reservation.sent = true;
                     return Err(e);
-                }
-            }
-        }
-        {
-            let now = Instant::now();
-            let mut limiters = self.limiters.lock().unwrap();
-            // The next run must be able to learn of this request and of a
-            // 429 it may bring (rule 4): if the limits can't be kept, it
-            // isn't sent.
-            if let Some(disk) = &self.disk
-                && let Err(e) = save_limiters(disk, self.base.as_str(), &mut limiters, now)
-            {
-                return Err(NetError::CacheUnwritable {
-                    service: SERVICE,
-                    message: format!("{}: {e}", disk.dir().display()),
-                });
-            }
-            // Another program's 429, read in that save, stops it still.
-            if let Some(until) = blocked_until(&limiters, policy, now) {
-                return Err(NetError::Penalized {
-                    service: SERVICE,
-                    retry_in: until - now,
-                });
-            }
-            // The site counts it against the policies it shares, too: once
-            // the server has told their rules (until then, its state on
-            // their first answer counts it).
-            for other in &policy.shared()[1..] {
-                if let Some(limiter) = limiters.get_mut(other)
-                    && limiter.rules() != [INITIAL_RULE]
-                {
-                    limiter.count_hit(reserved_at);
                 }
             }
         }
@@ -1296,6 +1387,66 @@ mod tests {
             search_page_url("Conquerors of Wraeclast", "Ab3dE"),
             "https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/Ab3dE"
         );
+    }
+
+    /// Copies of the app (a long search beside the overlay) asking at the
+    /// same moment for the one request left: one gets it. Until 2026-12-27
+    /// each read the kept limits, found room, and sent. Ten rounds of eight
+    /// copies on threads of their own, as one round may miss by luck.
+    #[test]
+    fn two_copies_never_both_take_the_last_request() {
+        for _ in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let server = tokio::runtime::Runtime::new().unwrap();
+            let site = server.block_on(async {
+                let site = wiremock::MockServer::start().await;
+                let answer = wiremock::ResponseTemplate::new(200)
+                    .set_body_raw(r#"{"id":"Q","total":0,"result":[]}"#, "application/json")
+                    // Nobody has the answer before everyone has asked.
+                    .set_delay(Duration::from_millis(200));
+                wiremock::Mock::given(wiremock::matchers::any())
+                    .respond_with(answer)
+                    .mount(&site)
+                    .await;
+                site
+            });
+            let start = Arc::new(std::sync::Barrier::new(8));
+            let copies: Vec<_> = (0..8)
+                .map(|n| {
+                    let disk = DiskCache::new(dir.path().to_owned());
+                    let mut trade =
+                        HttpTradeClient::new("tester@example.com", &site.uri(), Some(disk))
+                            .unwrap();
+                    // Clients in one program share their limiters; copies of
+                    // the program share only the file. One a minute here, so
+                    // that nobody waits for the next turn.
+                    trade.limiters = Arc::new(Mutex::new(HashMap::from([(
+                        Policy::Search,
+                        Limiter::new(vec![Rule {
+                            max_hits: 1,
+                            period: Duration::from_secs(60),
+                            penalty: Duration::from_secs(60),
+                        }]),
+                    )])));
+                    let start = Arc::clone(&start);
+                    std::thread::spawn(move || {
+                        let runtime = tokio::runtime::Runtime::new().unwrap();
+                        start.wait();
+                        let query = serde_json::json!({ "query": n });
+                        runtime.block_on(trade.search_value("Standard", &query, None))
+                    })
+                })
+                .collect();
+            let answers: Vec<_> = copies.into_iter().map(|c| c.join().unwrap()).collect();
+            let sent = server.block_on(site.received_requests()).unwrap().len();
+            assert_eq!(sent, 1, "{answers:?}");
+            for refused in answers.iter().filter_map(|a| a.as_ref().err()) {
+                assert!(
+                    matches!(refused, NetError::RateLimited { .. }),
+                    "{refused:?}"
+                );
+            }
+        }
     }
 
     /// Audit (2026-12-26): "Reload data" deleted the rate limits with the

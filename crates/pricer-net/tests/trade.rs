@@ -1099,3 +1099,53 @@ async fn a_429_without_rules_stops_searches_and_fetches_alike() {
     );
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
+
+fn nothing_found() -> ResponseTemplate {
+    ResponseTemplate::new(200)
+        .set_body_raw(r#"{"id":"Q","total":0,"result":[]}"#, "application/json")
+}
+
+/// The flip finder, My shop and the rest share one pace: after ten requests
+/// in five minutes, whoever sent them, no look begins. A price check does.
+#[tokio::test]
+async fn what_the_app_does_by_itself_keeps_one_pace_and_checks_go_past_it() {
+    let server = MockServer::start().await;
+    let answer = |used| {
+        let limits = nothing_found();
+        thirty_in_300(limits, "trade-search-request-limit", used)
+    };
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(answer(9))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(answer(10))
+        .mount(&server)
+        .await;
+    let trade = client(&server).with_background_pace();
+    let search = |n| serde_json::json!({ "query": n });
+    trade
+        .search_value("Standard", &search(1), None)
+        .await
+        .unwrap();
+    trade.background_turn().expect("nine went: one more look");
+    trade
+        .search_value("Standard", &search(2), None)
+        .await
+        .unwrap();
+    match trade.background_turn() {
+        Err(NetError::RateLimited { retry_in }) => {
+            // Asked again when the oldest of the ten is five minutes old.
+            assert!(retry_in > Duration::from_secs(290), "{retry_in:?}");
+            assert!(retry_in <= Duration::from_secs(300), "{retry_in:?}");
+        }
+        other => panic!("the eleventh look began: {other:?}"),
+    }
+    trade
+        .search_value("Standard", &search(3), None)
+        .await
+        .unwrap();
+}
