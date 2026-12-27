@@ -270,12 +270,12 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       they were left. (Harness, `window_fold_place`, for one window.)
 - [ ] Ask Claude opens where it was last left, also after a restart
       (`ask_window_x`/`_y`).
-- [ ] The menu button is the game's HUD menu button
-      (`ingame/hud/4k/menu*`) inside its ornate gold surround (cut from
-      `pbrtextures/hud/kbm/hud_l_front_albedo` at 822, 221, 122x68, the
-      button at 10, 4 in it), as in the game's HUD: brighter hovered or
-      while its list is open, darker pressed; three gold bars in a plain
-      frame with `game_look = false`.
+- [ ] The menu button is the app's logo on the game's square button
+      (`icon-button` in `ui_art.txt`): brighter hovered or while its list is
+      open, darker pressed, orange (`icon-button-orange`) with a count when
+      something is new; the logo in a plain gold-edged square with
+      `game_look = false`. (Harness, `menu_button`: its picture shows all of
+      them.)
 - [ ] Market at a glance's title bar has the game's options gear
       (`ingame/4k/hudoptionspanel*`) left of the close button: brighter
       hovered, grey pressed (a plain gear with `game_look = false`). A
@@ -1066,12 +1066,15 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       window is open is lit and closes it; a click on the game (or
       anywhere else) closes the list; dragging the button moves it (and
       closes the list), and it comes back there after a restart.
-      Unticking "Show the menu button" in Settings hides it. The red dot
+      Unticking "Show the menu button" in Settings hides it. Rested on, it
+      shows its tip whole beside it (at its left near the screen's right
+      edge), as does the boss timer's hourglass; a click or a drag puts the
+      tip away until the pointer has left. The red dot
       (something new: favourites moved, flips, upgrades, live listings, a
       patch report) shows on the button and on the row it belongs to.
       Partly automated: the list's rows and what they open
       (`scripts/harness/menu_button.json`, in the panel); the button over
-      the game (stand-in game test).
+      the game and its tip (stand-in game test).
 - [ ] Window hotkeys (Settings, "Window hotkeys"): with one set for the
       Market, pressing it in game opens and closes Market at a glance (the
       Settings' own key brings them to the front); the same keys typed in

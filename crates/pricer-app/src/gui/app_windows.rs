@@ -1401,9 +1401,10 @@ impl App {
             && self.shared.game_in_front.load(Ordering::Relaxed);
         let at = (config.boss_timer_x, config.boss_timer_y);
         let timer = &mut self.boss_timer;
+        let tip = timer.tip();
         let used = self
             .boss_button
-            .show(ctx, shown, boss_timer::BUTTON.title, || {
+            .show(ctx, shown, boss_timer::BUTTON.title, tip, || {
                 timer.floating(ctx, at)
             });
         if used.clicked {

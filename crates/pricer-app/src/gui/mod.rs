@@ -2104,11 +2104,19 @@ impl App {
                             look::set_dress(ui.ctx(), None);
                             look::separator(ui);
                             // The button as it shows over the game (twice
-                            // its size), to look at in a harness picture.
+                            // its size), in each of its looks and with its
+                            // tip, to look at in a harness picture.
                             let size = egui::Vec2::from(menu::BUTTON_SIZE) * 2.0;
-                            let (rect, response) =
-                                ui.allocate_exact_size(size, egui::Sense::hover());
-                            menu::paint_button(ui, rect, &response, false);
+                            ui.horizontal(|ui| {
+                                for (look, news) in
+                                    [("normal", 0), ("hover", 0), ("down", 0), ("normal", 3)]
+                                {
+                                    let (rect, _) =
+                                        ui.allocate_exact_size(size, egui::Sense::hover());
+                                    menu::paint_button(ui, rect, look, news);
+                                }
+                            });
+                            menu::paint_tip(ui, menu::MENU_BUTTON.tip);
                             ui.spacing_mut().item_spacing.y = 0.0;
                             self.menu_clicked = menu::contents(ui, rows);
                             return None;
@@ -3718,9 +3726,14 @@ impl App {
         let news =
             self.market_news() + self.upgrades.unseen() + self.build_win.history.patch.count();
         let lit = self.menu_open;
+        let tip = if news > 0 {
+            menu::MENU_BUTTON.tip_news
+        } else {
+            menu::MENU_BUTTON.tip
+        };
         let used = self
             .menu_button
-            .show(ctx, shown, menu::MENU_BUTTON.title, || {
+            .show(ctx, shown, menu::MENU_BUTTON.title, tip, || {
                 menu::button(ctx, &menu::MENU_BUTTON, at, lit, news)
             });
         if used.clicked {
@@ -4157,11 +4170,12 @@ fn hotkeys_status(price: &str, windows: &str) -> String {
 const MENU_LOOK_EVERY: Duration = Duration::from_millis(80);
 
 /// A floating button over the game (the menu's, the boss timer's): its window, once found (to keep it from taking the keyboard from the game),
-/// and its drag.
+/// its drag, and when its tip is up.
 #[derive(Default)]
 struct Floating {
     window: Option<Window>,
     grab: Option<win::Grab>,
+    hover: menu::Hover,
 }
 
 /// What a floating button was used for this frame.
@@ -4175,12 +4189,14 @@ struct FloatingUse {
 
 impl Floating {
     /// Has `draw` draw the button titled `title` when `shown`; while it is
-    /// dragged it follows the cursor.
+    /// dragged it follows the cursor, and while the pointer rests on it
+    /// `tip` is shown beside it.
     fn show(
         &mut self,
         ctx: &egui::Context,
         shown: bool,
         title: &'static str,
+        tip: &str,
         draw: impl FnOnce() -> menu::ButtonUse,
     ) -> FloatingUse {
         let mut out = FloatingUse::default();
@@ -4189,6 +4205,7 @@ impl Floating {
             // new one when it is back.
             self.window = None;
             self.grab = None;
+            self.hover = menu::Hover::Away;
             return out;
         }
         let used = draw();
@@ -4213,6 +4230,18 @@ impl Floating {
         }
         if let Some(button) = self.window {
             win::set_styles(button, true);
+        }
+        let pressed = used.pressed || self.grab.is_some();
+        match self.hover.step(Instant::now(), used.hovered, pressed) {
+            None => {}
+            Some(Duration::ZERO) => {
+                if let Some(button) = self.window {
+                    placed::tip_beside(ctx, button, used.ppp, tip);
+                }
+            }
+            // Nothing else may happen until then: egui draws no frame for a
+            // pointer that rests.
+            Some(left) => ctx.request_repaint_after(left),
         }
         out
     }

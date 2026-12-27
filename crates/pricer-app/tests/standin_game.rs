@@ -32,6 +32,8 @@
 //!   on the clipboard back without pricing it again;
 //! - the menu button shows over the game and hides within a moment once
 //!   another program is in front;
+//! - the menu button's tip shows whole beside it, in a window of its own,
+//!   without taking the foreground, and goes with the pointer;
 //! - the panel and the Settings window draw (not a blank window);
 //! - a first start with no config opens the Settings.
 #![cfg(windows)]
@@ -64,8 +66,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
     FindWindowW, GWLP_USERDATA, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect,
     GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MSG, RegisterClassW, SW_SHOW,
-    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
-    WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SetCursorPos, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
+    WINDOW_EX_STYLE, WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -856,6 +858,49 @@ fn the_overlay_against_a_stand_in_game() {
         wait_for(Duration::from_secs(2), || button(true)),
         "the menu button back over the game".into(),
     );
+
+    // 9b. Its tip. It was drawn inside the button's own window, so nearly
+    // all of it was cut off (Ches, 2026-12-27).
+    let shown = |title: &str| {
+        let (h, ..) = windows_of(pid)
+            .into_iter()
+            .find(|(_, t, v)| t == title && *v)?;
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(h, &mut r) }.ok()?;
+        Some((h, r))
+    };
+    if let Some((_, b)) = shown("Orbglass menu button") {
+        // Two moves: a pointer put down on a window tells it nothing until
+        // it moves over it.
+        let (x, y) = ((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        unsafe { SetCursorPos(x - 3, y) }.unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        unsafe { SetCursorPos(x, y) }.unwrap();
+        let up = wait_for(Duration::from_secs(3), || shown("Orbglass tip").is_some());
+        check(up, "the menu button's tip shows".into());
+        std::thread::sleep(Duration::from_millis(300));
+        if let Some((h, t)) = shown("Orbglass tip") {
+            check(
+                t.right - t.left > 3 * (b.right - b.left),
+                format!("the tip is wider than its button: {t:?}, {b:?}"),
+            );
+            check(
+                t.left >= b.right || t.right <= b.left,
+                format!("the tip is beside its button: {t:?}, {b:?}"),
+            );
+            let n = colours(h);
+            check(n > 5, format!("the tip draws ({n} colours)"));
+        }
+        check(
+            unsafe { GetForegroundWindow() } == game,
+            "the game keeps the foreground under the tip".into(),
+        );
+        unsafe { SetCursorPos(x, b.bottom + 200) }.unwrap();
+        check(
+            wait_for(Duration::from_secs(2), || shown("Orbglass tip").is_none()),
+            "the tip goes when the pointer leaves".into(),
+        );
+    }
     drop(app);
 
     // 10. A first start: no config, so the Settings open (and draw).

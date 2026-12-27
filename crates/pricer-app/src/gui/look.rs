@@ -92,11 +92,6 @@ pub struct Art {
     separators: HashMap<&'static str, egui::TextureHandle>,
     /// None when it couldn't be taken: the plain x stays.
     close: Option<Close>,
-    /// The HUD's menu button, in the close button's states (None: the
-    /// menu button keeps its plain look).
-    menu: Option<Close>,
-    /// The ornate frame the HUD draws around its menu button.
-    menu_surround: Option<egui::TextureHandle>,
     /// The game's options gear (None: the Market's gear is a plain one).
     options: Option<Close>,
     /// The square slot the crafting simulator's pictures sit in.
@@ -151,17 +146,6 @@ pub fn load(ctx: &egui::Context, cache_dir: &Path, on: bool) -> Option<Arc<Art>>
         )
     });
     let close = states(normal, hover, down);
-    let [normal, hover, down] = game_ui::MENU_STATES.map(|(state, _)| {
-        texture(
-            format!("menu-{state}"),
-            game_ui::menu_file(cache_dir, state),
-        )
-    });
-    let menu = states(normal, hover, down);
-    let menu_surround = texture(
-        "menu-surround".to_owned(),
-        game_ui::menu_surround_file(cache_dir),
-    );
     let [normal, hover, down] = game_ui::OPTIONS_STATES.map(|state| {
         texture(
             format!("options-{state}"),
@@ -187,8 +171,6 @@ pub fn load(ctx: &egui::Context, cache_dir: &Path, on: bool) -> Option<Arc<Art>>
         bars,
         separators,
         close,
-        menu,
-        menu_surround,
         options,
         slot,
         inventory,
@@ -770,52 +752,26 @@ fn state_button(ui: &mut Ui, close: &Close, side: f32, name: &str) -> Option<egu
     Some(response)
 }
 
-/// Paints the game's HUD menu button in `rect` (pressed: `down`; hovered or
-/// `lit`: as hovered), at its own shape, centred. False (nothing painted)
-/// without the art.
-pub fn paint_menu_button(ui: &Ui, rect: Rect, down: bool, lit: bool) -> bool {
-    let Some(f) = frame(ui.ctx()) else {
-        return false;
-    };
-    let Some(button) = f.art.menu.as_ref() else {
-        return false;
-    };
-    let texture = if down {
-        &button.down
-    } else if lit {
-        &button.hover
-    } else {
-        &button.normal
-    };
-    let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-    let fit = |[w, h]: [f32; 2]| {
-        let scale = (rect.width() / w).min(rect.height() / h);
-        (
-            Rect::from_center_size(rect.center(), vec2(w, h) * scale),
-            scale,
-        )
-    };
-    let button_size = texture.resolution().map(|v| v as f32);
-    match f.art.menu_surround.as_ref() {
-        // The button in its window of the frame, the frame over it (as
-        // the HUD draws them).
-        Some(surround) => {
-            let (at, scale) = fit(surround.resolution().map(|v| v as f32));
-            let [x, y] = game_ui::MENU_IN_SURROUND;
-            let button = Rect::from_min_size(
-                at.min + vec2(x, y) * scale,
-                vec2(button_size[0], button_size[1]) * scale,
-            );
-            ui.painter()
-                .image(texture.id(), button, full, Color32::WHITE);
-            ui.painter().image(surround.id(), at, full, Color32::WHITE);
-        }
-        None => {
-            let (at, _) = fit(button_size);
-            ui.painter().image(texture.id(), at, full, Color32::WHITE);
-        }
+/// The app's own logo, for the menu button. It is the app's, not the game's,
+/// so it is there with or without the game's look; made into a texture the
+/// first time it is asked for.
+pub fn logo(ctx: &egui::Context) -> egui::TextureHandle {
+    let id = egui::Id::unique("orbglass logo");
+    if let Some(known) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return known;
     }
-    true
+    let ([w, h], rgba) = png_rgba(include_bytes!("../../assets/icon-64.png"))
+        .expect("the icon in assets/ is an 8-bit RGBA PNG");
+    let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+    // Drawn at half its size or less on a plain screen: with mipmaps its
+    // thin crescent stays smooth there.
+    let options = egui::TextureOptions {
+        mipmap_mode: Some(egui::TextureFilter::Linear),
+        ..egui::TextureOptions::LINEAR
+    };
+    let texture = ctx.load_texture("orbglass-logo", image, options);
+    ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+    texture
 }
 
 /// Paints the game's gold-cornered slot over `rect`. False (nothing

@@ -451,10 +451,12 @@ pressed again once the wait is over.
 ### The menu button and window hotkeys
 
 While the game is in front (or one of the overlay's
-own windows is), the overlay shows one small button on top of the game, the
-game's own menu button (three bars); it hides when you switch to another
+own windows is), the overlay shows one small button on top of the game, with
+the app's logo on it; it hides when you switch to another
 program. Drag it anywhere (where it is left is saved in the config). It
-doesn't take the keyboard from the game. A click opens a list of the app's
+doesn't take the keyboard from the game. Rest the pointer on it and it says
+what it is for, beside it. It turns orange, with a count, when there is
+something new to see. A click opens a list of the app's
 windows: Market at a glance, My character, Upgrades, Crafting,
 Progress, Ask Claude and Settings. A row opens its window, or closes it when it is open (the row is
 lit then); a click anywhere else closes the list. Untick "Show the menu
@@ -2515,8 +2517,8 @@ button, to be out of the way without closing it; the arrow again (or a
 double-click on the bar) opens it out to the size it had. What it is working
 out goes on, and the build optimizer's and the passive tree's bars say how far
 they are. (The price panel, which closes by itself, doesn't fold.)
-The menu button is the game's own HUD menu button (three bars in its
-ornate gold frame), and the crafting simulator's orbs, omens and essences sit in the game's square
+The menu button is the app's logo on one of the game's own square buttons (an
+orange one when there is something new), and the crafting simulator's orbs, omens and essences sit in the game's square
 gold-cornered slots. Market at a glance and the Settings are
 dressed as currency: the Settings' bars name its sections. The font and the 4K tooltip art are extracted into the cache's `ui` folder when the
 overlay starts (about a second, once a patch) and never shipped. Untick
