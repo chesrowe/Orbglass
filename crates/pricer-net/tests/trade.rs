@@ -999,3 +999,103 @@ async fn a_refused_session_is_an_error() {
         "{answer:?}"
     );
 }
+
+/// Limits of 30 in 300 s, `used` of them spent as the site counts.
+fn thirty_in_300(response: ResponseTemplate, policy: &str, used: u32) -> ResponseTemplate {
+    response
+        .insert_header("X-Rate-Limit-Policy", policy)
+        .insert_header("X-Rate-Limit-Rules", "Ip")
+        .insert_header("X-Rate-Limit-Ip", "30:300:1800")
+        .insert_header("X-Rate-Limit-Ip-State", format!("{used}:300:0"))
+}
+
+/// The optimizer's and "Find best"'s searches stop while a whole price check
+/// still fits (2026-12-27: they took the last, and the next check waited
+/// minutes). What is still kept needs no room.
+#[tokio::test]
+async fn a_search_that_leaves_room_never_takes_a_price_checks() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(thirty_in_300(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"id":"Q","total":0,"result":[]}"#, "application/json"),
+            "trade-search-request-limit",
+            // 27 of 30 are ours to use: 24 spent leaves a check's three.
+            24,
+        ))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let trade = client(&server);
+    let first = serde_json::json!({ "query": 1 });
+    trade
+        .search_sparing("Standard", &first, None)
+        .await
+        .unwrap();
+    let next = serde_json::json!({ "query": 2 });
+    let refused = trade.search_sparing("Standard", &next, None).await;
+    assert!(
+        matches!(refused, Err(NetError::RateLimited { .. })),
+        "{refused:?}"
+    );
+    trade
+        .search_sparing("Standard", &first, None)
+        .await
+        .unwrap();
+    // The price check itself goes.
+    trade
+        .search("Standard", &request("Short Bow"))
+        .await
+        .unwrap();
+}
+
+/// A busy live alert fetches one listing at a time, and leaves a price
+/// check's ten fetches alone.
+#[tokio::test]
+async fn a_live_alerts_fetch_leaves_a_price_checks_room() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/.*"))
+        .respond_with(thirty_in_300(
+            ResponseTemplate::new(200).set_body_raw(r#"{"result":[]}"#, "application/json"),
+            "trade-fetch-request-limit",
+            17,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let trade = client(&server);
+    let session = Session::new("0123456789abcdef").unwrap();
+    trade.fetch_live("Q1", "token1", &session).await.unwrap();
+    let refused = trade.fetch_live("Q1", "token2", &session).await;
+    assert!(
+        matches!(refused, Err(NetError::RateLimited { .. })),
+        "{refused:?}"
+    );
+}
+
+/// A 429 that names no rules covers the whole trade site: a player's log
+/// (2026-12-27) shows searches sent into a fetch's block, and refused.
+#[tokio::test]
+async fn a_429_without_rules_stops_searches_and_fetches_alike() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/.*"))
+        .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "600"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let trade = client(&server);
+    let fetch = trade.fetch("Q1", &["a".to_owned()]).await;
+    assert!(
+        matches!(fetch, Err(NetError::Penalized { .. })),
+        "{fetch:?}"
+    );
+    let search = trade.search("Standard", &request("Short Bow")).await;
+    assert!(
+        matches!(search, Err(NetError::Penalized { .. })),
+        "{search:?}"
+    );
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}

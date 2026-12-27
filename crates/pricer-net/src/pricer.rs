@@ -282,12 +282,6 @@ pub enum FlipKind {
     Priced(String),
 }
 
-/// The most one price check sends (CLAUDE.md, rule 8: three searches, and
-/// fetches of ten up to a hundred listings): what the upgrade watch leaves
-/// free of the trade site's limits.
-const CHECK_SEARCHES: u32 = 3;
-const CHECK_FETCHES: u32 = 10;
-
 /// Why the Trader can't search the real site: the sign-in it needs.
 pub const TRADER_SIGN_IN: &str = "the trade site only takes these searches signed in: sign in again under Settings > Character import to give the Trader trade access";
 
@@ -1533,7 +1527,7 @@ impl Pricer {
                 service: "Path of Building",
                 message: "its search has no weighted mods".into(),
             })?;
-            let found = match self.trade.search_value(&league, &body, bearer).await {
+            let found = match self.trade.search_sparing(&league, &body, bearer).await {
                 Ok(found) => found,
                 Err(NetError::Api { message, .. })
                     if message.contains("too complex") && done + 1 < trader::MAX_SEARCHES =>
@@ -1576,7 +1570,7 @@ impl Pricer {
                 }
                 trader::Next::Raise => {
                     let first = &found.result[..found.result.len().min(FETCH_BATCH)];
-                    let best = self.trade.fetch_signed_in(&found.id, first, bearer).await?;
+                    let best = self.trade.fetch_sparing(&found.id, first, bearer).await?;
                     let top = best
                         .iter()
                         .filter_map(|r| trader::listed_weight(&r.item))
@@ -1593,7 +1587,7 @@ impl Pricer {
         let ids = &found.result[..found.result.len().min(want)];
         let mut results: Vec<FetchResult> = Vec::new();
         for (i, batch) in ids.chunks(FETCH_BATCH).enumerate() {
-            match self.trade.fetch_signed_in(&found.id, batch, bearer).await {
+            match self.trade.fetch_sparing(&found.id, batch, bearer).await {
                 Ok(more) => results.extend(more),
                 Err(e) if i == 0 && earlier.is_empty() => return Err(e),
                 Err(e) => {
@@ -1637,8 +1631,8 @@ impl Pricer {
     /// (`unique`: anonymous, as [`Self::unique_listings`]).
     ///
     /// Nobody waits for it, so it only goes while a price check pressed right
-    /// after would still find the limits free ([`CHECK_SEARCHES`],
-    /// [`CHECK_FETCHES`]); else [`NetError::RateLimited`], with nothing sent.
+    /// after would still find the limits free ([`trade::CHECK_SEARCHES`],
+    /// [`trade::CHECK_FETCHES`]); else [`NetError::RateLimited`], with nothing sent.
     ///
     /// A search the site calls too complex isn't sent again smaller at once,
     /// as a "Find best" does: that it takes fewer mods is remembered (for the
@@ -1705,7 +1699,7 @@ impl Pricer {
     ) -> Result<Vec<FetchResult>, NetError> {
         let real = self.trades_on_the_real_site();
         let bearer = bearer.filter(|_| !unique && (real || self.sign_in_anywhere));
-        self.room_to_spare(trade::Policy::Fetch, CHECK_FETCHES)?;
+        self.room_to_spare(trade::Policy::Fetch, trade::CHECK_FETCHES)?;
         self.trade.fetch_signed_in(search_id, ids, bearer).await
     }
 
@@ -1977,8 +1971,8 @@ impl Pricer {
     /// Whether a [`Self::watch_search`] could go now, and its fetch: both,
     /// as a search whose listings can't be fetched is spent for nothing.
     pub fn watch_room(&self) -> Result<(), NetError> {
-        self.room_to_spare(trade::Policy::Search, CHECK_SEARCHES)?;
-        self.room_to_spare(trade::Policy::Fetch, CHECK_FETCHES)
+        self.room_to_spare(trade::Policy::Search, trade::CHECK_SEARCHES)?;
+        self.room_to_spare(trade::Policy::Fetch, trade::CHECK_FETCHES)
     }
 
     fn room_to_spare(&self, policy: trade::Policy, keep: u32) -> Result<(), NetError> {
@@ -2002,7 +1996,7 @@ impl Pricer {
     ) -> Result<TraderFound, NetError> {
         let league = self.league().await?;
         let body = trader::unique_search_body(query);
-        let found = match self.trade.search_value(&league, &body, None).await {
+        let found = match self.trade.search_sparing(&league, &body, None).await {
             Ok(found) => found,
             // PoB can know a unique the site doesn't (yet, or any more):
             // that one isn't for sale; the next may be.
@@ -2013,7 +2007,7 @@ impl Pricer {
             Err(e) => return Err(e),
         };
         let ids = &found.result[..found.result.len().min(want).min(FETCH_BATCH)];
-        let results = self.trade.fetch_signed_in(&found.id, ids, None).await?;
+        let results = self.trade.fetch_sparing(&found.id, ids, None).await?;
         tracing::info!(
             name = %query["name"],
             listings = results.len(),

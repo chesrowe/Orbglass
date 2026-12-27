@@ -463,8 +463,32 @@ impl Limiter {
 
     /// Takes a response's limits: the server's rules replace ours, our counts
     /// catch up with the server's, and an active penalty blocks.
-    pub fn update(&mut self, limits: &ServerLimits, now: Instant) {
+    ///
+    /// Returns the hits the server counted that this limiter knew nothing
+    /// of, with the period of the rule they were counted under: someone
+    /// else's requests from this address.
+    pub fn update(&mut self, limits: &ServerLimits, now: Instant) -> Vec<(u32, Duration)> {
         let rules: Vec<Rule> = limits.rules.iter().map(|(rule, _)| *rule).collect();
+        // What was known before: new rules empty `server_only`, and hits a
+        // run before this one kept there would then look like a stranger's.
+        // `None`: nothing was known for such a period, so nothing is said.
+        // The first answer ever is the exception (only ours are known then).
+        let first = self.rules == [INITIAL_RULE];
+        let known: Vec<Option<u32>> = rules
+            .iter()
+            .map(|rule| {
+                let window = rule.period + SAFETY_MARGIN;
+                let count = |hits: &mut dyn Iterator<Item = &Instant>| {
+                    hits.filter(|h| now.saturating_duration_since(**h) < window && **h <= now)
+                        .count() as u32
+                };
+                match self.rules.iter().position(|r| r.period == rule.period) {
+                    Some(i) => Some(count(&mut self.hits_for(i))),
+                    None => first.then(|| count(&mut self.hits.iter())),
+                }
+            })
+            .collect();
+        let mut others = Vec::new();
         if rules != self.rules {
             // The extra hits belong to rules that are gone; the server's
             // states below count them again.
@@ -474,6 +498,11 @@ impl Limiter {
         self.forget_old(now);
         for (i, (rule, state)) in limits.rules.iter().enumerate() {
             let Some(state) = state else { continue };
+            if let Some(known) = known[i]
+                && state.hits > known
+            {
+                others.push((state.hits - known, rule.period));
+            }
             let window = rule.period + SAFETY_MARGIN;
             let counted = self
                 .hits_for(i)
@@ -489,6 +518,7 @@ impl Limiter {
                 self.block_for(state.penalty_left, now);
             }
         }
+        others
     }
 
     /// Blocks the policy for `duration` (a 429's `Retry-After`).
@@ -716,6 +746,30 @@ mod tests {
             ("X-Rate-Limit-Ip-State", state),
         ];
         read_headers(headers(&pairs)).unwrap()
+    }
+
+    /// What the server counts beyond our own requests is told once, each
+    /// time it grows; our own, also those of the run before and with the
+    /// rules changed, never.
+    #[tokio::test(start_paused = true)]
+    async fn requests_of_others_are_told_from_our_own() {
+        let mut l = Limiter::default();
+        l.reserve(Instant::now(), MAX_WAIT).unwrap();
+        let first = l.update(&limits("30:300:60", "21:300:0"), Instant::now());
+        assert_eq!(first, [(20, s(300))], "one of the 21 was ours");
+        advance(s(10)).await;
+        l.reserve(Instant::now(), MAX_WAIT).unwrap();
+        let ours = l.update(&limits("30:300:60", "22:300:0"), Instant::now());
+        assert_eq!(ours, []);
+        let more = l.update(&limits("30:300:60", "24:300:0"), Instant::now());
+        assert_eq!(more, [(2, s(300))]);
+        // The next run, and a rule with another limit.
+        let wall = SystemTime::now();
+        let saved = l.snapshot(Instant::now(), wall);
+        let mut next = Limiter::restore(&saved, Instant::now(), wall);
+        advance(s(1)).await;
+        let same = next.update(&limits("40:300:60", "24:300:0"), Instant::now());
+        assert_eq!(same, []);
     }
 
     /// A request nobody waits for goes only while a whole price check would

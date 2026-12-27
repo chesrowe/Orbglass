@@ -172,7 +172,7 @@ pub async fn run<T: TradeClient + Sync>(
                 let fetched = if tokens {
                     fetch.fetch_live(search_id, &chunk[0], session).await
                 } else {
-                    fetch.fetch(search_id, &chunk).await
+                    fetch.fetch_announced(search_id, &chunk).await
                 };
                 (chunk.len(), fetched)
             }));
