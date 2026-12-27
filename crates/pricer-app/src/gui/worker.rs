@@ -747,7 +747,11 @@ impl Worker {
 
     /// One look of the flip finder, beside any check (`gui::flips` decides
     /// when; the pricer sends it only into room to spare).
-    pub fn flip_look(self: &Arc<Self>, ask: super::flips::Ask, own: Option<String>) {
+    pub fn flip_look(
+        self: &Arc<Self>,
+        ask: super::flips::Ask,
+        own: Option<pricer_core::shop::Shop>,
+    ) {
         let pricer = self.pricer();
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
@@ -758,10 +762,7 @@ impl Worker {
                 now,
             } = ask;
             let (watch, result) = match pricer {
-                Ok(p) => {
-                    p.flip_look(watch, &spend, &profit, own.as_deref(), now)
-                        .await
-                }
+                Ok(p) => p.flip_look(watch, &spend, &profit, own.as_ref(), now).await,
                 Err(message) => (watch, Err(NetError::NotReady(message))),
             };
             worker.send(ToUi::FlipLooked {

@@ -719,6 +719,8 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
     there; never copy one beside the screen that needs it. A copy that can't
     be avoided (PoB's data, Claude's prose) gets a test that holds it to the
     original.
+  - What to ask for an item of one's own lives only in `shop::Worth::to_ask`
+    (My shop's suggestions and the flip finder's "sell for").
   - Routing lives only in `route.rs` (the exchange category -> poe.ninja
     type table too).
   - Config keys and their comments live only in `config::KEYS`.

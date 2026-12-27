@@ -187,12 +187,8 @@ pub fn gather(cache_dir: &Path, config: &Config, asked: &Asked) -> View {
     let shops = read(shop::FILE)
         .and_then(|t| Shops::from_json(&t).ok())
         .unwrap_or_default();
-    // As the My shop tab has it: the account typed there, else the one
-    // signed in; the league set, else the one read last.
-    let account = match config.shop_account.trim() {
-        "" => crate::shop::signed_in_account(cache_dir),
-        typed => Some(typed.to_owned()),
-    };
+    // As the My shop tab has it; the league set, else the one read last.
+    let account = crate::shop::own_account(config, cache_dir);
     let league = config.league.trim();
     let shop = account
         .as_deref()
