@@ -185,11 +185,34 @@ pub fn map_completed(picture: &Picture) -> bool {
         .any(|line| pricer_core::boss_watch::says_completed(&line.text))
 }
 
+/// Whether the list of the map's objectives says "Map Completed" in
+/// `picture`, a part of the screen (`pricer_core::boss_watch::list_spot`).
+#[cfg(windows)]
+pub fn list_completed(picture: &Picture) -> bool {
+    let Some(reader) = reader() else {
+        return false;
+    };
+    // The spot is 0.45 of the screen's height, and its letters are half as
+    // tall as the Death Summary's: enlarged on the same screens as those,
+    // and there with more to win.
+    let by = if picture.height * 100 < SMALL * 45 {
+        2.0
+    } else {
+        1.0
+    };
+    let lines = text(&reader, picture, by);
+    tracing::debug!(?lines, "the map's objectives");
+    lines
+        .iter()
+        .any(|line| pricer_core::boss_watch::says_completed(&line.text))
+}
+
 /// What a picture of the whole screen says of a boss fight, as the overlay
-/// sees it: the life left, if a boss's bar is up, and whether the notice is.
+/// sees it: the life left, if a boss's bar is up, and whether the map is
+/// completed, by the notice or by the list of objectives.
 #[cfg(windows)]
 pub fn boss_fight(screen: &Picture) -> (Option<f64>, bool) {
-    use pricer_core::boss_watch::{Spot, bar_spot, life_left, notice_spot};
+    use pricer_core::boss_watch::{Spot, bars_spot, life_in_bars, list_spot, notice_spot};
     let (width, height) = (screen.width as i32, screen.height as i32);
     let cut = |s: Spot| {
         screen.cut(Area {
@@ -199,8 +222,9 @@ pub fn boss_fight(screen: &Picture) -> (Option<f64>, bool) {
             h: s.height as f32,
         })
     };
-    let life = cut(bar_spot(width, height)).and_then(|p| life_left(p.width as usize, &p.rgba));
-    let completed = cut(notice_spot(width, height)).is_some_and(|p| map_completed(&p));
+    let life = cut(bars_spot(width, height)).and_then(|p| life_in_bars(p.width as usize, &p.rgba));
+    let completed = cut(notice_spot(width, height)).is_some_and(|p| map_completed(&p))
+        || cut(list_spot(width, height)).is_some_and(|p| list_completed(&p));
     (life, completed)
 }
 
@@ -480,6 +504,32 @@ mod tests {
             height,
             rgba,
         }));
+    }
+
+    /// The same since 1.0: the bar higher and green with poison, and only
+    /// the list at the right to say that the map is completed. Then the list
+    /// before the kill, which names the boss.
+    #[cfg(windows)]
+    #[test]
+    fn the_list_of_objectives_is_read_at_every_size() {
+        let read = |png: &[u8], by: f32| {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let whole = Picture {
+                width,
+                height,
+                rgba,
+            };
+            boss_fight(&whole.scaled(by))
+        };
+        for by in [1.5, 1.0, 0.75] {
+            let png = include_bytes!("../../../fixtures/boss_watch/drawn-list-1440p.png");
+            let (life, completed) = read(png, by);
+            let life = life.unwrap_or_else(|| panic!("no bar at {by}"));
+            assert!((life - 0.83).abs() < 0.03, "{life} at {by}");
+            assert!(completed, "the list isn't read at {by}");
+            let png = include_bytes!("../../../fixtures/boss_watch/drawn-list-before-1440p.png");
+            assert!(!read(png, by).1, "not completed yet, at {by}");
+        }
     }
 
     /// Windows' own reading of a real summary, at the sizes a 4K, a 1440p

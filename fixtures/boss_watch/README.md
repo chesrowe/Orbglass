@@ -8,6 +8,12 @@ once. The places, colours and sizes were measured on paused videos of
 other people's and so aren't here. A screenshot from the user's own game
 should join it.
 
+`drawn-list-1440p.png` and `drawn-list-before-1440p.png` are **hand-made**
+the same way, after videos of the 1.0 game (2026-12-27): the bar is higher
+up and part green, as poison paints it, at 83% life, and the list of the
+map's objectives at the right says "Map Completed", or still names the boss
+(an invented one).
+
 `recap.rs` reads the notice in it with Windows' text reading, at the sizes
 4K, 1440p and 1080p screens show, and `poe2-pricer boss-times --picture`
 reads the whole of it.

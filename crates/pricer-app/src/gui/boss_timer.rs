@@ -68,6 +68,10 @@ struct Known {
     watch: Watch,
     /// The clock that runs was started by [`watch`], not by a press.
     by_itself: bool,
+    /// It isn't known yet whether the map was completed before this fight.
+    unsure: bool,
+    /// This map is completed: whatever is fought in it now isn't its boss.
+    done: bool,
 }
 
 impl Known {
@@ -116,6 +120,10 @@ impl Teller {
             // The bar seen there is of no fight here.
             k.watch.reset();
         }
+        if moved {
+            // Perhaps back into the same map: the list is read again.
+            k.done = false;
+        }
         let why = match (died, moved) {
             (true, _) => Dropped::Died,
             (false, true) => Dropped::Left,
@@ -156,10 +164,13 @@ impl Teller {
             return false;
         }
         match k.watch.look(at, life) {
+            // The list of objectives says so too, but it can be covered.
+            Some(Seen::Start(_)) if k.done => k.watch.skip(at),
             Some(Seen::Start(start)) => {
                 k.timer.forget();
                 k.timer.press(start);
                 k.by_itself = true;
+                k.unsure = true;
                 self.ctx.request_repaint();
             }
             Some(Seen::Over) if k.by_itself => {
@@ -172,8 +183,37 @@ impl Teller {
         k.by_itself && k.watch.wants_notice(at)
     }
 
-    /// "Map Completed" showed at `at`: the fight that just ended was the
-    /// map's boss, and counts.
+    /// Whether to read the list of objectives for a fight that just began.
+    /// It says "Map Completed" for good, so what it says at the end means
+    /// something only if it didn't say so at the start.
+    fn unsure(&self) -> bool {
+        let k = self.known.lock().unwrap();
+        k.by_itself && k.unsure
+    }
+
+    /// Whether the list said "Map Completed" at `at`, when the fight had
+    /// only begun. If so it isn't the map's boss, and its clock goes.
+    fn began(&self, at: Instant, completed: bool) {
+        let mut k = self.known.lock().unwrap();
+        k.unsure = false;
+        k.done |= completed;
+        if completed && k.by_itself {
+            k.watch.skip(at);
+            k.timer.forget();
+            k.by_itself = false;
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// Whether the list of objectives is to be read now for the fight that
+    /// just ended.
+    fn wants_list(&self, at: Instant) -> bool {
+        let k = self.known.lock().unwrap();
+        k.by_itself && k.watch.wants_list(at)
+    }
+
+    /// "Map Completed" showed at `at`, as the notice or in the list: the
+    /// fight that just ended was the map's boss, and counts.
     fn completed(&self, at: Instant) {
         let mut k = self.known.lock().unwrap();
         let died = k.watch.completed(at);
@@ -186,6 +226,7 @@ impl Teller {
         };
         k.kill(seconds);
         k.by_itself = false;
+        k.done = true;
         self.write(&k.times);
         self.ctx.request_repaint();
     }
@@ -202,15 +243,20 @@ const ASK_EVERY: Duration = Duration::from_secs(1);
 /// the kill.
 const JUST_STARTED: Duration = Duration::from_secs(2);
 
-/// Starts the thread that looks at the screen for the boss's bar and the
-/// notice, for as long as the program runs. It takes ordinary pictures of
-/// two small parts of the screen ([`crate::recap::screen`]), only with the
+/// How often the list of objectives is read once a fight's bar has gone. It
+/// stays as it is, so there's no hurry, and reading text takes a while.
+const LIST_EVERY: Duration = Duration::from_secs(1);
+
+/// Starts the thread that looks at the screen for the boss's bar and for
+/// "Map Completed", for as long as the program runs. It takes ordinary
+/// pictures of three small parts of the screen ([`crate::recap::screen`]), only with the
 /// game in front, and keeps none of them; nothing is read from the game or
 /// sent to it.
 pub fn watch(tell: Teller) {
     let looks = move || {
         // A slow picture would show in the game; said once, to be found.
         let mut slow = false;
+        let mut list_read: Option<Instant> = None;
         loop {
             let Some(title) = tell.may_look() else {
                 std::thread::sleep(ASK_EVERY);
@@ -226,7 +272,7 @@ pub fn watch(tell: Teller) {
                 crate::recap::screen(inside.left + s.x, inside.top + s.y, s.width, s.height)
             };
             let at = Instant::now();
-            let Some(bar) = picture(boss_watch::bar_spot(width, height)) else {
+            let Some(bar) = picture(boss_watch::bars_spot(width, height)) else {
                 continue;
             };
             let took = at.elapsed();
@@ -234,14 +280,33 @@ pub fn watch(tell: Teller) {
                 slow = true;
                 tracing::warn!(?took, "a look at the boss's bar is slow");
             }
-            let life = boss_watch::life_left(bar.width as usize, &bar.rgba);
+            let life = boss_watch::life_in_bars(bar.width as usize, &bar.rgba);
             tracing::trace!(?life, ?took, "the boss's bar");
-            if !tell.saw(at, life) {
+            let notice_too = tell.saw(at, life);
+            let listed = || {
+                picture(boss_watch::list_spot(width, height))
+                    .is_some_and(|p| crate::recap::list_completed(&p))
+            };
+            if tell.unsure() {
+                // Right after the look that saw the first hit, before the
+                // boss can be dead.
+                tell.began(at, listed());
                 continue;
             }
             let at = Instant::now();
-            let notice = picture(boss_watch::notice_spot(width, height));
-            if notice.is_some_and(|p| crate::recap::map_completed(&p)) {
+            let list_due = list_read.is_none_or(|then| at - then >= LIST_EVERY);
+            let completed = if tell.wants_list(at) && list_due {
+                list_read = Some(at);
+                listed()
+            } else {
+                false
+            };
+            // The notice as well: the list can be covered, or turned off.
+            let completed = completed
+                || notice_too
+                    && picture(boss_watch::notice_spot(width, height))
+                        .is_some_and(|p| crate::recap::map_completed(&p));
+            if completed {
                 tell.completed(at);
             }
         }
@@ -816,6 +881,48 @@ mod tests {
         assert_eq!(b.showing(), Showing::Idle);
         tell.completed(at(t0, 40.5));
         assert!(crate::boss_times::load(dir.path()).kills.is_empty());
+    }
+
+    /// The list says "Map Completed" for good once it does: a unique met
+    /// after that isn't the map's boss.
+    #[test]
+    fn a_unique_fought_in_a_completed_map_is_not_its_boss() {
+        let dir = tempfile::tempdir().unwrap();
+        let (b, t0) = watching(dir.path());
+        let tell = b.teller();
+        assert!(!tell.unsure());
+        tell.saw(at(t0, 0.5), Some(0.9));
+        assert!(tell.unsure(), "the list is read once at the start");
+        tell.began(at(t0, 0.5), true);
+        assert_eq!(b.showing(), Showing::Idle);
+        tell.saw(at(t0, 5.0), Some(0.1));
+        assert!(!tell.saw(at(t0, 5.5), None));
+        assert!(!tell.wants_list(at(t0, 6.0)));
+        tell.completed(at(t0, 6.0));
+        assert!(crate::boss_times::load(dir.path()).kills.is_empty());
+
+        // The next map's boss, then a unique of that map with the list
+        // covered: known from the kill.
+        tell.tell(Some("Hero"), Some(("MapChannel", None)), 2, false);
+        tell.saw(at(t0, 10.0), Some(1.0));
+        tell.saw(at(t0, 10.5), Some(0.9));
+        tell.began(at(t0, 10.5), false);
+        assert!(!tell.unsure() && matches!(b.showing(), Showing::Running(_)));
+        tell.saw(at(t0, 14.0), Some(0.1));
+        tell.saw(at(t0, 14.5), None);
+        // The list was covered while the notice showed.
+        tell.saw(at(t0, 25.0), None);
+        assert!(tell.wants_list(at(t0, 25.0)));
+        tell.completed(at(t0, 25.0));
+        let seconds = |dir: &Path| -> Vec<f64> {
+            let kills = crate::boss_times::load(dir).kills;
+            kills.iter().map(|k| k.seconds).collect()
+        };
+        assert_eq!(seconds(dir.path()), [4.0]);
+        tell.saw(at(t0, 30.0), Some(1.0));
+        tell.saw(at(t0, 30.5), Some(0.9));
+        assert!(!tell.unsure());
+        assert!(!matches!(b.showing(), Showing::Running(_)));
     }
 
     /// A press goes before what's seen, and the kill isn't counted twice.

@@ -2376,13 +2376,14 @@ How long your bosses take to die.
   While you're in a map or a pinnacle boss's arena, the app looks at the
   boss's health bar at the top of the screen four times a second. The time
   starts when the bar first drops, so a boss's opening speech isn't counted,
-  and stops when the bar goes. It's kept only if "Map Completed" follows, so
-  other unique enemies don't count. Your own presses still work, and go
-  first. The game must be in English, and Windowed or Windowed Fullscreen.
+  and stops when the bar goes. It's kept only if "Map Completed" follows, in
+  the big notice or in the list of objectives at the right of the screen, so
+  other unique enemies don't count, nor does one you fight after the map is
+  completed. Your own presses still work, and go first. The game must be in English, and Windowed or Windowed Fullscreen.
 
 The game's log never says when a boss fight starts or ends, or that a map
 was completed, which is why this reads the screen. The pictures are ordinary
-ones of two small parts of it; none is kept, and nothing is read from the
+ones of three small parts of it; none is kept, and nothing is read from the
 game or sent to it. `poe2-pricer boss-times` prints the kills and averages
 as JSON; `poe2-pricer boss-times --picture screen.png` says what the timer
 sees in a picture of the whole screen (Windows).
