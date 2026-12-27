@@ -1747,6 +1747,10 @@ impl Pricer {
             NetError::NotReady("the most to spend and the least profit aren't both set".into())
         })?;
         watch.settle(&format!("{league}|{spend}|{profit}"), now);
+        watch.market = Some(flips::Market {
+            league: league.clone(),
+            rates: rates.clone(),
+        });
         // Before poe.ninja is asked for more: no room, no look.
         self.watch_room()?;
         // A category that fails is only not looked for: the rares go on.

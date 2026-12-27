@@ -153,6 +153,7 @@ def run(script: Path, out: Path, *, scenario="varied", results=20, at=(200, 150)
     (cache / "shop.json").unlink(missing_ok=True)
     # Nor the flip finder with anything found or priced.
     (cache / "flips.json").unlink(missing_ok=True)
+    (cache / "flip-book.json").unlink(missing_ok=True)
     # The campaign tracker starts from nothing, on a log of the run's own.
     (cache / "campaign.json").unlink(missing_ok=True)
     # The Road to 100 too.

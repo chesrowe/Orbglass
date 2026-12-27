@@ -320,16 +320,24 @@ impl Item {
     }
 
     /// Whether `other` is the same item under another id (moved to another
-    /// tab, taken out and put back): everything it is, its price aside.
+    /// tab, taken out and put back).
     fn same_item(&self, other: &FetchedItem) -> bool {
-        // The note is the price tag. Compared as a whole otherwise, so two
-        // rolls of one base never pass for each other.
-        let bare = |i: &FetchedItem| FetchedItem {
-            note: None,
-            ..i.clone()
-        };
-        bare(&self.listing.item) == bare(other)
+        same_thing(&self.listing.item, other)
     }
+}
+
+/// Whether two listings show one item: everything it is, its price aside.
+/// Compared as a whole, so two rolls of one base never pass for each other.
+pub fn same_thing(a: &FetchedItem, b: &FetchedItem) -> bool {
+    // The note is the price tag, and the pseudo lines are the search's: the
+    // same item found by another search has others.
+    let bare = |i: &FetchedItem| FetchedItem {
+        note: None,
+        pseudo_mods: Vec::new(),
+        ..i.clone()
+    };
+    // Names first: this is asked for a whole shop at a time.
+    a.name == b.name && a.base_type == b.base_type && bare(a) == bare(b)
 }
 
 /// An item that left the shop: sold, or taken out. Only the user knows.

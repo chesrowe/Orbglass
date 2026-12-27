@@ -630,6 +630,13 @@ of the game's screen when it finds one, in town or your hideout only, with
 - Your own price checks always come first: a look is only made when the trade
   site's limits have room to spare for it.
 - **x** puts a find away; the rest stay listed for two hours.
+- **I bought it** moves a find to **Yours to sell**, where it stays until it
+  sells. Press **Sold it** then, with what you got for it (the app's guess, or
+  what your shop asks for it, is filled in). It goes to **Sold** with what it
+  made beside the app's guess, and all your flips this league added up. The
+  **x** on a sale puts it back to sell.
+- My shop and this list go together: say an item sold in one, and the other
+  knows.
 
 **Currency exchange.** What costs less in one currency than another pays for
 it (such as an omen bought with exalted and sold for divines), in whole

@@ -2272,6 +2272,9 @@ that names are covered; it never touches the PC's clipboard. By hand:
       are priced; the asks printed show how near each came.
 - [ ] A price check pressed during a look is never refused for it.
 - [ ] Judgement: do the finds sell for about what "sell for" says?
+- [ ] A flip bought, listed in your shop and sold: "Yours to sell" has your
+      shop's price filled in (once My shop was read), and "Sold" in My shop's
+      "Did these sell?" moves it to Sold here, or "Sold it" here answers there.
 - [ ] The exchange in the game takes a Currency flip's two orders as they
       are written (whole numbers on both sides).
 - [ ] The Currency list's gaps are there on the exchange in the game, and

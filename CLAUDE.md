@@ -191,6 +191,8 @@ crates/
     flips.rs                           the flip finder: what rares, uniques and gems to look for,
                                        when a listing is a flip (several like it ask clearly more),
                                        what's kept (Watch, cache flips.json)
+    flip_book.rs                       flips bought and sold, what each made (cache flip-book.json);
+                                       one answer for My shop's "Did these sell?" and here
     currency_flips.rs                  gaps between the currency exchange's markets, and rates off
                                        their week (poe.ninja's page of an item, eight at most)
     client_log.rs                      Client.txt lines -> events; Session
