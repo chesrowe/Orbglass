@@ -727,6 +727,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       says "dragging" when a drag starts and "dropped" where it ends. If it
       still doesn't move and the log has no "dragging", egui never saw the
       drag start. (The panel's title drag got the same fix; not reported yet.)
+- [ ] Closing the Settings saves them (2026-12-27): tick "Boss timer runs by
+      itself (new)" without pressing Save, close the window with its x, open
+      it again: still ticked.
 - [ ] The Settings window draws (it, and the market window, are extra
       windows like the panel; their drawing has only been seen in `preview`
       pictures, not on a screen).

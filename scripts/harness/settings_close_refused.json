@@ -1,0 +1,24 @@
+{
+  "about": "A hotkey that can't be used, typed in and the Settings closed: they stay open and say why, and nothing is saved. Closed again, they go, and the old hotkey is still in place.",
+  "steps": [
+    "settings",
+    {"wait": "ready"},
+    {"click": {"label": "Ctrl+D", "role": "TextInput"}},
+    {"key": "ctrl+a"},
+    {"type": "Ctrl+Alt+C"},
+    "close_window",
+    {"window": "General"},
+    {"wait_ms": 1000},
+    {"close_real_window": "Settings"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": ["Settings"]}},
+    {"expect_state": {"path": "/settings/status", "contains": "Not saved"}},
+    {"expect_state": {"path": "/config/hotkey", "equals": "Ctrl+D"}},
+    {"window_shot": {"tab": "General", "to": "refused.png"}},
+    {"close_real_window": "Settings"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": []}},
+    {"expect_state": {"path": "/config/hotkey", "equals": "Ctrl+D"}},
+    {"expect_state": {"path": "/config_file/hotkey", "equals": "Ctrl+D"}}
+  ]
+}

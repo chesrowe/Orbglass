@@ -1,0 +1,27 @@
+{
+  "about": "Closing the Settings window saves what was changed in it: a tick set without pressing Save is still there, in the app and in the file.",
+  "steps": [
+    "settings",
+    {"wait": "ready"},
+    {"expect_state": {"path": "/config/boss_timer_auto", "equals": false}},
+    {"click": "Boss timer runs by itself (new)"},
+    {"expect_state": {"path": "/config/boss_timer_auto", "equals": false}},
+    "close_window",
+    {"window": "General"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": ["Settings"]}},
+    {"close_real_window": "Settings"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": []}},
+    {"expect_state": {"path": "/config/boss_timer_auto", "equals": true}},
+    {"expect_state": {"path": "/config_file/boss_timer_auto", "equals": true}},
+    {"window": "Loot filter"},
+    {"wait_ms": 500},
+    {"window": "General"},
+    {"wait_ms": 500},
+    {"close_real_window": "Settings"},
+    {"wait_ms": 1000},
+    {"expect_state": {"path": "/windows", "equals": []}},
+    {"expect_state": {"path": "/config/boss_timer_auto", "equals": true}}
+  ]
+}
