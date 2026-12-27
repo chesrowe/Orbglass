@@ -261,6 +261,30 @@ impl Worth {
             basis: "poe.ninja".into(),
         })
     }
+
+    /// What to ask for it when it goes up for sale: the fair price, or what
+    /// sells soon when the figures are unsure (the top of a guess may never
+    /// sell). `None` for what hardly sells at any price.
+    ///
+    /// The one place this is decided, for My shop's "too cheap" items and
+    /// for the flip finder's "sell for" ([`crate::flips`]): the two had each
+    /// their own rule, and named two prices for one item (Ches, 2026-12-27).
+    ///
+    /// `lean`: how the player's own sales went ([`Shop::leaning`]).
+    /// `divine`: one in exalted orbs.
+    pub fn to_ask(&self, lean: f64, divine: Option<f64>) -> Option<f64> {
+        (!self.hardly_sells()).then(|| self.asking(self.unsure, lean, divine))
+    }
+
+    /// A price to type in: what sells `soon`, or the fair one.
+    fn asking(&self, soon: bool, lean: f64, divine: Option<f64>) -> f64 {
+        tidy(if soon { self.fast } else { self.fair } * lean, divine)
+    }
+
+    /// Worthless, and not only beside lesser items.
+    fn hardly_sells(&self) -> bool {
+        self.worthless && !self.at_least
+    }
 }
 
 /// An amount in exalted orbs.
@@ -599,6 +623,11 @@ impl Shop {
         Some((middle.clamp(*LEAN.start(), *LEAN.end()), shares.len()))
     }
 
+    /// [`Self::lean`]'s share; 1 while too few sales say anything.
+    pub fn leaning(&self) -> f64 {
+        self.lean().map_or(1.0, |(share, _)| share)
+    }
+
     /// Judges an item's asking price.
     pub fn judge(&self, item: &Item, now: SystemTime) -> Judged {
         let only = |verdict| Judged {
@@ -611,13 +640,13 @@ impl Shop {
         let (Some(worth), Some(ask)) = (worth, item.ask) else {
             return only(Verdict::Unknown);
         };
-        let lean = self.lean().map_or(1.0, |(share, _)| share);
+        let lean = self.leaning();
         let (fast, fair) = (worth.fast * lean, worth.fair * lean);
         let margin = if worth.unsure { MARGIN_UNSURE } else { MARGIN };
         // A better one on sale for less is no guess, whatever the rest ask.
         let margin_dear = if worth.capped { MARGIN } else { margin };
         let sitting = item.up_for(unix(now)) >= SITTING;
-        let verdict = if worth.worthless && !worth.at_least {
+        let verdict = if worth.hardly_sells() {
             // A suggestion would only move it from one price it won't sell
             // at to another.
             return only(Verdict::Worthless);
@@ -637,15 +666,15 @@ impl Shop {
         } else {
             return only(Verdict::Fine);
         };
-        // One that nobody bought for days goes to what sells soon. So does
-        // one far too cheap by an unsure figure: that is already a gain, and
-        // the top of a guess may never sell.
-        let soon = match verdict {
-            Verdict::TooCheap => worth.unsure,
-            _ => sitting,
+        // One that nobody bought for days goes to what sells soon. One too
+        // cheap is priced as if it went up now.
+        let suggest = match verdict {
+            Verdict::TooCheap => worth.to_ask(lean, self.divine),
+            _ => Some(worth.asking(sitting, lean, self.divine)),
         };
-        let target = if soon { fast } else { fair };
-        let suggest = tidy(target, self.divine);
+        let Some(suggest) = suggest else {
+            return only(verdict);
+        };
         // "Sitting" at the very price that sells: rounding left no better.
         let better = match verdict {
             Verdict::TooCheap => suggest > ask,

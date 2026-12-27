@@ -290,13 +290,10 @@ impl App {
             .flips
             .next_look(|| scripted || win::is_open(&config.window_title))
         {
-            // The player's own shop is no bargain for them.
-            let typed = config.shop_account.trim();
-            let own = if typed.is_empty() {
-                crate::shop::signed_in_account(&self.paths.cache_dir)
-            } else {
-                Some(typed.to_owned())
-            };
+            // The player's own shop is no bargain for them, and what sold in
+            // it says how to price a find.
+            let shops = self.market.shop.shops();
+            let own = crate::shop::own_shop(&config, &self.paths.cache_dir, shops);
             self.worker.flip_look(ask, own);
         }
         if self.market.shows_flips() && self.market.flips.next_currency(&config) {

@@ -22,14 +22,19 @@
 //! for lesser ones when hardly any are left.
 //!
 //! **What a flip is.** What an item is "worth" is an opinion; what the next
-//! seller asks is not. A copy bought can be sold just under the next
-//! cheapest one, and no higher while that one stands. So the price to sell
-//! at is the *next* ask less [`UNDERCUT`]: for a rare, of the listings with
-//! its best mods rolled as high or nearly so; for a unique, never above what
-//! poe.ninja has for it too (with a few dear sellers left over after a
-//! rush, the next ask alone would promise too much). The app's own estimate
-//! isn't used: it is often off by half, and a guess that good would send
-//! the player travelling for nothing.
+//! seller asks is not. A copy bought sells at once just under the next
+//! cheapest one. So a flip must pay at the *next* ask less [`UNDERCUT`]: for
+//! a rare, of the listings with its best mods rolled as high or nearly so;
+//! for a unique, never above what poe.ninja has for it too (with a few dear
+//! sellers left over after a rush, the next ask alone would promise too
+//! much).
+//!
+//! **What to sell it for** is My shop's to say ([`Worth::to_ask`], by the
+//! very check its "Price again" makes): until 2026-12-27 a find named the
+//! undercut price, My shop another one the moment the item was in it, and
+//! Ches asked which was right. The app's estimate alone is still not trusted
+//! to send the player travelling, as it is often off by half: the flip must
+//! pay at the lower of the two ([`Find::sold_as_shop_says`]).
 //!
 //! This also deals with a unique's rolls without having to judge them: the
 //! cheapest copies are the worst ones, so a copy far under the others sells
@@ -40,8 +45,9 @@
 //! by a seller in person: everything here is an instant buyout, which the
 //! seller can't refuse to sell at its price.
 //!
-//! **What it costs.** One look is one search and one fetch of ten listings,
-//! a look every [`EVERY`] seconds at most, only while the game is open and
+//! **What it costs.** One look is one search and one fetch of ten listings
+//! (the rare one that finds something also makes My shop's check, which
+//! mostly starts from those same answers), a look every [`EVERY`] seconds at most, only while the game is open and
 //! only into room the trade site's limits leave over (as the upgrade watch,
 //! `crate::upgrade_watch`), so a price check never waits for it.
 
@@ -54,7 +60,7 @@ use crate::item::ParsedItem;
 use crate::ninja::{ExchangeOverview, ItemOverview};
 use crate::price::{Money, Rates, thin_traded};
 use crate::quick;
-use crate::shop::{asked, exalted, is_own, parsed};
+use crate::shop::{Worth, asked, exalted, is_own, parsed};
 use crate::trade::{FetchResult, FetchedItem};
 use crate::upgrade_watch::Budget;
 
@@ -645,6 +651,36 @@ impl Find {
     pub fn price(&self) -> Option<Money> {
         Money::of(&self.listing)
     }
+
+    /// The find with the price My shop would give the item: `worth` by its
+    /// check, moved by the player's own sales (`lean`). `None` when that
+    /// isn't known, or when it no longer pays at the lower of that price and
+    /// the one it was found by (just under the next ask).
+    pub fn sold_as_shop_says(
+        mut self,
+        worth: Option<&Worth>,
+        lean: f64,
+        rules: &Rules,
+    ) -> Option<Find> {
+        let divine = exalted(
+            &Money {
+                amount: 1.0,
+                currency: "divine".into(),
+            },
+            rules.rates,
+        );
+        let price = worth?.to_ask(lean, divine)?;
+        let ask = asked(self.listing.listing.price.as_ref()?, rules.rates)?;
+        // `gain` is still by the next ask here.
+        let lower = price.min(ask + self.gain);
+        if !rules.pays(ask, lower) {
+            return None;
+        }
+        self.gain = price - ask;
+        self.profit = rules.show(self.gain)?;
+        self.resale = rules.show(price)?;
+        Some(self)
+    }
 }
 
 /// How a look is judged, whatever it was for.
@@ -684,9 +720,22 @@ fn buyable(l: &FetchResult, own: Option<&str>) -> bool {
 }
 
 impl Rules<'_> {
+    /// Whether buying at `ask` and selling at `resale` makes enough.
+    fn pays(&self, ask: f64, resale: f64) -> bool {
+        let gain = resale - ask;
+        ask <= self.limits.spend && gain >= self.limits.profit && gain >= ask * LEAST_SHARE
+    }
+
+    /// Exalted orbs as the player reads them.
+    fn show(&self, value: f64) -> Option<Money> {
+        self.rates
+            .show(self.rates.to_primary(value, "exalted")?, self.display)
+    }
+
     /// `best`, asking `ask`, as a find if it can be sold on at a profit
     /// beside `others` (cheapest first, none of its own seller's). `top`:
-    /// the most it sells for whatever they ask.
+    /// the most it sells for whatever they ask. Priced by the next ask; the
+    /// last word is [`Find::sold_as_shop_says`].
     fn deal(
         &self,
         name: String,
@@ -699,13 +748,9 @@ impl Rules<'_> {
         let next = others.first()?.0;
         let resale = (next * UNDERCUT).min(top);
         let gain = resale - ask;
-        if ask > self.limits.spend || gain < self.limits.profit || gain < ask * LEAST_SHARE {
+        if !self.pays(ask, resale) {
             return None;
         }
-        let show = |v: f64| {
-            self.rates
-                .show(self.rates.to_primary(v, "exalted")?, self.display)
-        };
         Some(Find {
             listing: best.clone(),
             name,
@@ -715,9 +760,9 @@ impl Rules<'_> {
                 .map(|(_, l)| (*l).clone())
                 .collect(),
             gain,
-            profit: show(gain)?,
-            resale: show(resale)?,
-            next: show(next)?,
+            profit: self.show(gain)?,
+            resale: self.show(resale)?,
+            next: self.show(next)?,
             exchange,
             for_sale,
             url: url.to_owned(),
@@ -933,6 +978,14 @@ impl Watch {
                 self.looked.insert(t.key(), now);
             }
             Look::Rare(c) => self.candidates.retain(|o| o.listing.id != c.listing.id),
+        }
+    }
+
+    /// Gives a rare whose look couldn't be finished (no room left for its
+    /// price) its turn again, before the others: it is likely a flip.
+    pub fn again(&mut self, look: &Look) {
+        if let Look::Rare(c) = look {
+            self.candidates.insert(0, (**c).clone());
         }
     }
 
@@ -1271,6 +1324,89 @@ mod tests {
         };
         let big = asking(&[4000.0, 4400.0, 4400.0, 4400.0, 4400.0, 4400.0]);
         assert!(judge(&target(9000.0), &big, 6, &share, "").is_none());
+    }
+
+    /// Flips named the next ask less 5% and My shop its own check's price,
+    /// for one and the same item (Ches, 2026-12-27).
+    #[test]
+    fn a_find_sells_for_what_my_shop_would_ask() {
+        let rates = rates();
+        let r = rules(&rates);
+        let found = asking(&[200.0, 400.0, 410.0, 420.0, 430.0, 440.0]);
+        // Just under the next ask: 380.
+        let find = judge(&target(1000.0), &found, 50, &r, "").unwrap();
+        let worth = |fast, fair, unsure| Worth {
+            fast,
+            fair,
+            unsure,
+            at_least: false,
+            capped: false,
+            worthless: false,
+            basis: String::new(),
+        };
+        let priced = |w: Worth, lean| find.clone().sold_as_shop_says(Some(&w), lean, &r);
+        // My shop's fair price, whole divines (100 exalted) when near one.
+        let f = priced(worth(400.0, 450.0, false), 1.0).unwrap();
+        assert_eq!(f.resale.to_string(), "4.5 div");
+        assert_eq!((f.gain, f.profit.to_string()), (250.0, "2.5 div".into()));
+        // Unsure: what sells soon.
+        let f = priced(worth(350.0, 800.0, true), 1.0).unwrap();
+        assert_eq!(f.resale.to_string(), "3.5 div");
+        // Moved by the player's own sales, as My shop's suggestions are.
+        let f = priced(worth(400.0, 450.0, false), 0.75).unwrap();
+        assert_eq!(f.resale.to_string(), "3.4 div");
+        // My shop's price leaves less than the least profit (100).
+        assert!(priced(worth(230.0, 240.0, false), 1.0).is_none());
+        assert!(priced(worth(400.0, 450.0, false), 0.6).is_none());
+        // Nothing says what it is worth, or it hardly sells.
+        assert!(find.clone().sold_as_shop_says(None, 1.0, &r).is_none());
+        let mut dead = worth(400.0, 450.0, false);
+        dead.worthless = true;
+        assert!(priced(dead, 1.0).is_none());
+    }
+
+    /// The other half of "the lower of the two": a flip that no longer pays
+    /// just under the next ask isn't one, however much My shop says.
+    #[test]
+    fn a_dear_guess_doesnt_make_a_flip() {
+        let rates = rates();
+        let found = asking(&[200.0, 330.0, 410.0, 420.0, 430.0, 440.0]);
+        let find = judge(&target(1000.0), &found, 50, &rules(&rates), "").unwrap();
+        let strict = Rules {
+            limits: Limits {
+                spend: 500.0,
+                profit: 150.0,
+            },
+            ..rules(&rates)
+        };
+        let worth = Worth::from_ninja(&find.next, false, &rates).unwrap();
+        let dear = Worth {
+            fast: 900.0,
+            fair: 900.0,
+            ..worth
+        };
+        let priced = |r: &Rules| find.clone().sold_as_shop_says(Some(&dear), 1.0, r);
+        assert!(priced(&rules(&rates)).is_some());
+        assert!(priced(&strict).is_none());
+    }
+
+    /// A rare whose price couldn't be asked for is the next look again.
+    #[test]
+    fn a_rare_there_was_no_room_for_has_its_turn_again() {
+        let mut w = Watch::default();
+        for (id, guess) in [("a", 9.0), ("b", 5.0)] {
+            w.candidates.push(Candidate {
+                listing: ring(id, 1.0, &GOOD),
+                rating: 20.0,
+                guess,
+                at: 1000,
+            });
+        }
+        let look = w.next(&[], 1000).unwrap();
+        w.tried(&look, 1000);
+        assert_ne!(w.next(&[], 1000).unwrap(), look);
+        w.again(&look);
+        assert_eq!(w.next(&[], 1000).unwrap(), look);
     }
 
     fn of(listings: &[FetchResult]) -> Hunted<'_> {

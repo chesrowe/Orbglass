@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, bail};
 use pricer_core::Config;
 use pricer_core::price::{age_text, listing_age};
-use pricer_core::shop::Reading;
+use pricer_core::shop::{Reading, Shop, Shops};
 use pricer_net::NetError;
 use pricer_net::pricer::{Pricer, ShopQuote};
 
@@ -143,6 +143,26 @@ pub fn signed_in_account(cache_dir: &Path) -> Option<String> {
 #[cfg(not(windows))]
 pub fn signed_in_account(_cache_dir: &Path) -> Option<String> {
     None
+}
+
+/// Whose shop is the player's: the account typed in the Settings, else the
+/// signed-in one.
+pub fn own_account(config: &Config, cache_dir: &Path) -> Option<String> {
+    match config.shop_account.trim() {
+        "" => signed_in_account(cache_dir),
+        typed => Some(typed.to_owned()),
+    }
+}
+
+/// The player's shop among those kept, as last read; an empty one when it
+/// never was (its name still says which listings are the player's own).
+pub fn own_shop(config: &Config, cache_dir: &Path, shops: &Shops) -> Option<Shop> {
+    let account = own_account(config, cache_dir)?;
+    let read = shops.latest(&account).cloned();
+    Some(read.unwrap_or_else(|| Shop {
+        account,
+        ..Shop::default()
+    }))
 }
 
 fn describe(shop: &ShopQuote, account: &str, now: SystemTime) -> String {

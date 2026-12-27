@@ -1455,8 +1455,13 @@ async fn the_flip_finder_leaves_room_for_a_price_check() {
     };
     assert_eq!(find.listing.id, "cheap");
     assert_eq!(find.others.len(), 3);
-    // Sold for 95% of 2000.
-    assert!((find.gain - 1800.0).abs() < 1.0, "{}", find.gain);
+    // Sold for the fair price of 2000 to 2400, less the 100 it costs.
+    assert!((find.gain - 2100.0).abs() < 1.0, "{}", find.gain);
+    // That is My shop's price for it, out of the same answers (each search
+    // and fetch here is sent once).
+    let (worth, _) = pricer.shop_worth(&find.listing).await.unwrap();
+    let shops = worth.unwrap().to_ask(1.0, Some(908.0)).unwrap();
+    assert!((find.gain + 100.0 - shops).abs() < 1e-6, "{shops}");
     // 8 of 10 used: a price check's three wouldn't fit any more.
     let (after, third) = look(watch.clone(), 1200).await;
     let e = third.unwrap_err();
