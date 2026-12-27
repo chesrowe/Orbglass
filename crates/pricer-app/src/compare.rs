@@ -27,6 +27,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use pricer_core::Config;
+use pricer_core::checkup;
 use pricer_core::pob::{CalcBuild, Change, SkillAt, dps_number};
 use pricer_core::rotation::{Rotation, Step};
 use serde::{Deserialize, Serialize};
@@ -68,6 +69,8 @@ pub struct Request {
     pub no_rotation: bool,
     /// The base is the build as saved, its plan (edits not saved) left out.
     pub saved: bool,
+    /// What each variant has that the game wouldn't allow, too.
+    pub rules: bool,
     pub json: bool,
 }
 
@@ -309,6 +312,10 @@ pub struct VariantOut {
     /// PoB's lines for what each change did, in order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edit_lines: Vec<String>,
+    /// With `--rules`: what the changes bring that the game doesn't allow
+    /// (`checkup::not_allowed`). The numbers are worked out all the same.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_allowed: Vec<String>,
 }
 
 /// The whole answer.
@@ -400,6 +407,7 @@ pub fn run(req: Request) -> Result<ExitCode> {
     let mut calc = start()?;
 
     let mut outs = Vec::new();
+    let mut base_facts: Option<checkup::Facts> = None;
     let base_spec = VariantSpec {
         name: "base".into(),
         changes: Vec::new(),
@@ -425,7 +433,7 @@ pub fn run(req: Request) -> Result<ExitCode> {
         if !calc.alive() {
             calc = start()?;
         }
-        let out = match work_variant(
+        let mut out = match work_variant(
             &mut calc,
             &copy,
             spec,
@@ -442,6 +450,18 @@ pub fn run(req: Request) -> Result<ExitCode> {
                 ..VariantOut::default()
             },
         };
+        if req.rules && out.error.is_none() {
+            // The very build just worked out: its edits aren't saved, so
+            // this doesn't read the file again.
+            let main = calc.load(&copy)?.skill_named(&skill);
+            let facts = calc.checkup(main)?;
+            match &base_facts {
+                Some(base) => out.not_allowed = checkup::not_allowed(base, &facts),
+                None if spec.name == base_spec.name => base_facts = Some(facts),
+                // The base couldn't be worked out: nothing to hold it to.
+                None => {}
+            }
+        }
         outs.push(out);
     }
     fill_deltas(&mut outs);
@@ -642,6 +662,7 @@ fn work_variant(
         rotation,
         rotation_deltas: BTreeMap::new(),
         edit_lines,
+        not_allowed: Vec::new(),
     })
 }
 

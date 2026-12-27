@@ -1758,16 +1758,7 @@ fn socket_pickers(
                 .iter()
                 .filter(|f| wanted.is_empty() || f.name.to_lowercase().contains(&wanted))
             {
-                let effects: Vec<String> = f
-                    .effects_in(&category)
-                    .map(|e| {
-                        if e.bonded {
-                            format!("Bonded: {}", e.text())
-                        } else {
-                            e.text()
-                        }
-                    })
-                    .collect();
+                let effects: Vec<String> = f.effects_in(&category).map(|e| e.text()).collect();
                 // A limited one already in another socket ("Limited to: 1",
                 // per character) is shown greyed, its reason on hover,
                 // rather than refused only once clicked.
@@ -1775,6 +1766,9 @@ fn socket_pickers(
                 let mut hover = format!("{} ({})", effects.join("\n"), f.kind.label());
                 if let Some(l) = socketables::limit(&f.name) {
                     hover.push_str(&format!("\n{}", l.text()));
+                }
+                if socketables::is_bound(&f.name) {
+                    hover.push_str("\nOnce in a socket, it can never be taken out");
                 }
                 if ui
                     .add_enabled(

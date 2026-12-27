@@ -32,6 +32,7 @@ mod gems;
 #[cfg(windows)]
 mod gui;
 mod icons;
+mod item_takes;
 mod log_capture;
 mod logging;
 mod long_control;
@@ -532,6 +533,31 @@ enum Command {
         /// takes them; `-` for standard input), said in words.
         #[arg(long, value_name = "PATH")]
         changes: Option<PathBuf>,
+    },
+    /// What an item can take: its rune sockets and room for modifiers, and
+    /// whether each rune, orb, essence, bone, omen or reforging material
+    /// named can be used on it now, why not, and what can't be undone. By
+    /// the rules the crafting simulator and the optimizer go by.
+    ItemTakes {
+        /// A file with the item's text, as the game copies it or as Path of
+        /// Building writes it (`-`: standard input).
+        #[arg(
+            long,
+            value_name = "PATH",
+            conflicts_with = "slot",
+            required_unless_present = "slot"
+        )]
+        item: Option<PathBuf>,
+        /// The item the character wears in this slot instead.
+        #[arg(long, value_name = "SLOT")]
+        slot: Option<String>,
+        /// With `--slot`: the build file (default: your character's, else
+        /// the newest).
+        #[arg(long, value_name = "PATH", requires = "slot")]
+        file: Option<PathBuf>,
+        /// What to ask about, by the game's name (repeat for each).
+        #[arg(long = "use", value_name = "NAME")]
+        uses: Vec<String>,
     },
     /// Asks Claude a question, with the app's own commands as its tools, as
     /// the "Ask Claude" window does. The API key is read from
@@ -1120,6 +1146,11 @@ enum Command {
         /// which every window and this command otherwise include) left out.
         #[arg(long)]
         saved: bool,
+        /// Say for each variant what it brings that the game doesn't allow
+        /// (`not_allowed`): attributes short, too many of a limited rune, a
+        /// permanent rune taken out... A second or two more a variant.
+        #[arg(long)]
+        rules: bool,
         /// Print the answer as JSON.
         #[arg(long)]
         json: bool,
@@ -1894,6 +1925,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
             })?;
             Ok(ExitCode::SUCCESS)
         }
+        Some(Command::ItemTakes {
+            item,
+            slot,
+            file,
+            uses,
+        }) => {
+            item_takes::run(item_takes::Request {
+                config: load_config(&config_path)?.config,
+                cache_dir: paths.cache_dir.clone(),
+                item,
+                slot,
+                file,
+                uses,
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
         Some(Command::Ask {
             question,
             file,
@@ -2251,6 +2298,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             opener,
             no_rotation,
             saved,
+            rules,
             json,
         }) => {
             let config = load_config(&config_path)?.config;
@@ -2281,6 +2329,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 },
                 no_rotation,
                 saved,
+                rules,
                 json,
             })
         }
@@ -2843,6 +2892,14 @@ mod tests {
                     "goal": "both", "only": ["passives", "runes", "gems", "uniques", "rares"],
                     "budget": 5, "refund_points": 3, "seconds": 500,
                 }),
+            ),
+            (
+                "item_can_take",
+                json!({ "slot": "Weapon 1", "what": ["Exalted Orb", "Greater Iron Rune"] }),
+            ),
+            (
+                "item_can_take",
+                json!({ "item": "Rarity: Rare", "what": ["Exalted Orb"] }),
             ),
             ("price_item", item.clone()),
             ("compare_item", item.clone()),

@@ -6268,13 +6268,20 @@ function ops.checkup(req)
 				fact.type = item.type
 				fact.two_handed = tags.twohand and true or false
 				fact.gear = (item.base and (item.base.weapon or item.base.armour)) and true or false
+				fact.unique = item.rarity == "UNIQUE" or item.rarity == "RELIC"
 				fact.corrupted = item_rules.finished(item)
 				fact.quality = tonumber(item.quality) or 0
 				if most_sockets > 0 then
 					fact.sockets = tonumber(item.itemSocketCount) or 0
 					local empty = 0
+					fact.runes = list()
 					for i = 1, fact.sockets do
-						if (item.runes[i] or "None") == "None" then empty = empty + 1 end
+						local rune = item.runes[i] or "None"
+						if rune == "None" then
+							empty = empty + 1
+						else
+							fact.runes[#fact.runes + 1] = rune
+						end
 					end
 					fact.empty_sockets = empty
 					-- What Artificer's Orbs can bring it to, uncorrupted.

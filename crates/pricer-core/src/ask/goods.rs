@@ -589,8 +589,10 @@ fn known(name: &str) -> Option<Good> {
     if let Some(s) = socketables::find(name) {
         base = s.kind.label().to_owned();
         for e in &s.effects {
-            let bonded = if e.bonded { "Bonded: " } else { "" };
-            lines.push(format!("{}: {bonded}{}", e.categories.join(", "), e.text()));
+            lines.push(format!("{}: {}", e.categories.join(", "), e.text()));
+        }
+        if socketables::is_bound(name) {
+            lines.push("Once in a socket, it can never be taken out".into());
         }
         lines.extend(socketables::limit(name).map(|l| l.text()));
     }

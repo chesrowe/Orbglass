@@ -179,8 +179,9 @@ crates/
     alerts.rs                          price-move alerts on favourites
     ask/                               "Ask Claude": instructions.md (what Claude is told; frozen,
                                        so it stays cached), game-rules.md (the game's rules it got
-                                       wrong: when a player catches another, check it and add a line
-                                       there), bound.rs (says beside an item that its rune can never
+                                       wrong and no tool checks: when a player catches another, put it
+                                       in the rulebook, item_rules.rs, or if it can't go there yet, a line
+                                       here), bound.rs (says beside an item that its rune can never
                                        be taken out), tools.rs (each tool -> the app's own
                                        command, or a Proposal to put to the player), compact.rs (its
                                        answer made short), goods.rs (the items an answer names, as
@@ -274,7 +275,9 @@ crates/
                                        might give; making.rs: "Make an item": the cheapest way
                                        to wanted modifiers (states, every move's odds by the
                                        Session's own rules, policy iteration, then played out);
-                                       making_words.rs: its steps
+                                       making_words.rs: its steps;
+                                       takes.rs: "can this item take that?" (runes, orbs,
+                                       essences...), for Claude's `item_can_take`
   pricer-net/    the network
     rate_limit.rs                      header-driven Limiter (tokio time)
     trade.rs, ninja.rs                 HttpTradeClient, NinjaClient
@@ -314,6 +317,7 @@ crates/
                                        processes of their own; `ask`
     build_part.rs                      `build-part`: one part of the build as JSON (skills, items,
                                        stats, passives, configuration), for agents and the chat
+    item_takes.rs                      `item-takes`: what an item can take, from its text or a slot
     build_history.rs                   the build history's files (cache build-history/<character>/:
                                        each import that changed something, whole) and the numbers
                                        for them, worked out on a helper of its own while the
@@ -719,6 +723,9 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
     there; never copy one beside the screen that needs it. A copy that can't
     be avoided (PoB's data, Claude's prose) gets a test that holds it to the
     original.
+  - "Can this item take that?" is answered only by `craft/takes.rs`, which
+    asks the rules above; what a changed build has that the game doesn't allow,
+    by `checkup::not_allowed` (`compare --rules`).
   - What to ask for an item of one's own lives only in `shop::Worth::to_ask`
     (My shop's suggestions and the flip finder's "sell for").
   - Routing lives only in `route.rs` (the exchange category -> poe.ninja

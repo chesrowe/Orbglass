@@ -119,6 +119,11 @@ pub struct SlotFact {
     pub empty_sockets: u32,
     #[serde(default)]
     pub most_sockets: u32,
+    /// What's in its rune sockets, by name.
+    #[serde(default)]
+    pub runes: Vec<String>,
+    #[serde(default)]
+    pub unique: bool,
     #[serde(default)]
     pub anointable: bool,
     #[serde(default)]
@@ -1109,6 +1114,88 @@ fn anoint(facts: &Facts, r: &mut Report) {
     }
 }
 
+/// What of `after` the game wouldn't allow and `before`, the same build
+/// without some changes, didn't have wrong: asked of every change Claude
+/// proposes, so that the player isn't offered a build they can't make. What
+/// was wrong before is left out: the changes didn't bring it, and an imported
+/// character has only what the game allowed (it is Path of Building that
+/// miscounts there).
+pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
+    // Path of Building's warnings that say what can't be. The rest say what
+    // is unwise (mana for a skill) or left over (points to spend).
+    const RULES: [&str; 6] = [
+        "You do not meet the ",
+        "Your unreserved ",
+        "Enabled charms exceed ",
+        "You are exceeding ",
+        "You have too many ",
+        "You have allocated ",
+    ];
+    // Not the numbers in one: worse than before isn't new, and better than
+    // before surely isn't.
+    let kind = |line: &str| line.replace(|c: char| c.is_ascii_digit(), "");
+    let known: Vec<String> = before
+        .forbidden
+        .iter()
+        .chain(&before.warnings)
+        .map(|l| kind(l))
+        .collect();
+    let said = after
+        .warnings
+        .iter()
+        .filter(|w| RULES.iter().any(|r| w.starts_with(r)));
+    let mut out: Vec<String> = after
+        .forbidden
+        .iter()
+        .chain(said)
+        .filter(|l| !known.contains(&kind(l)))
+        .cloned()
+        .collect();
+    out.extend(runes_taken_out(before, after));
+    out
+}
+
+/// The permanent runes that `after` has taken out of an item still worn. An
+/// item is known by its own name, so not a unique: a second one, bought
+/// without the rune, is a fair change.
+fn runes_taken_out(before: &Facts, after: &Facts) -> Vec<String> {
+    // The fewest of the rune in any slot that wears the item. The same weapon
+    // is often in both weapon sets, and a change to one of the two is still a
+    // change to the one item: looking for a slot that kept the rune would let
+    // it through. Two magic items alike of which only one had the rune can't
+    // be told apart, so nothing is said of them (the fewest was none).
+    let fewest = |facts: &Facts, item: &SlotFact, rune: &str| {
+        facts
+            .slots
+            .iter()
+            .filter(|s| s.name == item.name && s.base == item.base)
+            .map(|s| s.runes.iter().filter(|r| *r == rune).count())
+            .min()
+    };
+    let mut out = Vec::new();
+    for had in before
+        .slots
+        .iter()
+        .filter(|s| !s.unique && s.name.is_some())
+    {
+        for rune in had.runes.iter().filter(|r| crate::socketables::is_bound(r)) {
+            // Not worn any more: taking an item off is always allowed.
+            let Some(now) = fewest(after, had, rune) else {
+                continue;
+            };
+            if fewest(before, had, rune).is_some_and(|then| now < then) {
+                let item = had.name.as_deref().unwrap_or_default();
+                let line = format!("{rune} in {item} can never be taken out or replaced");
+                // Once, for an item in both weapon sets.
+                if !out.contains(&line) {
+                    out.push(line);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// PoB's own warnings that nothing above says already, in its words: a
 /// limit gone over, a skill's cost not covered.
 fn warnings(facts: &Facts, r: &mut Report) {
@@ -1239,6 +1326,83 @@ mod tests {
         let r = check(&f, &[]);
         assert_eq!(r.findings[0].title, "Two of a kind on Spark");
         assert_eq!(r.findings[0].weight, Weight::Broken);
+    }
+
+    /// What a change brings that the game wouldn't allow, and only that.
+    #[test]
+    fn a_change_is_told_what_it_would_break() {
+        let mut before = sound();
+        before.warnings = vec!["You have too many gem groups allocated. Max allowed is 9.".into()];
+        let mut after = before.clone();
+        assert!(not_allowed(&before, &after).is_empty());
+        after.warnings = vec![
+            "You have too many gem groups allocated. Max allowed is 10.".into(),
+            "You have 2 Weapon set 1 passives available".into(),
+            "You do not meet the Strength requirement".into(),
+        ];
+        after.forbidden = vec!["Two of a kind on Spark".into()];
+        assert_eq!(
+            not_allowed(&before, &after),
+            [
+                "Two of a kind on Spark",
+                "You do not meet the Strength requirement"
+            ]
+        );
+        assert!(not_allowed(&after, &before).is_empty(), "put right");
+    }
+
+    /// The dagger Claude said to put another rune in (Ches, 2026-12-27).
+    #[test]
+    fn a_change_cant_take_a_permanent_rune_out() {
+        let dagger = |rune: &str| SlotFact {
+            runes: vec![rune.into()],
+            ..worn("Weapon 1")
+        };
+        let with = |slot: SlotFact| Facts {
+            slots: vec![slot],
+            ..sound()
+        };
+        let before = with(dagger("Astrid's Creativity"));
+        let swapped = not_allowed(&before, &with(dagger("Greater Iron Rune")));
+        assert_eq!(
+            swapped,
+            ["Astrid's Creativity in Test Weapon 1 can never be taken out or replaced"]
+        );
+        // Moved to the other hand, or another item worn instead.
+        let moved = SlotFact {
+            slot: "Weapon 2".into(),
+            ..dagger("Astrid's Creativity")
+        };
+        assert!(not_allowed(&before, &with(moved)).is_empty());
+        assert!(not_allowed(&before, &with(worn("Helmet"))).is_empty());
+        // The same dagger in both weapon sets, changed in one of them: said
+        // once. Taken out of one set, it is still the same dagger.
+        let both = |first: &str, second: &str| Facts {
+            slots: vec![
+                dagger(first),
+                SlotFact {
+                    slot: "Weapon 1 Swap".into(),
+                    ..dagger(second)
+                },
+            ],
+            ..sound()
+        };
+        let before_both = both("Astrid's Creativity", "Astrid's Creativity");
+        assert_eq!(
+            not_allowed(
+                &before_both,
+                &both("Greater Iron Rune", "Astrid's Creativity")
+            )
+            .len(),
+            1
+        );
+        assert!(not_allowed(&before_both, &before).is_empty());
+        let unique = |rune: &str| SlotFact {
+            unique: true,
+            ..dagger(rune)
+        };
+        let before = with(unique("Astrid's Creativity"));
+        assert!(not_allowed(&before, &with(unique("Greater Iron Rune"))).is_empty());
     }
 
     fn worn(slot: &str) -> SlotFact {

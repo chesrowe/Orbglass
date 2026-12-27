@@ -1,0 +1,29 @@
+{
+  "about": "\"Ask Claude\" and the game's rules: asked whether a rune fits an item whose only socket holds a permanent one, the app says no and why, and a change to the build that the character can't meet the needs of goes back to Claude and is never put to the player.",
+  "needs": ["pob"],
+  "steps": [
+    "ask",
+    {"click": {"role": "PasswordInput", "nth": 0}},
+    {"type": "sk-ant-mock-000000000000000"},
+    {"key": "Enter"},
+    {"expect_state": {"path": "/ask/key", "equals": true}},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use item_can_take {\"item\":\"Rarity: RARE\\nSol Bane\\nStorm Dagger\\nItem Level: 80\\nSockets: S\\nRune: Astrid's Creativity\\nImplicits: 0\",\"what\":[\"Farrul's Rune of the Hunt\"]}"},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": true}},
+    {"expect_text": "Checking what the item can take"},
+    {"expect_requests": {"path": "/claude", "contains": "is in it for good", "min": 1}},
+    {"shot": "ask-can-take.png"},
+    {"click": "New chat"},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use change_build {\"why\":\"More damage.\",\"changes\":[{\"kind\":\"add_gem\",\"group\":0,\"name\":\"Spark\"}]}"},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": false}},
+    {"expect_state": {"path": "/ask/card/kind", "exists": false}},
+    {"expect_requests": {"path": "/claude", "contains": "You do not meet the Intelligence requirement", "min": 1}},
+    {"expect_no_log": "the build's plan changed"},
+    {"shot": "ask-not-allowed.png"}
+  ]
+}

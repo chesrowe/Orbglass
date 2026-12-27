@@ -7,6 +7,7 @@
 //! socketables are worked out from the lines ([`identify`]): the fewest
 //! that add up to them exactly, the same one repeated before a mix.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -54,9 +55,6 @@ pub struct Effect {
     pub values: Vec<f64>,
     /// Its trade id (`rune.stat_...`), when the site has one.
     pub trade_id: Option<String>,
-    /// A "Bonded:" effect: only with a matching socketable beside it (or a
-    /// passive that grants them), so an item may or may not show it.
-    pub bonded: bool,
 }
 
 impl Effect {
@@ -172,14 +170,14 @@ pub struct Socketable {
 }
 
 impl Socketable {
-    /// Its effects in an item of `category` (bonded ones too).
+    /// Its effects in an item of `category`.
     pub fn effects_in<'a>(&'a self, category: &'a str) -> impl Iterator<Item = &'a Effect> {
         self.effects.iter().filter(move |e| e.fits(category))
     }
 
     /// Whether it does anything in an item of `category`.
     pub fn fits(&self, category: &str) -> bool {
-        self.effects_in(category).any(|e| !e.bonded)
+        self.effects_in(category).next().is_some()
     }
 }
 
@@ -199,6 +197,13 @@ struct RawEffect {
     values: Vec<f64>,
     #[serde(rename = "tradeId", default)]
     trade_id: Option<Vec<String>>,
+    /// "Once Socketed, they cannot be removed" ([`is_bound`]). Until
+    /// 2026-12-27 this was read as the game's "Bonded:" (an effect that
+    /// counts only with a certain passive), so the app took all 80 or so
+    /// permanent runes to do nothing in any item: the crafting simulator
+    /// didn't offer them, and a price check didn't know them on an item.
+    /// The list has no Bonded effects at all.
+    #[cfg_attr(not(test), allow(dead_code))]
     #[serde(rename = "socketBound", default)]
     socket_bound: bool,
 }
@@ -233,7 +238,6 @@ fn from_ndjson(ndjson: &str) -> Vec<Socketable> {
                         template: e.string,
                         values,
                         trade_id: e.trade_id.and_then(|ids| ids.into_iter().next()),
-                        bonded: e.socket_bound,
                     })
                     .collect(),
             })
@@ -241,9 +245,22 @@ fn from_ndjson(ndjson: &str) -> Vec<Socketable> {
         .collect()
 }
 
-/// The socketable with this name.
+/// The socketable with this name, in the game's spelling or Path of
+/// Building's.
 pub fn find(name: &str) -> Option<&'static Socketable> {
-    all().iter().find(|s| s.name == name)
+    let name = pobs_spelling(name);
+    all().iter().find(|s| pobs_spelling(&s.name) == name)
+}
+
+/// A name as Path of Building writes it: "Legacy of Mjolner", which the game
+/// and EE2's list spell with an ö. Its limit and that it is permanent come
+/// from Path of Building's data, and neither was found by the game's name.
+fn pobs_spelling(name: &str) -> Cow<'_, str> {
+    if name.contains('ö') {
+        name.replace('ö', "o").into()
+    } else {
+        name.into()
+    }
 }
 
 /// A socketable's limit: what it counts against and how many a character
@@ -309,16 +326,18 @@ pub fn limit(name: &str) -> Option<Limit> {
             })
             .collect()
     });
-    limits.get(name).copied()
+    limits.get(pobs_spelling(name).as_ref()).copied()
 }
 
 /// Whether the socketable `name` is socket-bound: "Once Socketed, they cannot
-/// be removed, replaced or extracted by any means" (the game's words).
+/// be removed, replaced or extracted by any means" (the game's words). By
+/// Path of Building's data, which has a few runes more than EE2's list; a
+/// test below holds the two together.
 pub fn is_bound(name: &str) -> bool {
     static BOUND: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
     BOUND
         .get_or_init(|| serde_json::from_str(data::SOCKET_BOUND_JSON).unwrap_or_default())
-        .contains_key(name)
+        .contains_key(pobs_spelling(name).as_ref())
 }
 
 /// The first socketable of `names` that goes past its limit (counting
@@ -352,12 +371,11 @@ pub fn category_of(item: &ParsedItem) -> Option<String> {
 
 /// The lines socketables named add to an item of `category`, as the
 /// game's copy shows them (without ` (rune)`): each stat once, the same
-/// stat from several summed. "Bonded" effects are left out (they need a
-/// match beside them).
+/// stat from several summed.
 pub fn lines<'a>(names: impl IntoIterator<Item = &'a str>, category: &str) -> Vec<String> {
     let mut summed: Vec<(String, Vec<f64>)> = Vec::new();
     for s in names.into_iter().filter_map(find) {
-        for e in s.effects_in(category).filter(|e| !e.bonded) {
+        for e in s.effects_in(category) {
             match summed.iter_mut().find(|(t, _)| *t == e.template) {
                 Some((_, values)) => {
                     for (v, add) in values.iter_mut().zip(&e.values) {
@@ -511,7 +529,7 @@ fn solve(
     let candidates: Vec<&'static Socketable> = all()
         .iter()
         .filter(|s| {
-            let mut required = s.effects_in(category).filter(|e| !e.bonded).peekable();
+            let mut required = s.effects_in(category).peekable();
             required.peek().is_some()
                 && required.all(|e| e.trade_id.as_deref().is_some_and(|id| ids.contains(&id)))
         })
@@ -568,43 +586,29 @@ fn search(
 }
 
 /// How many lines a set of socketables explains, if it fits them all: each
-/// line one of them adds shows their sum (bonded effects either all
-/// counted or none), and every line they must add is there.
+/// line one of them adds shows their sum, and every line they add is there.
 fn adds_up<'a>(
     chosen: impl Iterator<Item = &'a Socketable>,
     lines: &[RuneLine],
     category: &str,
 ) -> Option<usize> {
-    // Per trade id: the sum without bonded effects, and with them.
-    let mut sums: HashMap<&str, (f64, f64, bool)> = HashMap::new();
+    let mut sums: HashMap<&str, f64> = HashMap::new();
     for s in chosen {
         for e in s.effects_in(category) {
-            let Some(id) = e.trade_id.as_deref() else {
-                continue;
-            };
-            let entry = sums.entry(id).or_insert((0.0, 0.0, false));
-            let v = e.value().unwrap_or(0.0);
-            if !e.bonded {
-                entry.0 += v;
-                entry.2 = true;
+            if let Some(id) = e.trade_id.as_deref() {
+                *sums.entry(id).or_insert(0.0) += e.value().unwrap_or(0.0);
             }
-            entry.1 += v;
         }
     }
     let mut explained = 0;
-    for (id, (plain, all, required)) in &sums {
-        match lines.iter().find(|l| l.id == *id) {
-            Some(line) => {
-                let fits = |sum: f64| line.value.is_none_or(|v| (v - sum).abs() < 0.51);
-                let any_value = *plain == 0.0 && *all == 0.0;
-                if !(any_value || fits(*plain) || fits(*all)) {
-                    return None;
-                }
-                explained += 1;
-            }
-            None if *required => return None,
-            None => {}
+    for (id, sum) in &sums {
+        let line = lines.iter().find(|l| l.id == *id)?;
+        let fits = line.value.is_none_or(|v| (v - sum).abs() < 0.51);
+        // An effect with no number of its own fits any.
+        if *sum != 0.0 && !fits {
+            return None;
         }
+        explained += 1;
     }
     Some(explained)
 }
@@ -819,11 +823,42 @@ mod tests {
         assert_eq!(s.filled, [("Greater Iron Rune".to_owned(), 1)], "{s:?}");
         // And the tower and crest shields (EE2's `Shield` base) take the
         // effects listed as `TowerShield` / `CrestShield`.
-        // (Legacy of Svalinn's effects are bonded, so `fits` says no.)
         let svalinn = find("Legacy of Svalinn").unwrap();
         assert_eq!(svalinn.effects_in("Shield").count(), 2);
         assert_eq!(svalinn.effects_in("Targe").count(), 2);
         assert!(find("Greater Iron Rune").unwrap().fits("Targe"));
+    }
+
+    /// The permanent runes were taken to do nothing in any item, by a
+    /// misread mark of EE2's list. It and Path of Building's data have to
+    /// agree on which they are, however each spells one.
+    #[test]
+    fn a_permanent_rune_does_what_it_says_and_is_known_as_one() {
+        let creativity = find("Astrid's Creativity").unwrap();
+        assert!(creativity.fits("Dagger") && creativity.fits("Body Armour"));
+        let raw: Vec<RawItem> = data::lines(data::ITEMS_NDJSON)
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        let mut seen = 0;
+        for item in raw {
+            let (Some(name), Some(effects)) = (item.name, item.augment) else {
+                continue;
+            };
+            let marked = effects.iter().any(|e| e.socket_bound);
+            assert_eq!(marked, is_bound(&name), "{name}");
+            seen += usize::from(marked);
+        }
+        assert!(seen > 80, "{seen}");
+        for name in ["Legacy of Mjölner", "Legacy of Mjolner"] {
+            assert!(find(name).is_some() && limit(name).is_some(), "{name}");
+        }
+        let s = identify(&item(
+            "Item Class: Daggers\nRarity: Rare\nSol Bane\nStorm Dagger\n--------\n\
+             Sockets: S \n--------\nItem Level: 80\n--------\n\
+             Can have 1 additional Crafted Modifier (rune)\n",
+        ))
+        .unwrap();
+        assert_eq!(s.filled, [("Astrid's Creativity".to_owned(), 1)], "{s:?}");
     }
 
     /// Audit (2026-12-18), finding 3b: the effects of one socketable in the

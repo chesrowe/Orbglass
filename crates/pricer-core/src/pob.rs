@@ -22,7 +22,9 @@ use quick_xml::events::{BytesStart, Event};
 use serde::{Deserialize, Serialize};
 
 use crate::category;
-use crate::item::{ModKind, ModLine, ParsedItem, ParsedMod};
+use crate::item::{
+    Flags, ModKind, ModLine, ParsedItem, ParsedMod, Properties, Rarity, Requirements,
+};
 use crate::matching::{MatchedStat, match_item, match_mods};
 use crate::numbers::take_rolls;
 use crate::pseudo::COMPARED;
@@ -74,9 +76,61 @@ pub struct PobItem {
     pub energy_shield: Option<u32>,
     pub mods: Vec<ParsedMod>,
     pub corrupted: bool,
+    /// What's in each rune socket by name (`None`: empty), in order. Path
+    /// of Building names the runes; the game's own copy gives only their
+    /// lines. Not in the printed answers, like the two below: only
+    /// [`PobItem::parsed`] and the rulebook (`craft::takes`) need them.
+    #[serde(skip)]
+    pub runes: Vec<Option<String>>,
+    #[serde(skip)]
+    pub mirrored: bool,
+    #[serde(skip)]
+    pub sanctified: bool,
 }
 
 impl PobItem {
+    /// The item as the app's other checks read one from the game. Path of
+    /// Building doesn't say which modifiers are prefixes and which suffixes,
+    /// so none of them has a side here.
+    pub fn parsed(&self) -> ParsedItem {
+        let class = category::of_base(&self.base).and_then(category::class_for);
+        ParsedItem {
+            class: class.map(str::to_owned),
+            rarity: match self.rarity.as_str() {
+                "NORMAL" => Rarity::Normal,
+                "MAGIC" => Rarity::Magic,
+                "RARE" => Rarity::Rare,
+                // A foil unique.
+                "UNIQUE" | "RELIC" => Rarity::Unique,
+                other => Rarity::Other(other.to_owned()),
+            },
+            name: self.name.clone(),
+            base_type: Some(self.base.clone()),
+            item_level: self.item_level,
+            stack_size: None,
+            quality: None,
+            flags: Flags {
+                corrupted: self.corrupted,
+                mirrored: self.mirrored,
+                sanctified: self.sanctified,
+                fractured: self.mods.iter().any(|m| m.kind == ModKind::Fractured),
+                ..Flags::default()
+            },
+            unidentified_tier: None,
+            properties: Properties {
+                rune_sockets: (!self.runes.is_empty()).then_some(self.runes.len() as u32),
+                ..Properties::default()
+            },
+            requirements: Requirements::default(),
+            mods: self.mods.clone(),
+            granted_skills: Vec::new(),
+            note: None,
+            text_sections: Vec::new(),
+            unparsed_lines: Vec::new(),
+            copied: String::new(),
+        }
+    }
+
     /// `Grim Grasp, Cultist Gauntlets`; a name holding its base
     /// (`Sapphire Ring of the Penguin`) alone.
     pub fn title(&self) -> String {
@@ -303,6 +357,10 @@ pub fn parse_item(raw: &str, variant: Option<&str>) -> Option<PobItem> {
     let rarity = lines.next()?.strip_prefix("Rarity: ")?.trim().to_owned();
     let mut item = PobItem {
         rarity,
+        runes: crate::pob_items::sockets(raw)
+            .into_iter()
+            .map(|r| (r != "None").then_some(r))
+            .collect(),
         ..PobItem::default()
     };
     let first = lines.next()?.to_owned();
@@ -344,7 +402,15 @@ pub fn parse_item(raw: &str, variant: Option<&str>) -> Option<PobItem> {
                 item.corrupted = true;
                 continue;
             }
-            "Mirrored" | "Unidentified" | "Split" | "Sanctified" => continue,
+            "Mirrored" => {
+                item.mirrored = true;
+                continue;
+            }
+            "Sanctified" => {
+                item.sanctified = true;
+                continue;
+            }
+            "Unidentified" | "Split" => continue,
             _ => {}
         }
         let implicit = implicits.is_some_and(|n| seen_implicits < n);

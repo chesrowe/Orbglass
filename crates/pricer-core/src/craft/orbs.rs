@@ -331,6 +331,22 @@ pub struct Sockets {
     pub other_lines: Vec<String>,
 }
 
+impl Sockets {
+    /// Sets what gear of this class and base holds and takes. Everything
+    /// about runes is asked of the item after this: the simulator's session
+    /// and [`super::takes`] both go through it.
+    pub fn of_base(&mut self, class: &str, base: &str) {
+        self.max = if self.bejewelled {
+            0
+        } else {
+            crate::item_rules::rune_sockets(class, base, [])
+        };
+        if let Some(c) = crate::items::index().category_of_base(base) {
+            self.category = Some(c.to_owned());
+        }
+    }
+}
+
 impl CraftItem {
     /// How many modifiers of side `a` it holds at `rarity` (it may be about
     /// to become it), its base's and its runes' changes counted.

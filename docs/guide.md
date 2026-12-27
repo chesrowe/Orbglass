@@ -2269,12 +2269,18 @@ still be wrong about what they mean.
 - **Two models**: Sonnet 5.6 answers unless you pick Opus 5.6 at the bottom of the
   window, which is more capable and costs twice as much. Both think with high effort
   before they answer.
-- **It knows some rules of the game by heart.** Claude's memory of the game is
-  partly out of date, so it is given a list of rules it would otherwise get wrong:
-  that some runes can never be taken out of an item, say. Items with such a rune
-  are also marked in what it reads, and it warns you before you spend anything on
-  something that can't be undone. If you catch it in another mistake about the
-  game, tell it to report that, so the rule can be added.
+- **It checks the game's rules before it advises.** Before it suggests a rune, an orb
+  or an essence for an item, it asks the app whether that item can take it, and gets the
+  same answer the crafting simulator and the optimizer go by: is there a socket, is
+  the rune in it permanent, is there room for another modifier. (For crafting the app
+  needs the game's files, as the simulator does; without them it says it doesn't know.)
+  A few rules the app can't check yet, about support gems for one, are given to it as a
+  list. If you catch it in a mistake about the game, tell it to report that, so it can
+  be put right.
+- **A change the game doesn't allow never reaches you.** Every change to your build it
+  proposes is worked out first. If it would leave you short of Strength, over the
+  limit of a rune, or without a rune that can't be taken out, Claude is told so
+  and has to think again.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's
   plan, which you can undo, save or discard in My character. A skill rotation is added

@@ -204,6 +204,20 @@ fn effects(answer: &str) -> Result<Vec<String>, String> {
     if let Some(e) = after["error"].as_str() {
         return Err(e.to_owned());
     }
+    // Never put to the player: they would spend currency on a build that
+    // can't be. Claude is told instead, and can put it right or say so.
+    let broken: Vec<&str> = after["not_allowed"]
+        .as_array()
+        .map(|l| l.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if !broken.is_empty() {
+        return Err(format!(
+            "The game wouldn't allow the build after these changes, so the player was not asked: \
+             {}. Propose changes that put this right too, or tell the player why it can't be done. \
+             If they want it all the same, they can make it themselves in the My character window.",
+            broken.join("; ")
+        ));
+    }
     let mut out = Vec::new();
     let mut add = |label: &str, a: &Value, b: &Value| {
         let (Some(a), Some(b)) = (a.as_f64(), b.as_f64()) else {
@@ -342,6 +356,20 @@ mod tests {
         assert_eq!(
             effects(&bad.to_string()),
             Err("the tree has no passive 9".into())
+        );
+    }
+
+    /// Numbers or no numbers, the player isn't asked about it.
+    #[test]
+    fn a_change_the_game_doesnt_allow_goes_back_to_claude() {
+        let answer = serde_json::json!({ "variants": [
+            { "values": { "dps": 100 } },
+            { "values": { "dps": 200 }, "not_allowed": ["You do not meet the Strength requirement"] },
+        ]});
+        let why = effects(&answer.to_string()).unwrap_err();
+        assert!(
+            why.contains("the player was not asked: You do not meet the Strength"),
+            "{why}"
         );
     }
 

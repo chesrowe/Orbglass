@@ -187,14 +187,7 @@ pub(super) enum BoneTakes {
 impl Session {
     pub fn new(mut item: CraftItem, base: BaseDef) -> Session {
         // What its class holds and takes, from its base.
-        item.sockets.max = if item.sockets.bejewelled {
-            0
-        } else {
-            crate::item_rules::rune_sockets(&base.class, &base.name, [])
-        };
-        if let Some(c) = crate::items::index().category_of_base(&base.name) {
-            item.sockets.category = Some(c.to_owned());
-        }
+        item.sockets.of_base(&base.class, &base.name);
         Session {
             start: item.clone(),
             item,
