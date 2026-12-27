@@ -168,6 +168,20 @@ impl Market {
         self.nobody.push(score);
     }
 
+    /// Whether an item of `score` needs no search of its own: a real one (or
+    /// its finding nobody selling any) was made of an item much like it.
+    pub fn knows(&self, score: f64) -> bool {
+        let mut asked = self.found.iter().map(|(s, _)| s).chain(&self.nobody);
+        // Half as near as a check speaks for: this is the price everything
+        // else is judged against.
+        asked.any(|s| (s - score).abs() < Self::NEAR / 2.0)
+    }
+
+    /// How many searches it took, those that found nobody selling one too.
+    pub fn searches(&self) -> usize {
+        self.found.len() + self.nobody.len()
+    }
+
     /// How many real prices it rests on.
     pub fn checks(&self) -> usize {
         self.found.len()
@@ -1073,6 +1087,7 @@ pub(super) mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         for id in mods {
             item.add(kit.find(id).unwrap(), &[], &kit.descriptions);

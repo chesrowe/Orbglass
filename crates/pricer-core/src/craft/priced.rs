@@ -444,6 +444,7 @@ mod tests {
             added_sockets: 0,
             sockets: super::super::item::sockets_of(found),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         }
     }
 

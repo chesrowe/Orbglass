@@ -27,9 +27,12 @@
 //! rolled again, and a corrupted item can't be changed (but by Architect's
 //! Orb, which takes only corrupted ones).
 
+use std::sync::OnceLock;
+
 use super::desc::{Descriptions, Value};
 use super::pool::{self, Entry, ItemMod};
 use super::{Affix, CraftData, ModDef};
+use crate::socketables::{Effect, Socketable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OrbKind {
@@ -231,6 +234,111 @@ pub struct CraftItem {
     /// The unique's own mods, as rolled (empty when Path of Building's
     /// list didn't have it).
     pub unique_lines: Vec<super::uniques::Rolled>,
+    /// How its implicit modifiers change the number of modifiers it holds
+    /// (a rune's change is worked out from the sockets: [`Self::slots`]).
+    pub allowed: Allowed,
+}
+
+/// How many more (or fewer) prefixes and suffixes an item holds than its
+/// rarity gives it: the `-1 Prefix Modifier allowed` of a Gloam Ring. The
+/// game's words for it: such changes "are applied to the base limit imposed
+/// by the item's Rarity", so they count on Magic items as on Rare ones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Allowed {
+    pub prefixes: i32,
+    pub suffixes: i32,
+}
+
+/// The bases whose implicit modifiers change it (Path of Building's data,
+/// 1.0.1): prefixes, then suffixes. For an item with no copy to read, as a
+/// new base in the simulator; a copy's own lines come first.
+const CHANGED: [(&str, i32, i32); 13] = [
+    ("Dusk Ring", 1, -1),
+    ("Gloam Ring", -1, 1),
+    ("Penumbra Ring", 2, -2),
+    ("Tenebrous Ring", -2, 2),
+    ("Dusk Amulet", 1, -1),
+    ("Gloam Amulet", -1, 1),
+    ("Penumbra Amulet", 2, -2),
+    ("Tenebrous Amulet", -2, 2),
+    ("Lament Amulet", -1, 0),
+    ("Portent Amulet", 0, -1),
+    ("Absent Amulet", -1, -1),
+    ("Twisted Amulet", -1, 0),
+    ("Distorted Amulet", 0, -1),
+];
+
+impl Allowed {
+    pub fn of_base(name: &str) -> Allowed {
+        CHANGED.iter().find(|(base, ..)| *base == name).map_or_else(
+            Allowed::default,
+            |&(_, prefixes, suffixes)| Allowed { prefixes, suffixes },
+        )
+    }
+
+    /// What these lines change; `None` when none of them is about it.
+    pub fn of_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Allowed> {
+        let mut out: Option<Allowed> = None;
+        for line in lines {
+            let Some((n, what)) = line.trim().split_once(' ') else {
+                continue;
+            };
+            let Ok(n) = n.parse::<i32>() else { continue };
+            let (prefixes, suffixes) = match what {
+                "Prefix Modifier allowed" | "Prefix Modifiers allowed" => (n, 0),
+                "Suffix Modifier allowed" | "Suffix Modifiers allowed" => (0, n),
+                _ => continue,
+            };
+            let sum = out.get_or_insert_default();
+            sum.prefixes += prefixes;
+            sum.suffixes += suffixes;
+        }
+        out
+    }
+
+    /// What the runes in an item's sockets change (Serle's Triumph: a suffix
+    /// more), looked up among the few that change it.
+    fn of_runes(s: &Sockets) -> Allowed {
+        static RUNES: OnceLock<Vec<(&Socketable, &Effect, Allowed)>> = OnceLock::new();
+        let runes = RUNES.get_or_init(|| {
+            let effects = |s: &'static Socketable| s.effects.iter().map(move |e| (s, e));
+            crate::socketables::all()
+                .iter()
+                .flat_map(effects)
+                .filter_map(|(s, e)| Some((s, e, Allowed::of_lines([e.text().as_str()])?)))
+                .collect()
+        });
+        let category = s.category.as_deref().unwrap_or_default();
+        let mut out = Allowed::default();
+        for name in s.filled.iter().flatten() {
+            for (_, _, more) in runes
+                .iter()
+                .filter(|(rune, e, _)| rune.name == *name && e.fits(category))
+            {
+                out.prefixes += more.prefixes;
+                out.suffixes += more.suffixes;
+            }
+        }
+        // A copy's line that no known rune explains.
+        if out == Allowed::default() {
+            out = Allowed::of_lines(s.other_lines.iter().map(String::as_str)).unwrap_or_default();
+        }
+        out
+    }
+
+    /// How many modifiers of side `a` an item of `rarity` holds.
+    pub fn slots(self, a: Affix, rarity: Rarity) -> usize {
+        let most = match rarity {
+            Rarity::Normal | Rarity::Unique => return 0,
+            Rarity::Magic => pool::slots(false),
+            Rarity::Rare => pool::slots(true),
+        };
+        let more = match a {
+            Affix::Prefix => self.prefixes,
+            Affix::Suffix => self.suffixes,
+        };
+        most.saturating_add_signed(more as isize)
+    }
 }
 
 /// An item's rune sockets and what's in them.
@@ -256,6 +364,32 @@ pub struct Sockets {
 }
 
 impl CraftItem {
+    /// How many modifiers of side `a` it holds at `rarity` (it may be about
+    /// to become it), its base's and its runes' changes counted.
+    pub fn slots_at(&self, a: Affix, rarity: Rarity) -> usize {
+        let mut allowed = self.allowed;
+        let s = &self.sockets;
+        // The planner asks this at every roll: nothing is looked up for an
+        // item without runes.
+        if !s.filled.is_empty() || !s.other_lines.is_empty() {
+            let more = Allowed::of_runes(s);
+            allowed.prefixes += more.prefixes;
+            allowed.suffixes += more.suffixes;
+        }
+        allowed.slots(a, rarity)
+    }
+
+    /// How many modifiers of side `a` it holds as it is.
+    pub fn slots(&self, a: Affix) -> usize {
+        self.slots_at(a, self.rarity)
+    }
+
+    /// Whether a Rare item (which it is, or becomes) has room for another
+    /// modifier of side `a`.
+    pub fn free(&self, a: Affix) -> bool {
+        self.mods.iter().filter(|m| m.affix == a).count() < self.slots_at(a, Rarity::Rare)
+    }
+
     /// Every socket it has, its own and a Vaal Orb's.
     pub fn socket_count(&self) -> u32 {
         self.sockets.own + self.added_sockets
@@ -352,10 +486,10 @@ impl CraftItem {
         }
         let count = self.mods.len();
         let removable = self.removable().len();
-        let full = |rare| {
+        let full = || {
             [Affix::Prefix, Affix::Suffix]
                 .iter()
-                .all(|&a| self.mods.iter().filter(|m| m.affix == a).count() >= pool::slots(rare))
+                .all(|&a| self.mods.iter().filter(|m| m.affix == a).count() >= self.slots(a))
         };
         let need = |rarities: &[Rarity], what: &str| {
             (!rarities.contains(&self.rarity)).then(|| format!("Needs {what} item"))
@@ -363,11 +497,16 @@ impl CraftItem {
         match orb.kind {
             OrbKind::Transmutation => need(&[Rarity::Normal], "a Normal"),
             OrbKind::Augmentation => need(&[Rarity::Magic], "a Magic")
-                .or_else(|| full(false).then(|| "The item has no free modifier slot".into())),
+                .or_else(|| full().then(|| "The item has no free modifier slot".into())),
             OrbKind::Regal => need(&[Rarity::Magic], "a Magic"),
             OrbKind::Alchemy => need(&[Rarity::Normal, Rarity::Magic], "a Normal or Magic"),
-            OrbKind::Exalted => need(&[Rarity::Rare], "a Rare")
-                .or_else(|| full(true).then(|| "The item has six modifiers".into())),
+            OrbKind::Exalted => need(&[Rarity::Rare], "a Rare").or_else(|| {
+                full().then(|| match count {
+                    6 => "The item has six modifiers".into(),
+                    // Fewer (or more) are allowed on it.
+                    _ => "The item has no room for another modifier".into(),
+                })
+            }),
             OrbKind::Chaos => need(&[Rarity::Rare], "a Rare")
                 .or_else(|| (removable == 0).then(|| "No modifier can be removed".into())),
             OrbKind::Annulment => need(&[Rarity::Magic, Rarity::Rare], "a Magic or Rare")
@@ -422,7 +561,7 @@ impl CraftItem {
             pool,
             self.item_level,
             min,
-            self.rarity == Rarity::Rare,
+            [self.slots(Affix::Prefix), self.slots(Affix::Suffix)],
             &self.mods,
         )
     }
@@ -619,7 +758,44 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         }
+    }
+
+    /// The game's own examples ("Changes to Allowed Modifier Count"): the
+    /// change is made to the rarity's limit, Magic's too, and never goes
+    /// under none.
+    #[test]
+    fn changes_to_the_allowed_modifiers_follow_the_rarity() {
+        let both = |a: Allowed, r| [Affix::Prefix, Affix::Suffix].map(|s| a.slots(s, r));
+        let more = Allowed::of_lines(["+1 Suffix Modifier allowed"]).unwrap();
+        assert_eq!(both(more, Rarity::Magic), [1, 2]);
+        assert_eq!(both(more, Rarity::Rare), [3, 4]);
+        let less = Allowed::of_base("Absent Amulet");
+        assert_eq!(both(less, Rarity::Magic), [0, 0]);
+        assert_eq!(both(less, Rarity::Rare), [2, 2]);
+        assert_eq!(
+            both(Allowed::of_base("Penumbra Ring"), Rarity::Magic),
+            [3, 0]
+        );
+        assert_eq!(both(more, Rarity::Normal), [0, 0]);
+        assert_eq!(Allowed::of_lines(["+1 to maximum Life"]), None);
+    }
+
+    /// Serle's Triumph gives a suffix more wherever it is socketed, put in
+    /// here or copied so.
+    #[test]
+    fn a_rune_that_allows_a_suffix_more_counts() {
+        let mut it = item(Rarity::Rare);
+        it.sockets.own = 1;
+        it.sockets.category = Some("Dagger".into());
+        assert_eq!(it.slots(Affix::Suffix), 3);
+        it.socket(0, "Serle's Triumph");
+        assert_eq!(it.slots(Affix::Suffix), 4);
+        assert_eq!(it.slots(Affix::Prefix), 3);
+        it.sockets.filled.clear();
+        it.sockets.other_lines = vec!["+1 Suffix Modifier allowed".into()];
+        assert_eq!(it.slots(Affix::Suffix), 4);
     }
 
     #[test]

@@ -9,7 +9,7 @@ use eframe::egui::{self, Color32, RichText, Ui, vec2};
 use pricer_core::craft::advisor_words::{Picture, in_ten};
 use pricer_core::craft::kit::Kit;
 use pricer_core::craft::making_words as words;
-use pricer_core::craft::{Affix, ModDef, pool};
+use pricer_core::craft::{Affix, ModDef, orbs, pool};
 
 use super::advisor::{
     GOOD, HEADING, LEFT, SIDE_BY_SIDE, WHITE, boxed, button, caps, picture, right_side, row,
@@ -290,7 +290,13 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
             .filter(|c| pool::kind(c) == pool::kind(of))
             .collect()
     };
+    let allowed = m
+        .base
+        .as_ref()
+        .map(|b| orbs::Allowed::of_base(&b.name))
+        .unwrap_or_default();
     for side in [Affix::Prefix, Affix::Suffix] {
+        let most = allowed.slots(side, orbs::Rarity::Rare);
         let here: Vec<&ModDef> = m
             .picks
             .iter()
@@ -354,7 +360,7 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
                 );
             });
         }
-        if here.len() >= pool::slots(true) {
+        if here.len() >= most {
             continue;
         }
         // One row for each kind: its tier is picked afterwards.

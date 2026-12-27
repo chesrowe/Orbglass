@@ -866,9 +866,11 @@ poe.ninja's prices. Not tried: Vaal, Divine and Fracturing Orbs, Orbs of
 Chance, and the omens the simulator doesn't have (the Blessed,
 Sanctification, Catalysing Exaltation, Chance, the Ancients).
 
-What items sell for is estimated: up to six real trade searches, one each
-half minute, for the results that matter the most, and a curve between
-them. The steps show at once and may change as those come in. The chances
+What items sell for is estimated: about three real trade searches an hour
+for each kind of base, one each half minute, for the results that matter the
+most, and a curve between them. An item much like one priced already takes
+no search. Orbs, essences and omens never do: their prices are the currency
+exchange's, from poe.ninja, updated every hour. The steps show at once and may change as those come in. The chances
 are Craft of Exile's estimates: the game keeps the real ones secret.
 
 ### Crafting: make an item
@@ -880,7 +882,8 @@ list. Then set what it should have: take modifiers out, add others, and pick
 the tier each should be "or better". Besides what orbs roll, that can be an
 essence's, a desecrated or a Bloodforged modifier. It shows
 
-- what buying one costs (one trade search for all of them together) beside
+- what buying one costs (one trade search for all of them together, once the
+  list has rested for ten seconds, and kept for an hour) beside
   what making one costs on average, and which is cheaper;
 - the cheapest way as numbered steps, starting with the Normal base to get;
 - "What you might roll": how often, and what to do then;
@@ -1050,10 +1053,12 @@ the simulator has made it, with the price check's own trade search (and
 how much more or less that is, when both are in one currency). Its
 damage, attack speed and defences are worked out again from the
 modifiers that change them, as the game adds them up, so a search on DPS
-or armour follows the craft. The crafted item is priced once you stop
-using orbs for a couple of seconds (never halfway through an orb), and
-each state of it only once: Undo, or rolling the same thing again, shows
-the price it had without asking the trade site again.
+or armour follows the craft. Neither is looked up by
+itself, as each takes a price check on the trade site: press "Look up the
+price". A state of the item is priced only once: Undo, or rolling the same
+thing again, shows the price it had without asking the trade site again.
+The simulator counts implicit modifiers and runes that change how many
+prefixes or suffixes an item may have ("-1 Prefix Modifier allowed").
 
 ### Path of Building
 

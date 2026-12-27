@@ -409,8 +409,7 @@ impl Session {
             mods.retain(|id| {
                 data.mod_by_id(id).is_some_and(|m| {
                     let a = m.affix;
-                    let free =
-                        self.item.mods.iter().filter(|x| x.affix == a).count() < pool::slots(true);
+                    let free = self.item.free(a);
                     !self.removal(a, rule).is_empty()
                         && (free || rule.remove_only.is_none_or(|side| side == a))
                 })
@@ -452,7 +451,7 @@ impl Session {
     /// The mods a removal before adding a mod of side `adds` can take: the
     /// omen's side, or `adds` when its slots are full (else any).
     fn removal(&self, adds: Affix, rule: Rule) -> Vec<usize> {
-        let full = self.item.mods.iter().filter(|m| m.affix == adds).count() >= pool::slots(true);
+        let full = !self.item.free(adds);
         let side = rule.remove_only.or(full.then_some(adds));
         self.item
             .removable()
@@ -470,11 +469,10 @@ impl Session {
         };
         // Only Regal and Exalted Orbs add to one side; either leaves the
         // item Rare.
-        if let Some(a) = rule.add_only {
-            let count = self.item.mods.iter().filter(|m| m.affix == a).count();
-            if count >= pool::slots(true) {
-                return Some(format!("The item has no free {} slot", side(a)));
-            }
+        if let Some(a) = rule.add_only
+            && !self.item.free(a)
+        {
+            return Some(format!("The item has no free {} slot", side(a)));
         }
         if let Some(a) = rule.remove_only
             && !self
@@ -549,9 +547,7 @@ impl Session {
                         self.steps.remove(0);
                         continue;
                     };
-                    let free = |a: Affix| {
-                        self.item.mods.iter().filter(|m| m.affix == a).count() < pool::slots(true)
-                    };
+                    let free = |a: Affix| self.item.free(a);
                     match abyss::side(free(Affix::Prefix), free(Affix::Suffix), d.side_only) {
                         Some(a) => {
                             d.side = Some(a);
@@ -630,12 +626,7 @@ impl Session {
         // has room, then the other.
         let only = rule.add_only.or_else(|| {
             let a = rule.fill_first?;
-            let count = self.item.mods.iter().filter(|m| m.affix == a).count();
-            Some(if count < pool::slots(true) {
-                a
-            } else {
-                other(a)
-            })
+            Some(if self.item.free(a) { a } else { other(a) })
         });
         if let Some(a) = only {
             out.retain(|e| e.m.affix == a);
@@ -655,8 +646,7 @@ impl Session {
         if !matches!(ask, Ask::Add | Ask::Choose) {
             return Vec::new();
         }
-        let free =
-            |a: Affix| self.item.mods.iter().filter(|m| m.affix == a).count() < pool::slots(true);
+        let free = |a: Affix| self.item.free(a);
         let ids: Vec<&String> = match (&e.chosen, ask) {
             (Some(id), Ask::Add) => vec![id],
             _ => e.mods.iter().collect(),
@@ -1211,8 +1201,7 @@ impl Session {
         if omens.contains(&OmenKind::Putrefaction) {
             return BoneTakes::Everything;
         }
-        let full =
-            |a: Affix| self.item.mods.iter().filter(|m| m.affix == a).count() >= pool::slots(true);
+        let full = |a: Affix| !self.item.free(a);
         let side = omens
             .iter()
             .filter(|o| o.target() == Target::Desecration)
@@ -1300,7 +1289,9 @@ impl Session {
         if putrefy {
             self.item.mods.retain(|m| m.fractured);
             for side in [Affix::Prefix, Affix::Suffix] {
-                let room = pool::slots(true)
+                let room = self
+                    .item
+                    .slots(side)
                     .saturating_sub(self.item.mods.iter().filter(|m| m.affix == side).count());
                 for _ in 0..room {
                     self.item.mods.push(unrevealed(side, veil));
@@ -1552,8 +1543,10 @@ impl Session {
                 // The mark's own slot is free for what takes its place.
                 let mut others = self.item.mods.clone();
                 others.remove(at);
+                let room =
+                    [Affix::Prefix, Affix::Suffix].map(|a| self.item.slots_at(a, Rarity::Rare));
                 let mut out =
-                    pool::addable(pool, self.item.item_level, mark.min_level(), true, &others);
+                    pool::addable(pool, self.item.item_level, mark.min_level(), room, &others);
                 out.retain(|e| e.m.affix == m.affix);
                 out
             }
@@ -2071,6 +2064,7 @@ mod tests {
                 added_sockets: 0,
                 sockets: Default::default(),
                 unique_lines: Vec::new(),
+                allowed: Default::default(),
             },
             data.bases[0].clone(),
         )
@@ -2439,6 +2433,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         for id in ids {
             let m = data.mod_by_id(id).unwrap().clone();

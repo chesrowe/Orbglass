@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::ParsedItem;
@@ -86,12 +86,17 @@ struct Opened {
     found: ParsedItem,
 }
 
-/// The item priced after this long without a change: orbs used one after
-/// another are priced once, when the clicking stops.
-const PRICE_AFTER: Duration = Duration::from_millis(2500);
+/// Which of the simulator's two prices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Which {
+    /// The item's as it came.
+    Found,
+    /// The crafted one's.
+    Now,
+}
 
 /// A price for the item, as the price check gives it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Price {
     /// What it would likely sell for (poe.ninja's price, for an item it
     /// prices).
@@ -179,24 +184,20 @@ impl Prices {
             .any(|p| matches!(p, Priced::Asking(_)))
     }
 
-    /// Which price to ask for now, and its number: the item's as it is
-    /// (`now`), or, once that is in, its price as it came (`found`), which
-    /// "As found" shows. Asking stops the check before it (the worker runs
-    /// one at a time), whose answer never comes: that state is forgotten, to
-    /// be asked again when it is next wanted.
-    fn ask<'a>(&mut self, now: &'a str, found: &'a str) -> Option<(u64, &'a str)> {
-        let which = match self.by_item.get(now) {
-            None => now,
-            // Never in the place of the price being waited for.
-            Some(Priced::Asking(_)) => return None,
-            Some(Priced::Done(_)) if !self.by_item.contains_key(found) => found,
-            Some(Priced::Done(_)) => return None,
-        };
+    /// The number to ask for the price of `item` (a state of it) with, when
+    /// it isn't known or on its way; one that failed is tried again. Asking
+    /// stops the check before it (the worker runs one at a time), whose
+    /// answer never comes: that state is forgotten, to be asked again when it
+    /// is next wanted.
+    fn ask(&mut self, item: &str) -> Option<u64> {
+        if let Some(Priced::Asking(_) | Priced::Done(Ok(_))) = self.by_item.get(item) {
+            return None;
+        }
         self.by_item.retain(|_, p| !matches!(p, Priced::Asking(_)));
         self.asked += 1;
         self.by_item
-            .insert(which.to_owned(), Priced::Asking(self.asked));
-        Some((self.asked, which))
+            .insert(item.to_owned(), Priced::Asking(self.asked));
+        Some(self.asked)
     }
 
     fn answered(&mut self, n: u64, result: Result<Price, String>) {
@@ -236,8 +237,11 @@ pub struct Craft {
     /// list shows them).
     unique_art_base: Option<String>,
     prices: Prices,
-    /// The item last changed: it is priced once it rests.
-    changed_at: Instant,
+    /// The price the player pressed for. Every price is a whole price check
+    /// of the trade site's, so none is asked for unpressed: until 2026-12-27
+    /// each orb tried here took one, and a friend of Ches's kept running into
+    /// the site's limits.
+    look_up: Option<Which>,
     /// What Path of Building says the crafted item does to the build.
     pub pob: CraftPob,
     /// Starting from a base: the picker shown, its find box, the item
@@ -364,7 +368,7 @@ impl Craft {
             more_art: Vec::new(),
             unique_art_base: None,
             prices: Prices::default(),
-            changed_at: Instant::now(),
+            look_up: None,
             pob: CraftPob::default(),
             base_picker: false,
             base_find: String::new(),
@@ -454,23 +458,20 @@ impl Craft {
                 .by_item
                 .insert(price_key(&checked_copy(&item)), Priced::Done(Ok(p)));
         }
-        self.changed_at = Instant::now();
+        self.look_up = None;
         self.waiting = Some(item);
         self.take_waiting();
     }
 
-    /// The item to price now, and the number its answer comes with: once
-    /// it has rested after a change, between orbs (not halfway through
-    /// one), and when this state of it hasn't been priced.
+    /// The item to price now, and the number its answer comes with: the one
+    /// whose price was pressed for.
     pub fn wants_price(&mut self) -> Option<(u64, ParsedItem)> {
-        if !self.open || self.changed_at.elapsed() < PRICE_AFTER {
-            return None;
-        }
-        let item = self.checked()?;
-        let found = checked_copy(&self.opened.as_ref()?.found);
-        let (now, came) = (price_key(&item), price_key(&found));
-        let (n, which) = self.prices.ask(&now, &came)?;
-        Some((n, if which == now { item } else { found }))
+        let item = match self.look_up.take()? {
+            Which::Now => self.checked()?,
+            Which::Found => checked_copy(&self.opened.as_ref()?.found),
+        };
+        let n = self.prices.ask(&price_key(&item))?;
+        Some((n, item))
     }
 
     /// The price check's answer for the item asked about as `n`.
@@ -497,12 +498,6 @@ impl Craft {
             &o.session.item,
             tier,
         ))
-    }
-
-    /// The item as it is now hasn't been priced: it will be once it rests.
-    fn price_coming(&self) -> bool {
-        self.checked()
-            .is_some_and(|item| self.prices.get(&price_key(&item)).is_none())
     }
 
     /// The loaded kit, for the advisor.
@@ -582,7 +577,7 @@ impl Craft {
 
     /// The data isn't being loaded, nor a price or Path of Building asked.
     pub fn settled(&self) -> bool {
-        let asking = self.prices.asking();
+        let asking = self.prices.asking() || self.look_up.is_some();
         (!matches!(self.load, Load::Loading | Load::NotAsked)
             && !asking
             && !matches!(self.pob.answer, Some(PobCalc::Asking))
@@ -820,7 +815,7 @@ enum Now {
     Untouched,
     /// Halfway through an orb: priced once it is done.
     Midway,
-    /// Priced once it rests.
+    /// Not looked up.
     Waiting,
     Asking,
     Done(Price),
@@ -831,13 +826,21 @@ enum Now {
 
 impl Craft {
     /// The price of the item as it came: the panel's, or the simulator's
-    /// own when the panel had none.
+    /// own when the panel had none and it was pressed for.
     fn found_now(&self) -> Option<Result<Price, String>> {
         let o = self.opened.as_ref()?;
         match self.prices.get(&price_key(&checked_copy(&o.found)))? {
             Priced::Asking(_) => None,
             Priced::Done(r) => Some(r.clone()),
         }
+    }
+
+    /// Whether that price is on its way.
+    fn found_asked(&self) -> bool {
+        self.opened.as_ref().is_some_and(|o| {
+            let key = price_key(&checked_copy(&o.found));
+            matches!(self.prices.get(&key), Some(Priced::Asking(_)))
+        })
     }
 
     fn now(&self) -> Now {
@@ -865,8 +868,24 @@ impl Craft {
 
 /// What the item was worth as it came, and is worth now: a trade search
 /// for the crafted item, as a price check would make it.
-fn price_box(ui: &mut Ui, icons: &mut Icons, found: Option<&Result<Price, String>>, now: &Now) {
-    const ABOUT: &str = "The crafted item is priced the way a price check prices an item: a trade search for its modifiers. Its damage, attack speed and defences are worked out from the modifiers that change them. It is priced once you stop using orbs for a moment, and each state of the item only once.";
+/// `asked`: the price of the item as it came is on its way. Returns the price
+/// pressed for.
+fn price_box(
+    ui: &mut Ui,
+    icons: &mut Icons,
+    found: Option<&Result<Price, String>>,
+    asked: bool,
+    now: &Now,
+) -> Option<Which> {
+    const ABOUT: &str = "The crafted item is priced the way a price check prices an item: a trade search for its modifiers. Its damage, attack speed and defences are worked out from the modifiers that change them.";
+    let mut pressed = None;
+    let look_up = |ui: &mut Ui, label: &str| {
+        ui.small_button(label)
+            .on_hover_text(
+                "One price check on the trade site, which counts toward its limit on searches.",
+            )
+            .clicked()
+    };
     let worth = |ui: &mut Ui, icons: &mut Icons, p: &Price| {
         match (&p.worth, &p.lowest) {
             (Some(w), _) => {
@@ -907,12 +926,20 @@ fn price_box(ui: &mut Ui, icons: &mut Icons, found: Option<&Result<Price, String
             .on_hover_text(ABOUT);
         match found {
             Some(Ok(p)) => worth(ui, icons, p),
-            Some(Err(e)) => {
-                ui.label(RichText::new(e).small().color(BAD));
-            }
-            None => {
+            _ if asked => {
                 ui.spinner();
                 ui.label(RichText::new("pricing...").small().color(MUTED));
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new(e).small().color(BAD));
+                if look_up(ui, "Try again") {
+                    pressed = Some(Which::Found);
+                }
+            }
+            None => {
+                if look_up(ui, "Look up the price") {
+                    pressed = Some(Which::Found);
+                }
             }
         }
     });
@@ -929,12 +956,17 @@ fn price_box(ui: &mut Ui, icons: &mut Icons, found: Option<&Result<Price, String
             }
             Now::Midway => {
                 ui.label(
-                    RichText::new("priced when you finish using the orb")
+                    RichText::new("can be priced when you finish using the orb")
                         .small()
                         .color(MUTED),
                 );
             }
-            Now::Waiting | Now::Asking => {
+            Now::Waiting => {
+                if look_up(ui, "Look up the price") {
+                    pressed = Some(Which::Now);
+                }
+            }
+            Now::Asking => {
                 ui.spinner();
                 ui.label(RichText::new("pricing...").small().color(MUTED));
             }
@@ -947,12 +979,16 @@ fn price_box(ui: &mut Ui, icons: &mut Icons, found: Option<&Result<Price, String
             }
             Now::Failed(e) => {
                 ui.label(RichText::new(e).small().color(BAD));
+                if look_up(ui, "Try again") {
+                    pressed = Some(Which::Now);
+                }
             }
             Now::Destroyed => {
                 ui.label(RichText::new("nothing, because the item was destroyed").color(BAD));
             }
         }
     });
+    pressed
 }
 
 /// How much more (or less) the crafted item is worth, when both prices
@@ -1031,13 +1067,8 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
         ui.separator();
     }
     let now = c.now();
-    // Not asked yet: it will be once the item rests.
-    if c.price_coming() {
-        let left = PRICE_AFTER.saturating_sub(c.changed_at.elapsed());
-        ui.ctx()
-            .request_repaint_after(left + Duration::from_millis(50));
-    }
     let found_price = c.found_now();
+    let found_asked = c.found_asked();
     let Some(o) = c.opened.as_mut() else {
         return;
     };
@@ -1088,7 +1119,12 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
         });
     }
     ui.add_space(4.0);
-    price_box(ui, icons, found_price.as_ref(), &now);
+    let pressed = price_box(ui, icons, found_price.as_ref(), found_asked, &now);
+    if pressed.is_some() {
+        c.look_up = pressed;
+        // Taken before the next frame is drawn.
+        ui.ctx().request_repaint();
+    }
     ui.add_space(6.0);
     ui.separator();
     match o.session.ask() {
@@ -1210,7 +1246,6 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
     if changed {
         o.rows = None;
         c.problem = None;
-        c.changed_at = Instant::now();
     }
 }
 
@@ -1467,13 +1502,13 @@ fn item_name(s: &Session) -> String {
 fn item_mods(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) -> bool {
     let mut changed = false;
     let ask = o.session.ask();
-    let (prefixes, suffixes, room) = slots(&o.session);
-    if room == 0 {
+    let [(prefixes, room), (suffixes, suffix_room)] = slots(&o.session);
+    if o.session.item.rarity == orbs::Rarity::Normal {
         ui.label(RichText::new("No modifiers (a Normal item)").color(MUTED));
     } else {
         ui.label(
             RichText::new(format!(
-                "Prefixes {prefixes} of {room} · Suffixes {suffixes} of {room}"
+                "Prefixes {prefixes} of {room} · Suffixes {suffixes} of {suffix_room}"
             ))
             .small()
             .color(MUTED),
@@ -1603,7 +1638,7 @@ fn item_mods(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) ->
     if !open_prefixes_shown {
         empty(ui, "prefix", room.saturating_sub(prefixes));
     }
-    empty(ui, "suffix", room.saturating_sub(suffixes));
+    empty(ui, "suffix", suffix_room.saturating_sub(suffixes));
     if let Some(i) = picked {
         changed |= if ask == Ask::Mark {
             o.session.mark(i, &kit.data, entries).is_ok()
@@ -1619,19 +1654,17 @@ fn item_mods(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) ->
     changed
 }
 
-/// The item's prefixes and suffixes, and how many of each it can have.
-pub(super) fn slots(s: &Session) -> (usize, usize, usize) {
+/// The item's prefixes and suffixes, each with how many it can have.
+pub(super) fn slots(s: &Session) -> [(usize, usize); 2] {
     let count = |a| s.item.mods.iter().filter(|m| m.affix == a).count();
-    let room = match s.item.rarity {
-        orbs::Rarity::Normal | orbs::Rarity::Unique => 0,
-        r => pool::slots(r == orbs::Rarity::Rare),
-    };
-    (count(Affix::Prefix), count(Affix::Suffix), room)
+    [Affix::Prefix, Affix::Suffix].map(|a| (count(a), s.item.slots(a)))
 }
 
 fn slots_json(s: &Session) -> serde_json::Value {
-    let (prefixes, suffixes, room) = slots(s);
-    serde_json::json!({ "prefixes": prefixes, "suffixes": suffixes, "room": room })
+    let [(prefixes, room), (suffixes, suffix_room)] = slots(s);
+    serde_json::json!({
+        "prefixes": prefixes, "suffixes": suffixes, "room": room, "suffix_room": suffix_room,
+    })
 }
 
 /// What an orb does, for its button's hover.
@@ -2907,11 +2940,11 @@ mod tests {
     fn a_price_whose_check_was_stopped_is_asked_again() {
         let down = || Err("down".to_owned());
         let mut p = Prices::default();
-        assert_eq!(p.ask("came", "came"), Some((1, "came")));
-        assert_eq!(p.ask("came", "came"), None, "it is on its way");
+        assert_eq!(p.ask("came"), Some(1));
+        assert_eq!(p.ask("came"), None, "it is on its way");
         // An orb before the answer, then undone.
-        assert_eq!(p.ask("orb", "came"), Some((2, "orb")));
-        assert_eq!(p.ask("came", "came"), Some((3, "came")));
+        assert_eq!(p.ask("orb"), Some(2));
+        assert_eq!(p.ask("came"), Some(3));
         p.answered(2, down());
         assert!(
             p.asking(),
@@ -2919,18 +2952,10 @@ mod tests {
         );
         p.answered(3, down());
         assert!(!p.asking());
-        assert_eq!(p.ask("came", "came"), None);
-
-        // Not undone: the price it came with, which "As found" shows, is
-        // asked once the crafted one is in, not in its place.
-        let mut p = Prices::default();
-        p.ask("came", "came");
-        p.ask("orb", "came");
-        assert_eq!(p.ask("orb", "came"), None);
-        p.answered(2, down());
-        assert_eq!(p.ask("orb", "came"), Some((3, "came")));
-        p.answered(3, down());
-        assert_eq!(p.ask("orb", "came"), None);
+        // One that failed is tried again when pressed; a price isn't.
+        assert_eq!(p.ask("came"), Some(4));
+        p.answered(4, Ok(Price::default()));
+        assert_eq!(p.ask("came"), None);
         assert!(!p.asking());
     }
 
