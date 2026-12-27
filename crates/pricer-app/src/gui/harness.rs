@@ -2597,6 +2597,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "campaign_hide_done": c.campaign_hide_done,
             "omen_reminders": c.omen_reminders,
             "death_pictures": c.death_pictures,
+            "boss_timer_auto": c.boss_timer_auto,
             "upgrade_watch": c.upgrade_watch,
             "upgrade_budget": c.upgrade_budget,
             "upgrade_skip": c.upgrade_skip,
