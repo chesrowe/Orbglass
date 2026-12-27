@@ -298,6 +298,73 @@ mod tests {
         assert_eq!(kept.playing(), Some("Alt"));
     }
 
+    /// Ches's log (2026-12-27) begins with 60 hours of characters deleted
+    /// since. GGG's list said who was played last, and all 60 went to that
+    /// one, made more than a year later: 152 hours shown for 92.
+    #[test]
+    fn hours_before_a_character_was_made_arent_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = log(
+            dir.path(),
+            &[
+                "08:00:00 Connected to dal.login.pathofexile2.com in 47ms.",
+                "08:00:10 Generating level 79 area \"MapOasis\" with seed 5",
+                "08:30:10 : Gone (Witchhunter) is now level 72",
+                "09:00:10 Connected to dal.login.pathofexile2.com in 47ms.",
+                "09:00:20 Generating level 1 area \"G1_1\" with seed 6",
+                "09:10:20 : Hero (Shadow) is now level 2",
+                "09:30:20 Generating level 2 area \"G1_2\" with seed 7",
+            ],
+        );
+        let list = [CharacterSummary {
+            name: "Hero".into(),
+            class: String::new(),
+            league: None,
+            level: 2,
+            current: true,
+        }];
+        std::fs::write(
+            crate::campaign::account_file(dir.path()),
+            serde_json::to_vec(&list).unwrap(),
+        )
+        .unwrap();
+        let mut kept = from_log(&path, dir.path()).unwrap();
+        assert_eq!(kept.playing(), Some("Hero"));
+        let lived = kept.road.lived();
+        assert_eq!(lived.len(), 1);
+        // Its own level-up says whose the ten minutes just before it were.
+        assert_eq!(lived[0].life.played, 30 * 60);
+        assert_eq!(lived[0].life.maps_from, None, "the map was Gone's");
+        let runs = kept.road.take_runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].character, "");
+    }
+
+    /// The hours kept by an app that read them the old way are put right.
+    #[test]
+    fn hours_kept_the_old_way_are_read_again() {
+        let old = r#"{"road": {"lives_known": true, "walkers":
+            {"Hero": {"life": {"played": 549087, "began": 1, "until": 2}}}}}"#;
+        let mut kept: Kept = serde_json::from_str(old).unwrap();
+        assert!(!kept.road.lives_known());
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = log(
+            dir.path(),
+            &[
+                "09:10:20 : Hero (Shadow) is now level 2",
+                "09:10:30 Generating level 2 area \"G1_2\" with seed 7",
+                "09:30:30 Generating level 2 area \"G1_3\" with seed 8",
+            ],
+        );
+        let whole = from_log(&path, dir.path()).unwrap();
+        kept.road.take_lives(whole.road);
+        assert_eq!(kept.road.lived()[0].life.played, 20 * 60);
+        // Once: not at every start.
+        let again: Kept = serde_json::from_slice(&serde_json::to_vec(&kept).unwrap()).unwrap();
+        assert!(again.road.lives_known());
+    }
+
     #[test]
     fn an_answer_without_experience_keeps_nothing() {
         let dir = tempfile::tempdir().unwrap();

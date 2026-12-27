@@ -374,16 +374,20 @@ fn follow(
             // The journal or the map tracker is younger than the reading of
             // the log: what came before its first line is read for it, once.
             // So is a road kept before it wrote down the hours and levels.
-            if deaths.wants_history() || maps.wants_history() || !kept.road.lives_known {
+            if deaths.wants_history() || maps.wants_history() || !kept.road.lives_known() {
                 match crate::road::from_log(&log, cache_dir) {
                     Ok(mut whole) => {
                         if deaths.wants_history() {
                             deaths.history(whole.road.take_deaths());
                         }
+                        let runs = whole.road.take_runs();
                         if maps.wants_history() {
-                            maps.history(whole.road.take_runs());
+                            maps.history(runs);
+                        } else if !kept.road.lives_known() {
+                            // Whose the maps were was read the same way.
+                            maps.put_right(runs);
                         }
-                        if !kept.road.lives_known {
+                        if !kept.road.lives_known() {
                             kept.road.take_lives(whole.road);
                             changed = true;
                         }

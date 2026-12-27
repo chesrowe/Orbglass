@@ -489,11 +489,11 @@ pub struct Road {
     /// timer's sign that a fight is over ([`Road::moves`]).
     #[serde(skip)]
     moves: u64,
-    /// The walkers' lives go back to the log's start. A road kept from
-    /// before there were any knows none, and has them read once
+    /// How the walkers' lives were read from the log's start
+    /// ([`Road::LIVES`]); 0: never. Read again when that was another way
     /// ([`Road::take_lives`]).
     #[serde(default)]
-    pub lives_known: bool,
+    lives: u32,
     /// The character playing just reached level 100.
     #[serde(skip)]
     hundred: bool,
@@ -630,13 +630,24 @@ impl Road {
         std::mem::take(&mut self.hundred)
     }
 
+    /// Raised when lives are read differently, so that the ones kept are put
+    /// right (2: the hours before the log first names a character are nobody's;
+    /// before, they went to the one played last, 60 of them in Ches's log).
+    const LIVES: u32 = 2;
+
+    /// Whether the lives kept are read as they are now.
+    pub fn lives_known(&self) -> bool {
+        self.lives == Self::LIVES
+    }
+
     /// Takes every character's life from `whole`, a reading of the log from
-    /// its start: this road was kept by an app that didn't write them down.
+    /// its start: this road was kept by an app that didn't write them down,
+    /// or read them another way.
     pub fn take_lives(&mut self, whole: Road) {
         for (name, walker) in whole.walkers {
             self.walker(&name).life = walker.life;
         }
-        self.lives_known = true;
+        self.lives = Self::LIVES;
     }
 
     /// Every character with a life to tell of, the one played last first.
