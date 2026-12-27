@@ -788,8 +788,13 @@ impl Optimizer {
 
     /// Why "Keep searching from here" can't be pressed on the quick answer
     /// (`None`: it can). A long search works on the build in use, as saved:
-    /// so not with a plan open.
+    /// so not with a plan open, nor on an answer for the character played
+    /// before (it stays up): that would search this one with that one's
+    /// set-up and skill.
     fn not_from_here(&self, unsaved: bool) -> Option<&'static str> {
+        if self.run_build.is_some() && self.run_build != self.build_now {
+            return Some("This answer is for another character's build: search again");
+        }
         unsaved.then_some("Save or drop your plan first")
     }
 

@@ -85,6 +85,14 @@ struct Editor {
     lists_base: String,
 }
 
+/// An item sent to PoB and not answered about yet ([`Items::sent`]).
+enum Sent {
+    /// From the editor, as it was when Save was pressed.
+    Edited(Box<Editor>),
+    /// From the paste box, and the slot it was for.
+    Pasted { text: String, slot: String },
+}
+
 /// An item text's base line (PoB's third line: rarity, name, base), which
 /// says what mods it can have, what fits its sockets and whether it can be
 /// anointed.
@@ -122,6 +130,9 @@ pub struct Items {
     /// put it on.
     pasted: String,
     paste_slot: Option<String>,
+    /// What the last Save or "Put it on" sent, until PoB answers: PoB may
+    /// refuse it, and then it comes back to be put right.
+    sent: Option<Sent>,
     /// The item finder (PoB's uniques and bases): shown, what's searched,
     /// the answer and the search it's for, the one being worked out.
     db_shown: bool,
@@ -162,6 +173,7 @@ impl Items {
             mismatch: None,
             pasted: String::new(),
             paste_slot: None,
+            sent: None,
             db_shown: false,
             db_kind: DbKind::Uniques,
             db_find: String::new(),
@@ -205,6 +217,9 @@ impl Items {
     pub fn build_changed(&mut self, other_build: bool) {
         if other_build {
             self.editor = None;
+            // The same for one PoB hasn't answered about yet: it was for
+            // the old build, and must not open in the new one's window.
+            self.sent = None;
             self.asking_mods = None;
             self.asking_add = None;
             self.asking_runes = None;
@@ -312,11 +327,26 @@ impl Items {
     pub fn edit_answered(&mut self, answer: &Result<TraderAnswer, String>) {
         self.editing = self.editing.saturating_sub(1);
         self.failed = answer.as_ref().err().cloned();
+        let sent = self.sent.take();
+        if self.failed.is_none() {
+            return;
+        }
+        // Refused: what was typed comes back, but never over something
+        // begun since.
+        match sent {
+            Some(Sent::Edited(ed)) if self.editor.is_none() => self.editor = Some(*ed),
+            Some(Sent::Pasted { text, slot }) if self.pasted.trim().is_empty() => {
+                self.pasted = text;
+                self.paste_slot = Some(slot);
+            }
+            _ => {}
+        }
     }
 
-    /// The editor's item was sent to PoB: it closes.
+    /// The editor's item was sent to PoB: it closes, and is kept until PoB
+    /// has taken it (see [`Items::edit_answered`]).
     fn saved(&mut self) {
-        self.editor = None;
+        self.sent = self.editor.take().map(|ed| Sent::Edited(Box::new(ed)));
     }
 
     /// The pasted item, to be worn in `slot`: its box empties for the next.
@@ -324,6 +354,10 @@ impl Items {
         let item = self.pasted.trim().to_owned();
         self.pasted.clear();
         self.paste_slot = None;
+        self.sent = Some(Sent::Pasted {
+            text: item.clone(),
+            slot: slot.clone(),
+        });
         TraderAsk::Edit(Change::Equip { slot, item })
     }
 
