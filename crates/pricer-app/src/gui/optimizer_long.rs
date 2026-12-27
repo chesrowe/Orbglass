@@ -1924,4 +1924,23 @@ mod tests {
         assert!(long.plan_done_with(false));
         assert!(!long.in_plan());
     }
+
+    /// Audit (2026-12-27): with a long search's find in the plan, "Put N
+    /// changes in plan" waited, but the quick result's "Send to in-game
+    /// planner" beside it could be pressed, and put the result's changes on
+    /// top of the find's: a build neither search had looked at.
+    #[test]
+    fn a_result_isnt_sent_to_the_planner_on_top_of_a_find() {
+        let mut o = Optimizer::new();
+        assert!(o.can_put_in(false, 2) && o.can_send_to_planner(false, 2));
+        assert!(!o.can_send_to_planner(false, 0), "nothing ticked");
+        assert!(!o.can_send_to_planner(true, 2), "a search runs");
+        o.long.put_in = Some("Find 1 is in your plan".into());
+        assert!(!o.can_put_in(false, 2));
+        assert!(!o.can_send_to_planner(false, 2));
+        // Its own changes are in already: they're sent as they are.
+        o.long.put_in = None;
+        o.put_in = true;
+        assert!(!o.can_put_in(false, 2) && o.can_send_to_planner(false, 2));
+    }
 }
