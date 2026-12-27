@@ -76,6 +76,18 @@ pub fn trouble(clearing: bool, why: &str) -> String {
     format!("{what}: {why}")
 }
 
+/// The same for the optimizer's two buttons, whose answers share a line too
+/// (`removing`: "Remove from in-game planner").
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn not_done(removing: bool, why: &str) -> String {
+    let what = if removing {
+        "Not removed from"
+    } else {
+        "Not sent to"
+    };
+    format!("{what} the in-game planner: {why}")
+}
+
 /// Writes the helper's answer into `dir` (the game's folder when `None`),
 /// named by `file_name`, after checking it against the docs' rules: a file
 /// the game couldn't read would only go missing from its list, silently.
@@ -200,6 +212,20 @@ mod tests {
         assert!(
             line.ends_with("; 1 passive had no game id and was left out"),
             "{line}"
+        );
+    }
+
+    /// A file of the same name that the app didn't write is left alone, and
+    /// the player is told: it said "Not sent" of what they wanted removed.
+    #[test]
+    fn a_removal_that_failed_isn_t_said_to_be_unsent() {
+        assert_eq!(
+            not_done(true, "no folder"),
+            "Not removed from the in-game planner: no folder"
+        );
+        assert_eq!(
+            not_done(false, "no folder"),
+            "Not sent to the in-game planner: no folder"
         );
     }
 

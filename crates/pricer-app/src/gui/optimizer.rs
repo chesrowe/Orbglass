@@ -786,6 +786,13 @@ impl Optimizer {
         self.prices.as_ref().and_then(|p| p.as_ref().ok())
     }
 
+    /// Why "Keep searching from here" can't be pressed on the quick answer
+    /// (`None`: it can). A long search works on the build in use, as saved:
+    /// so not with a plan open.
+    fn not_from_here(&self, unsaved: bool) -> Option<&'static str> {
+        unsaved.then_some("Save or drop your plan first")
+    }
+
     /// The search as asked: the window's settings, the prices and budget,
     /// the passives always had.
     fn request(&self) -> OptimizeRequest {
@@ -1067,7 +1074,7 @@ impl Optimizer {
                 self.failed = Some(e.clone());
                 if self.sending_planner && self.editing == 0 {
                     self.sending_planner = false;
-                    self.planner = Some(Err(e.clone()));
+                    self.planner = Some(Err(crate::planner::not_done(false, e)));
                 }
             }
             Ok(_) => {}
@@ -3410,9 +3417,13 @@ fn clock(seconds: u64) -> String {
 ///
 /// `keep`: "Keep searching from here" is offered (no long search of this
 /// set-up yet; one there is has its own Continue), and whether it can be
-/// pressed (not with a plan open: a long search works on the build as
-/// saved).
-fn ending_banner(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, keep: Option<bool>) {
+/// pressed ([`Optimizer::not_from_here`]: why not).
+fn ending_banner(
+    ui: &mut Ui,
+    o: &mut Optimizer,
+    best: &OptimizeInfo,
+    keep: Option<Option<&'static str>>,
+) {
     let (fill, line, text, colour) = match best.ending() {
         // Not green, nor "gained nothing": there was nothing to go by.
         Ending::Finished if best.tried == 0 => (
@@ -3495,16 +3506,16 @@ fn ending_banner(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, keep: Opti
                 o.start = Some(o.request());
             }
         });
-        let Some(can) = keep else {
+        let Some(why_not) = keep else {
             return;
         };
         ui.horizontal_wrapped(|ui| {
-            if gold_button(ui, can, "Keep searching from here")
+            if gold_button(ui, why_not.is_none(), "Keep searching from here")
                 .on_hover_text(
                     "Start a long search with this set-up. It runs in the background, with the \
                      app closed too, until you stop it",
                 )
-                .on_disabled_hover_text("Save or drop your plan first")
+                .on_disabled_hover_text(why_not.unwrap_or_default())
                 .clicked()
             {
                 keep_searching_from(o, best);
@@ -3645,7 +3656,7 @@ fn planner_button(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, busy: boo
         o.planner = Some(match crate::planner::remove(&name, None) {
             Ok(true) => Ok(format!("Removed {name} from the in-game planner.")),
             Ok(false) => Ok(format!("{name} wasn't in the in-game planner.")),
-            Err(e) => Err(format!("{e:#}")),
+            Err(e) => Err(crate::planner::not_done(true, &format!("{e:#}"))),
         });
     }
     if !clicked {
@@ -3824,7 +3835,7 @@ fn plan_bar(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, unsaved: bool) 
                     ui.label(RichText::new(line).color(RISING));
                 }
                 Some(Err(e)) => {
-                    ui.colored_label(BAD, format!("Not sent to the in-game planner: {e}"));
+                    ui.colored_label(BAD, e);
                 }
                 None => {}
             }
@@ -3888,7 +3899,8 @@ fn results(
             }
             Some(Run::Done(Ok(best))) => {
                 let best = best.clone();
-                let keep = (shown.long.is_none() && !o.long.is_starting()).then_some(!unsaved);
+                let keep = (shown.long.is_none() && !o.long.is_starting())
+                    .then(|| o.not_from_here(unsaved));
                 ending_banner(ui, o, &best, keep);
             }
             _ => {}
@@ -5492,6 +5504,23 @@ mod tests {
         o.set_budget_currency("chaos");
         assert!((o.slot_budget("Helmet").unwrap() - 40.0).abs() < 1e-9);
         assert!((o.request().slot_budgets["Helmet"] - 800.0).abs() < 1e-9);
+    }
+
+    /// The quick answer stays up when another character is played, and a
+    /// long search is started on the build in use: "Keep searching from
+    /// here" would have searched the new character with the old one's
+    /// set-up and skill.
+    #[test]
+    fn another_character_s_answer_isn_t_gone_on_from() {
+        let mut o = Optimizer::new();
+        o.run_build = Some("shadow.xml".into());
+        o.build_now = o.run_build.clone();
+        assert_eq!(o.not_from_here(false), None);
+        // A long search works on the build as saved.
+        assert!(o.not_from_here(true).is_some());
+
+        o.build_now = Some("ranger.xml".into());
+        assert!(o.not_from_here(false).is_some());
     }
 
     /// Without rates (prices not come yet), a pick only renames the unit:
