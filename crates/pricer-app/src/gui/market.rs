@@ -705,7 +705,8 @@ impl Market {
 pub const WINDOW_TITLE: &str = "Market at a glance";
 
 /// The market window, when open (the app puts it where it was left once it
-/// exists, as every window: `Placed`). Closing it sets `m.open` false. `shot`: a harness run wants its picture there.
+/// exists, as every window: `Placed`). Closing it sets `m.open` false.
+/// `shot`: a harness run wants its picture there.
 pub fn window(
     ctx: &egui::Context,
     m: &mut Market,
