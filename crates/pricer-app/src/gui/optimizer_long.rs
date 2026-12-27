@@ -486,7 +486,7 @@ fn pause_button(ui: &mut Ui, o: &mut Optimizer, file: &Path, state: &LongState, 
     let button = ui
         .add_enabled(!stopping && !asked, egui::Button::new(label))
         .on_hover_text(hover)
-        .on_disabled_hover_text("It does so at its next step");
+        .on_disabled_hover_text("It will, as soon as it finishes the step it's on");
     if button.clicked() {
         let done = if state.on_hold {
             crate::long_search::resume(file)
@@ -728,7 +728,7 @@ pub(super) fn start_button(ui: &mut Ui, o: &mut Optimizer, unsaved: bool) {
     let why = if o.long.starting.is_some() {
         Some("A long search is starting")
     } else if unsaved {
-        Some("Save or drop your plan first: a long search works on the build as saved")
+        Some("Save or discard your plan first: a long search works on the build as saved")
     } else if runs {
         Some("This set-up's long search is running")
     } else {
@@ -737,7 +737,7 @@ pub(super) fn start_button(ui: &mut Ui, o: &mut Optimizer, unsaved: bool) {
     let (label, hover) = if kept.is_some() {
         (
             "Continue searching",
-            "This set-up was searched before: it goes on from where it was",
+            "This set-up was searched before: it carries on from where it was",
         )
     } else {
         (
@@ -818,7 +818,7 @@ fn status_line(
             Status::Paused if state.on_hold => ("paused".into(), PRICE),
             Status::Paused => ("paused while the game is in front".into(), PRICE),
             // The line under it says what for.
-            _ if state.trouble.is_some() => ("held up".into(), PRICE),
+            _ if state.trouble.is_some() => ("waiting".into(), PRICE),
             _ => ("running".into(), RISING),
         };
     }
@@ -827,7 +827,7 @@ fn status_line(
             // (In plain words also for one kept by an older version, which
             // kept everything Path of Building had printed.)
             format!(
-                "Stopped by a problem: {}. Continue goes on from where it was",
+                "Stopped by a problem: {}. Continue carries on from where it was",
                 crate::pob_calc::stopped::in_plain_words(
                     state.error.as_deref().unwrap_or("no reason was given")
                 )
@@ -838,7 +838,10 @@ fn status_line(
         // Running, as the file says, but not heard from: its program ended
         // (closed, the PC restarted).
         _ => (
-            format!("Not running (last heard {})", ago(state.heartbeat, now)),
+            format!(
+                "Not running (it was last active {})",
+                ago(state.heartbeat, now)
+            ),
             MUTED,
         ),
     }
@@ -1001,7 +1004,7 @@ pub(super) fn list_notes(
     if !state.retry.is_empty() {
         ui.label(
             RichText::new(format!(
-                "{} from before your build changed still to be tried again{}",
+                "{} from before your build changed will be tried again{}",
                 match state.retry.len() {
                     1 => "1 find".to_owned(),
                     n => format!("{n} finds"),
@@ -1029,7 +1032,7 @@ pub(super) fn list_notes(
     let why = if older_build {
         "your build changed since these were found"
     } else if unsaved {
-        "save or drop the plan you have open first"
+        "save or discard the plan you have open first"
     } else {
         return None;
     };
@@ -1091,7 +1094,7 @@ pub(super) fn details(
     if state.tally.is_empty() {
         return;
     }
-    egui::CollapsingHeader::new(format!("Each new best ({})", state.tally.len()))
+    egui::CollapsingHeader::new(format!("Every new best so far ({})", state.tally.len()))
         .id_salt(("long-tally", file))
         .show(ui, |ui| {
             // One short line per new best (when, how good, how it was
@@ -1168,8 +1171,8 @@ pub(super) fn others(ui: &mut Ui, o: &mut Optimizer, but: Option<&Path>, unsaved
 }
 
 /// Why a stopped search's Continue and Start over are off.
-const HELD: &str = "Save or drop your plan first (the long search works on the build as saved), or \
-                    wait for the search now starting";
+const HELD: &str = "Save or discard your plan first (the long search works on the build as \
+                    saved), or wait for the search now starting";
 
 /// What a search's set-up was, in one line: each long search is one
 /// set-up, so two of the same goal are told apart by it.
@@ -1345,7 +1348,7 @@ fn find_body(
     if let Some(short) = short {
         ui.label(
             RichText::new(format!(
-                "{short} short: a gem or item stays switched off until you make up for it."
+                "You'd be {short} short, so a gem or item won't work until you get more."
             ))
             .color(PRICE),
         );
@@ -1356,7 +1359,7 @@ fn find_body(
         if ui
             .add_enabled(hold.is_none() && !busy, egui::Button::new("Put in plan"))
             .on_hover_text(pricer_core::words::put_in_plan(info.moves.len()))
-            .on_disabled_hover_text(hold.unwrap_or("Being put in your plan"))
+            .on_disabled_hover_text(hold.unwrap_or("Adding it to your plan"))
             .clicked()
         {
             o.edits
@@ -1364,8 +1367,8 @@ fn find_body(
             o.failed = None;
             o.long.plan_seen = false;
             o.long.put_in = Some(format!(
-                "Find {} is in your plan: the other windows show the build with it. Save or drop \
-                 the plan at the top.",
+                "Find {} is in your plan: the other windows show the build with it. Save or \
+                 discard the plan at the top.",
                 at + 1
             ));
         }
@@ -1397,7 +1400,7 @@ fn find_body(
                  another replaces it; Notes and share (in My character) can clear it",
             )
             .on_disabled_hover_text(
-                "Being sent, once Path of Building is done with what it's working on",
+                "Waiting for Path of Building to finish what it's doing, then it's sent",
             )
             .clicked()
         {
@@ -1530,10 +1533,10 @@ fn gain_tip(ui: &mut Ui, state: &LongState, find: &Find) {
     if let Some(start) = state.start() {
         let over = state
             .gain_over_answer(find.score)
-            .map(|g| format!(" ({g} against the optimizer's own answer)"))
+            .map(|g| format!(" ({g} compared with the quick answer)"))
             .unwrap_or_default();
         ui.label(format!(
-            "Score {} against {}, your build as it is{over}.",
+            "Score {}. Your build now scores {}{over}.",
             pricer_core::pob::thousands(find.score),
             pricer_core::pob::thousands(start),
         ));
@@ -1832,7 +1835,7 @@ mod tests {
         s.status = Status::Running;
         assert_eq!(status_line(&s, 1, false, false).0, "running");
         s.trouble = Some("Your PC is short of free memory.".into());
-        assert_eq!(status_line(&s, 1, false, false).0, "held up");
+        assert_eq!(status_line(&s, 1, false, false).0, "waiting");
     }
 
     #[test]

@@ -59,7 +59,7 @@ pub fn run(req: Request) -> Result<()> {
     if req.by == RankBy::Rotation && rotation.is_none_or(|(r, _)| r.steps.is_empty()) {
         anyhow::bail!(
             "no skill rotation with steps is kept for this build: make one in the Skill rotation \
-             window (or `rotation --step ... --save`)"
+             tab (or `rotation --step ... --save`)"
         );
     }
     let info = calc.passives_with(req.depth, main, rotation)?;

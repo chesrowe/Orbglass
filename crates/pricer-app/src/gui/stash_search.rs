@@ -270,7 +270,9 @@ fn marked(ui: &mut Ui, mods: &[String], mark: Mark, used: &mut Option<MarketUse>
             ui.horizontal(|ui| {
                 if ui
                     .small_button("x")
-                    .on_hover_text(format!("Off the mods you {word}, in the price panel too"))
+                    .on_hover_text(format!(
+                        "Stop marking this as a mod you {word}, in the price panel too"
+                    ))
                     .clicked()
                 {
                     *used = Some(MarketUse::MarkWaystone(m.clone(), None));

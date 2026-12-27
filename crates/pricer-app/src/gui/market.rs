@@ -800,7 +800,7 @@ fn faces(m: &Market) -> Vec<(usize, Face)> {
             FLIPS,
             "Flips",
             "icon-reroll",
-            "Things for sale under their price, to buy and sell on",
+            "Things on sale for less than they're worth, to buy and resell",
             m.flips.unseen(),
         ),
         (
@@ -952,8 +952,8 @@ pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> 
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(format!(
-                            "Couldn't refresh ({error}); these are the last prices, \
-                             asked for again later"
+                            "Couldn't refresh ({error}); these are the last prices the app got. \
+                             It tries again later"
                         ))
                         .small()
                         .color(BAD),
@@ -1096,12 +1096,14 @@ fn moves(ui: &mut Ui, moves: &[Move], pct: u32) -> Option<MarketUse> {
                         .color(PRICE),
                 )
                 .on_hover_text(format!(
-                    "Favourites that moved {pct}% or more (alert_move_pct); \
-                         refreshed hourly while the overlay runs"
+                    "Favourites that moved {pct}% or more since you last looked. Prices are \
+                     refreshed every hour while the app runs"
                 ));
                 if ui
-                    .small_button("Seen")
-                    .on_hover_text("Clear these: today's prices become the new mark")
+                    .small_button("Mark as seen")
+                    .on_hover_text(
+                        "Clears this list. From now on, moves are measured from today's prices",
+                    )
                     .clicked()
                 {
                     used = Some(MarketUse::Seen);
@@ -1189,7 +1191,7 @@ fn converter(ui: &mut Ui, m: &mut Market, k: &KeyRates, icons: &mut Icons) {
                 .range(0.0..=1_000_000.0)
                 .speed(1.0),
         )
-        .on_hover_text("Convert: this many of the first is worth the second");
+        .on_hover_text("Type an amount of the first currency to see what it's worth in the second");
         pick(ui, "convert-from", &mut m.convert_from, &options, &name);
         ui.label("=");
         let result = worth(&m.convert_from)
@@ -1411,7 +1413,7 @@ fn search(
     let checks = matching_checks(&m.history, filter);
     if rows.is_empty() && checks.is_empty() {
         if waiting == 0 && failure.is_none() {
-            ui.label(RichText::new("Nothing on any tab holds that.").color(MUTED));
+            ui.label(RichText::new("Nothing found on any tab.").color(MUTED));
         }
         return None;
     }

@@ -1,5 +1,5 @@
 {
-  "about": "The Skills window's weapon set boxes (Ches, 2026-12-23: 'where is the weapon set button?'): Fragmentation Rounds is on both sets; set 1 unticked leaves it on set 2 alone, whose box then can't be clicked (a skill is on at least one); ticked again, both. The crossbow's own attack stays on its weapon's set and says why. Each is part of the plan, and Drop plan takes it back.",
+  "about": "The Skills window's weapon set boxes (Ches, 2026-12-23: 'where is the weapon set button?'): Fragmentation Rounds is on both sets; set 1 unticked leaves it on set 2 alone, whose box then can't be clicked (a skill is on at least one); ticked again, both. The crossbow's own attack stays on its weapon's set and says why. Each is part of the plan, and Discard plan takes it back.",
   "needs": ["pob"],
   "steps": [
     "skills",
@@ -29,7 +29,7 @@
     {"wait_ms": 200},
     {"expect_text": "Comes with the weapon"},
     {"shot": "skills-weapons-own.png"},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"wait": "ready"},
     {"expect_state": {"path": "/skills/planned", "equals": false}},
     {"expect_state": {"path": "/skills/groups/0/sets", "equals": [1, 2]}}

@@ -385,7 +385,8 @@ impl Craft {
         self.editing = self.editing.saturating_sub(1);
         self.put = Some(match answer {
             Ok(_) => Ok(
-                "Put in the build's plan: save or drop it in My character, on the Items tab"
+                "Added to your build as a planned change. Save or discard it in My character, on \
+                 the Items tab"
                     .to_owned(),
             ),
             Err(e) => Err(e.clone()),
@@ -928,7 +929,7 @@ fn price_box(ui: &mut Ui, icons: &mut Icons, found: Option<&Result<Price, String
             }
             Now::Midway => {
                 ui.label(
-                    RichText::new("priced once the orb is done")
+                    RichText::new("priced when you finish using the orb")
                         .small()
                         .color(MUTED),
                 );
@@ -948,7 +949,7 @@ fn price_box(ui: &mut Ui, icons: &mut Icons, found: Option<&Result<Price, String
                 ui.label(RichText::new(e).small().color(BAD));
             }
             Now::Destroyed => {
-                ui.label(RichText::new("nothing: the item was destroyed").color(BAD));
+                ui.label(RichText::new("nothing, because the item was destroyed").color(BAD));
             }
         }
     });
@@ -978,7 +979,7 @@ pub(super) fn loaded_or_says(ui: &mut Ui, c: &mut Craft) -> bool {
         Load::NotAsked | Load::Loading => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Reading the game's mods and Craft of Exile's weights...");
+                ui.label("Reading the game's mods and Craft of Exile's chances...");
             });
             false
         }
@@ -1008,8 +1009,8 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
     }
     if c.opened.is_none() {
         ui.label(
-            "Price check an item, then press Craft on its panel to bring it here, \
-             or start from a base:",
+            "Price check an item, then press Craft on its panel to bring it here, or start from \
+             an empty item:",
         );
         c.base_picker = true;
         base_picker(ui, c, &loaded);
@@ -1057,8 +1058,8 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
                 ui.add_enabled(ready, egui::Button::new("Put in build").small())
             })
             .on_hover_text(
-                "Into your build, worn in its slot, as a plan \
-                 (every number in the app shows it until you save or drop it)",
+                "Wears it in your build as a planned change (every number in the app counts it \
+                 until you save or discard the plan)",
             )
             .clicked()
             {
@@ -1080,7 +1081,7 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
                     ui.label(RichText::new(note).small().color(MUTED));
                 }
                 Some(Err(e)) => {
-                    ui.colored_label(BAD, format!("Not put in: {e}"));
+                    ui.colored_label(BAD, format!("Couldn't put it in your build: {e}"));
                 }
                 None => {}
             }
@@ -1147,7 +1148,7 @@ pub fn contents(ui: &mut Ui, c: &mut Craft, icons: &mut Icons, list_height: f32)
             ));
             if ui
                 .button("Roll")
-                .on_hover_text("Each modifier that can be picked is taken as equally likely: the game says only \"a random modifier\"")
+                .on_hover_text("The app treats every modifier as equally likely, because the game says only \"a random modifier\"")
                 .clicked()
             {
                 o.session.roll_mod(&kit.data, &entries, &mut c.dice);
@@ -1520,7 +1521,7 @@ fn item_mods(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) ->
             if entries.iter().any(|e| e.m.id == d.id) {
                 format!(" (Tier: {})", orbs::tier(d, entries))
             } else if m.desecrated {
-                " (desecration's own)".to_owned()
+                " (only from desecration)".to_owned()
             } else if kit
                 .data
                 .blood
@@ -1529,7 +1530,7 @@ fn item_mods(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) ->
             {
                 " (Bloodforged)".to_owned()
             } else {
-                " (an essence's)".to_owned()
+                " (from an essence)".to_owned()
             }
         });
         let title = if m.veil.is_some() {
@@ -1550,8 +1551,8 @@ fn item_mods(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) ->
                 .color(if m.desecrated { DESECRATED } else { MUTED }),
         );
         if def.is_none() && m.veil.is_none() && m.forge.is_none() {
-            ui.label(RichText::new("not in the base's pool").small().color(BAD))
-                .on_hover_text("Not one of the base's prefixes or suffixes (an essence or desecrated modifier, or one from an older patch): it takes a slot and can be removed, but can't be rolled again");
+            ui.label(RichText::new("can't roll on this base").small().color(BAD))
+                .on_hover_text("This base can't roll it with ordinary orbs (it comes from an essence, desecration or an older patch). It takes up a slot and can be removed, but you can't roll it again");
         }
         let colour = if m.veil.is_some() {
             MUTED
@@ -1680,7 +1681,8 @@ fn socket_pickers(
     ui.add_space(4.0);
     ui.label(RichText::new("Socket a rune, soul core or idol").strong())
         .on_hover_text(
-            "Over what's in the socket: the game destroys it. A corrupted item still takes them.",
+            "This replaces and destroys whatever is in the socket. It works on corrupted items \
+             too.",
         );
     ui.horizontal_wrapped(|ui| {
         for i in 0..count {
@@ -1827,7 +1829,8 @@ fn essence_buttons<'k>(
         (
             true,
             "Perfect and Corrupted essences, alloys",
-            "Remove a modifier from a Rare item (of the added one's side when that side is full), then add theirs",
+            "Take one modifier off a Rare item, then add their own. If the new one is a prefix \
+             and the prefixes are full, a prefix goes; the same for suffixes",
         ),
     ] {
         let row: Vec<_> = usable
@@ -1933,7 +1936,7 @@ fn omen_buttons(ui: &mut Ui, s: &mut Session, kit: &Kit, icons: &mut Icons) {
                     .map(|d| d.name.as_str())
                     .collect();
                 if active {
-                    ui.colored_label(PRICE, "Active: click to put it away");
+                    ui.colored_label(PRICE, "Active: click to turn it off");
                 } else if !rivals.is_empty() {
                     ui.colored_label(MUTED, format!("Replaces {}", rivals.join(", ")));
                 }
@@ -2297,10 +2300,11 @@ fn add_list(
         )
     } else if o.session.ask() == Ask::Choose {
         format!(
-            "{using}: pick which modifier it adds (it removes one first, to make room), or roll: each is as likely."
+            "{using}: pick which modifier it adds (it removes one first, to make room), or roll: \
+             each one is equally likely."
         )
     } else if essence {
-        format!("{using}: pick the modifier it adds, or roll: each is as likely.")
+        format!("{using}: pick the modifier it adds, or roll: each one is equally likely.")
     } else {
         format!(
             "{using}: pick the modifier it adds ({} can be), or roll for one.",
@@ -2312,11 +2316,12 @@ fn add_list(
         if ui
             .button("Roll")
             .on_hover_text(if essence {
-                "Picks one of the essence's modifiers, each as likely"
+                "Picks one of the essence's modifiers, each equally likely"
             } else if blood {
-                "Picks one of the vial's modifiers, each as likely: nobody knows the real chances"
+                "Picks one of the vial's modifiers, each equally likely: nobody knows the real \
+                 chances"
             } else {
-                "Picks by Craft of Exile's estimated weights"
+                "Picks at random by Craft of Exile's estimated chances"
             })
             .clicked()
         {
@@ -2339,11 +2344,12 @@ fn add_list(
         "Add"
     };
     let chance_about = if essence {
-        "Each of the essence's modifiers that fits is as likely"
+        "Every one of the essence's modifiers that fits is equally likely"
     } else if blood {
-        "Even odds: the game doesn't say how likely each is, and nobody has worked it out"
+        "Treated as equally likely: the game doesn't say the real chances, and nobody has worked \
+         them out"
     } else if forging {
-        "Craft of Exile's estimate for an orb: the bench is taken to pick the same way"
+        "Craft of Exile's estimate for an orb. The app assumes the bench picks the same way"
     } else {
         "Craft of Exile's estimate, among the modifiers that can be added now"
     };
@@ -2410,7 +2416,7 @@ fn title(m: &ModDef, entries: &[pool::Entry], blood: bool) -> String {
     }
     if !entries.iter().any(|e| e.m.id == m.id) {
         // An essence's own mod: no tier among the base's.
-        return format!("\"{}\" (an essence's), level {}", m.name, m.level);
+        return format!("\"{}\" (from an essence), level {}", m.name, m.level);
     }
     format!(
         "Tier {} \"{}\", level {}",
@@ -2449,9 +2455,10 @@ fn credits(ui: &mut Ui, l: &Loaded, missing: Option<usize>) {
         },
     );
     let mut text = format!(
-        "Which modifiers each base rolls, and the chances, are Craft of Exile's community estimates \
-         (patch {}, checked {checked}), from the Prohibited Library's research. The game doesn't \
-         publish its weights. Tiers, ranges, levels and wording come from the game's own files.",
+        "Which modifiers each base rolls, and the chances, are Craft of Exile's community \
+         estimates (patch {}, checked {checked}), from the Prohibited Library's research. The game \
+         doesn't publish the real chances. Tiers, ranges, levels and wording come from the game's \
+         own files.",
         l.kit.coe.patch
     );
     if l.stale {
@@ -2539,7 +2546,7 @@ fn enchant_list(
     let mut picked: Option<&ModDef> = None;
     let rolled = ui
         .button("Roll")
-        .on_hover_text("Picks by Craft of Exile's estimated weights")
+        .on_hover_text("Picks at random by Craft of Exile's estimated chances")
         .clicked();
     for (e, chance) in enchants.iter().zip(chances) {
         ui.horizontal(|ui| {
@@ -2576,7 +2583,8 @@ fn side_buttons(
 ) -> bool {
     let using = o.session.using().unwrap_or_default();
     ui.label(format!(
-        "{using}: pick the side its Unrevealed modifier went on, or roll (each is as likely)."
+        "{using}: pick the side its Unrevealed modifier went on, or roll (both sides are equally \
+         likely)."
     ));
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -2616,14 +2624,14 @@ fn reveal_list(
         if left > 0
             && ui
                 .button(roll_label)
-                .on_hover_text("A desecrated modifier first, by its weight (more with an Omen of Abyssal Echoes), then the base's own, by theirs")
+                .on_hover_text("A desecrated modifier first (more of them with an Omen of Abyssal Echoes), then modifiers this base can normally roll, all by their estimated chances")
                 .clicked()
         {
             changed |= o.session.roll_reveal(&kit.data, dice).is_ok();
         }
         if ui
             .button("Roll a pick")
-            .on_hover_text("Rolls the options if they weren't, then takes one of them, each as likely")
+            .on_hover_text("Rolls the options if they weren't, then takes one of them, each equally likely")
             .clicked()
         {
             changed |= o

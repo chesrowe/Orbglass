@@ -445,7 +445,7 @@ fn describe_trade(item: &ParsedItem, q: &TradeQuote) -> String {
     if s.price_fixed {
         let _ = writeln!(
             out,
-            "  most in-person listings ask a token price in a lesser currency: likely price fixing"
+            "  most in-person listings show a tiny price in a cheap currency: probably fake prices"
         );
     }
     if let Some(v) = &q.base {

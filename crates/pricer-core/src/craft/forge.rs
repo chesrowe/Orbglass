@@ -212,7 +212,7 @@ impl Material {
             _ => None,
         };
         if let Some(most) = most.filter(|&m| item_level > m) {
-            return Some(format!("Takes items of level {most} at most"));
+            return Some(format!("Only works on items of level {most} or lower"));
         }
         let least = self.mark.min_level();
         (item_level < least).then(|| format!("Needs an item of level {least} or more"))

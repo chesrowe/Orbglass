@@ -277,7 +277,7 @@ fn fold_button(ui: &mut Ui, folded: bool) -> egui::Response {
     } else {
         (
             "Fold",
-            "Fold the window up to this bar (what it is working out goes on)",
+            "Shrink the window to this bar (anything it's working on carries on)",
         )
     };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));

@@ -27,7 +27,7 @@
     {"expect_state": {"path": "/skills/groups/4", "exists": false}},
     {"expect_state": {"path": "/skills/groups/0/open", "equals": false}},
     {"expect_no_text": "Kept label"},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"wait": "ready"},
     {"expect_state": {"path": "/skills/planned", "equals": false}}
   ]

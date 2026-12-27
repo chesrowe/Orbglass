@@ -258,7 +258,7 @@ fn history(ui: &mut Ui, h: &mut HistoryTab) {
     };
     let entries = &shown.history.entries;
     if entries.is_empty() {
-        ui.label("Nothing kept yet.");
+        ui.label("Nothing here yet.");
         ui.label(
             RichText::new(
                 "From now on, every import that finds something new on your character is \
@@ -345,7 +345,7 @@ fn top(ui: &mut Ui, h: &mut HistoryTab, shown: &Shown) {
             })
             .response
             .on_hover_text(
-                "Your skill rotations (the Skill rotation window), or the main skill alone",
+                "Your skill rotations (the Skill rotation tab), or the main skill alone",
             );
     });
     if shown.left == 0 {
@@ -364,8 +364,8 @@ fn top(ui: &mut Ui, h: &mut HistoryTab, shown: &Shown) {
                 .color(MUTED),
         )
         .on_hover_text(
-            "Every build is counted by today's rules, so that only your character \
-             changes the lines. It goes on while this tab is open.",
+            "Every old build is worked out with today's game rules, so the lines only move when \
+             your character changed. This runs while this tab is open.",
         );
     });
 }
@@ -555,7 +555,7 @@ fn list(ui: &mut Ui, h: &mut HistoryTab, shown: &Shown) {
                 }
                 number(ui, n.toughness);
                 let changed = if e.changed.is_empty() {
-                    "The first one kept"
+                    "The first import"
                 } else {
                     &e.changed
                 };
@@ -769,7 +769,7 @@ fn named(ids: &[u32], names: &BTreeMap<u32, String>) -> String {
         // One a newer tree no longer has.
         let name = names
             .get(id)
-            .map_or("one no longer in the tree", String::as_str);
+            .map_or("a passive that's no longer in the tree", String::as_str);
         *count.entry(name).or_default() += 1;
     }
     let mut all: Vec<_> = count.into_iter().collect();
@@ -806,6 +806,9 @@ mod tests {
             .map(|(id, n)| (id, n.to_owned()))
             .into();
         assert_eq!(named(&[1, 2, 3], &names), "Heartstopper, Attribute x2");
-        assert_eq!(named(&[9], &names), "one no longer in the tree");
+        assert_eq!(
+            named(&[9], &names),
+            "a passive that's no longer in the tree"
+        );
     }
 }

@@ -336,13 +336,16 @@ pub fn note(ui: &mut Ui, p: &mut PatchDay) -> Option<Press> {
         });
     } else {
         let v = p.waiting.as_ref()?;
-        if title(ui, format!("Build numbers updated to {}", v.to.0)) {
+        if title(
+            ui,
+            format!("Damage and defence numbers updated for version {}", v.to.0),
+        ) {
             press = Some(Press::NotNow);
         }
         ui.add(
             egui::Label::new(
-                "Compare your character before and after? It takes a few minutes in the \
-                 background, and you can play on.",
+                "See what the update did to your character? It takes a few minutes in the \
+                 background, and you can keep playing.",
             )
             .wrap(),
         );
@@ -417,8 +420,8 @@ pub fn section(ui: &mut Ui, p: &mut PatchDay, build: &str) {
                 p.news.close();
             }
             if ui
-                .button("Skip this one")
-                .on_hover_text("The next update is asked about again")
+                .button("Don't compare this time")
+                .on_hover_text("The app asks again after the next update")
                 .clicked()
             {
                 p.answer(&to);
@@ -569,8 +572,8 @@ fn causes(ui: &mut Ui, r: &Report) {
         })
         .response
         .on_hover_text(
-            "The skills' own numbers, or something the build calculations count more exactly \
-             than before",
+            "The skills' own numbers changed, or the app now counts something more exactly than \
+             before",
         );
     }
 }
@@ -596,7 +599,7 @@ fn lines(ui: &mut Ui, r: &Report, c: &Changed) {
             }
             if c.counted_anew() {
                 ui.label(
-                    RichText::new("Its words are the same: it is counted another way now")
+                    RichText::new("Its text is the same, but it's counted differently now")
                         .small()
                         .color(MUTED),
                 );

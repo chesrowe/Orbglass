@@ -675,7 +675,7 @@ impl MapEffect {
                 && moved.len() > 1
                 && moved.iter().all(|(_, p)| *p == moved[0].1)
             {
-                said.push(format!("every hit you can take {}", moved[0].1));
+                said.push(format!("the biggest hit you survive {}", moved[0].1));
             } else if !moved.is_empty() {
                 // No colon of its own: the panel puts "Hurts you: " before it.
                 let each: Vec<String> = moved
@@ -683,8 +683,8 @@ impl MapEffect {
                     .map(|(name, p)| format!("{name} {p}"))
                     .collect();
                 said.push(match moved.as_slice() {
-                    [(name, p)] => format!("{name} hits you can take {p}"),
-                    _ => format!("{} on the hits you can take", each.join(", ")),
+                    [(name, p)] => format!("the biggest {name} hit you survive {p}"),
+                    _ => format!("{} on the biggest hits you survive", each.join(", ")),
                 });
             }
             if let Some(v) = change(plain.ehp, alone.ehp) {
@@ -788,7 +788,9 @@ fn note_text(note: &Note, asked: &Asked, answer: &Answer) -> String {
                 )
             });
             match fell.and_then(pct) {
-                Some(p) => format!("with your armour all broken, physical hits you can take {p}"),
+                Some(p) => {
+                    format!("with your armour all broken, the biggest physical hit you survive {p}")
+                }
                 None => "you have no armour worth breaking".into(),
             }
         }
@@ -898,7 +900,7 @@ mod tests {
             e.rows[1].text.ends_with("none to spare past the cap"),
             "{e:?}"
         );
-        assert_eq!(e.rows[2].text, "cold hits you can take -25%");
+        assert_eq!(e.rows[2].text, "the biggest cold hit you survive -25%");
         runs[0].over_cap.insert("Fire".into(), 12.0);
         let e = effect(&a, runs);
         assert!(

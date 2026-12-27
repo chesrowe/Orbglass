@@ -116,7 +116,7 @@ impl Comparison {
         if let Some((_, ask)) = self.asking.take() {
             let result = match answer {
                 Ok(TraderAnswer::Compared(c)) => Ok((**c).clone()),
-                Ok(other) => Err(format!("unexpected answer {other:?}")),
+                Ok(other) => Err(crate::build_asks::unexpected(&other)),
                 Err(e) => Err(e.clone()),
             };
             // Only the open one's: an answer to another ask is of a result
@@ -228,7 +228,7 @@ pub fn show(ui: &mut Ui, o: &Optimizer, of: &Of, score: Option<&str>) {
                 });
             }
             Some(Err(e)) => {
-                ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+                ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             }
             Some(Ok(c)) => whole(ui, c),
         }

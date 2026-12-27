@@ -94,7 +94,7 @@ impl Buying {
         };
         let result = match answer {
             Ok(TraderAnswer::NextBuys(n)) => Ok((**n).clone()),
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e.clone()),
         };
         if result.as_ref().is_ok_and(|n| n.working) {
@@ -190,7 +190,7 @@ pub fn show(ui: &mut Ui, o: &mut Optimizer, of: &Bought) {
         );
         match result {
             Some(Err(e)) => {
-                ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+                ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             }
             Some(Ok(n)) => steps(ui, o, of, &n),
             None => working(ui, 0),

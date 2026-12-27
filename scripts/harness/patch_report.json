@@ -9,7 +9,7 @@
     "change": [["Data/Skills/sup_dex.lua", "label = \"Rapid Attacks I\",", "{ \"attack_speed_+%\", 15 }", "{ \"attack_speed_+%\", 30 }"]]
   },
   "steps": [
-    {"wait_for": "Build numbers updated to"},
+    {"wait_for": "Damage and defence numbers updated"},
     {"expect_state": {"path": "/panel/content/kind", "equals": "patch_note"}},
     {"expect_state": {"path": "/patch/waiting/0", "equals": "0.1.0"}},
     {"expect_state": {"path": "/patch/making", "equals": null}},
@@ -34,6 +34,6 @@
     {"shot": "report.png"},
     "close_window",
     {"wait_ms": 1000},
-    {"expect_no_text": "Build numbers updated to"}
+    {"expect_no_text": "Damage and defence numbers updated"}
   ]
 }

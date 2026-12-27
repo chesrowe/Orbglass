@@ -46,11 +46,11 @@ impl std::fmt::Display for CaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotTheGame(title) => {
-                write!(f, "the foreground window is {title:?}, not the game")
+                write!(f, "the window in front is {title:?}, not the game")
             }
             Self::NothingCopied => write!(f, "no item under the cursor"),
             Self::Clipboard(e) => write!(f, "clipboard: {e}"),
-            Self::Keystroke => write!(f, "could not send the copy shortcut"),
+            Self::Keystroke => write!(f, "the copy keys couldn't be sent to the game"),
             Self::KeysHeld => write!(
                 f,
                 "Shift or Win was still held, so nothing was sent: let go of them and press the hotkey again"

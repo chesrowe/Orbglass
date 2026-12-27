@@ -849,9 +849,9 @@ fn ex_text(v: f64) -> String {
 fn currency(ui: &mut Ui, lf: &mut LootFilter) {
     ui.label(
         RichText::new(
-            "Show or hide every currency of a kind, or open a kind to choose single ones. \
-             \"By price\" leaves it to the threshold above; a single currency's choice beats \
-             its kind's (\"Default\" follows its kind).",
+            "Show or hide every currency of a kind, or open a kind to choose single ones. \"By \
+             price\" goes by the \"Worth at least\" price above. What you choose for a single \
+             currency wins over its kind (\"Default\" follows the kind).",
         )
         .small()
         .color(MUTED),
@@ -1119,11 +1119,8 @@ fn drops(ui: &mut Ui, s: &mut Settings) {
             .on_hover_text("0: off");
     });
     ui.checkbox(&mut s.pinnacle_keys, "Show pinnacle keys");
-    ui.checkbox(
-        &mut s.show_exotics,
-        "Keep NeverSink's exotic gear above every hide",
-    )
-    .on_hover_text("Valuable bases (Lament Amulet...) and identified items with valuable mods");
+    ui.checkbox(&mut s.show_exotics, "Always show NeverSink's exotic gear")
+        .on_hover_text("Valuable bases (Lament Amulet...) and identified items with valuable mods");
     ui.checkbox(
         &mut s.hide_other_gear,
         "Hide every other normal, magic and rare equipment",
@@ -1193,7 +1190,7 @@ fn groups(ui: &mut Ui, lf: &mut LootFilter) {
                 mode => {
                     if mode == GroupMode::Show {
                         ui.horizontal(|ui| {
-                            ui.checkbox(&mut g.always, "Beats the price looks");
+                            ui.checkbox(&mut g.always, "Use this look even when a price look fits");
                             sample(ui, "Shown", &g.dressed());
                         });
                     }

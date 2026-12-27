@@ -498,7 +498,7 @@ pub fn strip(ui: &mut Ui, u: &mut Upgrades, slots: &[(String, String)], weighs: 
             return;
         }
         budget(ui, &mut now.budget);
-        ui.label("Better by");
+        ui.label("Better by at least");
         ui.add(
             egui::DragValue::new(&mut now.least)
                 .range(1..=100)
@@ -506,7 +506,7 @@ pub fn strip(ui: &mut Ui, u: &mut Upgrades, slots: &[(String, String)], weighs: 
                 .suffix("%")
                 .update_while_editing(false),
         )
-        .on_hover_text("The least an item must gain, all your search weights taken together");
+        .on_hover_text("How much better an item must be before you're told, counting everything you chose under \"What matters most\"");
         let skipped = slots.iter().filter(|(s, _)| now.skip.contains(s)).count();
         let label = match skipped {
             0 => "Slots...".to_owned(),
@@ -550,7 +550,7 @@ pub fn strip(ui: &mut Ui, u: &mut Upgrades, slots: &[(String, String)], weighs: 
         ui.add(
             egui::Label::new(
                 RichText::new(format!(
-                    "Better means: {weighs}. Change it in \"Search weights\"."
+                    "\"Better\" is measured by: {weighs}. Change it in \"What matters most\"."
                 ))
                 .color(MUTED),
             )
@@ -670,7 +670,10 @@ fn row(ui: &mut Ui, f: &Find) -> bool {
     ui.horizontal(|ui| {
         ui.label(RichText::new(&f.label).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            away = ui.small_button("x").on_hover_text("Not this one").clicked();
+            away = ui
+                .small_button("x")
+                .on_hover_text("Remove this one from the list")
+                .clicked();
             super::travel::button(ui, &f.listing, "Travel to hideout");
             ui.label(
                 RichText::new(ago(unix_now().saturating_sub(f.at)))

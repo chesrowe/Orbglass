@@ -303,7 +303,7 @@ async fn a_burst_past_the_queue_is_reported_not_fetched() {
         .iter()
         .filter_map(|e| match e {
             Event::FetchFailed { listings, error } => {
-                assert!(error.contains("not fetched"), "{error}");
+                assert!(error.contains("this one was skipped"), "{error}");
                 Some(*listings)
             }
             _ => None,

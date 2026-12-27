@@ -4,7 +4,7 @@
     "settings",
     {"wait": "ready"},
     {"expect_state": {"path": "/config/boss_timer_auto", "equals": false}},
-    {"click": "Boss timer runs by itself (new)"},
+    {"click": "Start and stop the boss timer automatically (new)"},
     {"expect_state": {"path": "/config/boss_timer_auto", "equals": false}},
     "close_window",
     {"window": "General"},

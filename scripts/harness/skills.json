@@ -30,7 +30,7 @@
     {"expect_log": "the build's plan changed"},
     {"wait": "ready"},
     {"expect_state": {"path": "/skills/groups/0/gems/1", "contains": "(off)"}},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
     {"expect_state": {"path": "/skills/planned", "equals": false}},

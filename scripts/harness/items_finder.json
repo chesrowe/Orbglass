@@ -17,7 +17,7 @@
     {"expect_state": {"path": "/items/finder/count", "equals": 1}},
     {"hover": "Wear"},
     {"wait_ms": 600},
-    {"expect_text": "No slot of the build's for it"},
+    {"expect_text": "None of your build's slots can hold it"},
     {"click": {"role": "TextInput"}},
     {"key": "ctrl+a"},
     {"type": "andvarius"},

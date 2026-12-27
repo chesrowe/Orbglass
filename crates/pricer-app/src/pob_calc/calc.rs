@@ -578,13 +578,13 @@ impl Calc {
         }
         let Some(rotation) = rotation else {
             bail!(
-                "no skill rotation is kept for this build: make one in the Skill rotation window, \
-                 or take \"Skill rotation DPS\" out of the search weights"
+                "no skill rotation is kept for this build: make one in the Skill rotation tab, or \
+                 take \"Skill rotation DPS\" out of \"What matters most\""
             );
         };
         if rotation.steps.is_empty() {
             bail!(
-                "the rotation \"{}\" has no steps: add some in the Skill rotation window",
+                "the rotation \"{}\" has no steps: add some in the Skill rotation tab",
                 rotation.shown_name()
             );
         }
@@ -766,7 +766,7 @@ impl Calc {
         };
         let mut work = || -> Result<Option<RotationChange>> {
             if rotation.steps.is_empty() {
-                bail!("it has no steps: add some in the Skill rotation window");
+                bail!("it has no steps: add some in the Skill rotation tab");
             }
             let settled = self.settled_rotation(rotation, main)?;
             if settled.dps <= 0.0 {
@@ -1503,7 +1503,9 @@ impl Calc {
                 .rotation
                 .as_ref()
                 .filter(|r| !r.steps.is_empty())
-                .context("no skill rotation is kept for this build: make one in the Skill rotation window")?;
+                .context(
+                    "no skill rotation is kept for this build: make one in the Skill rotation tab",
+                )?;
             let build = self.build.clone().context("no build loaded")?;
             let (worked, steps) = self.settle_rotation(&build, rotation, main, None)?;
             if let Some(problem) = worked.problem {

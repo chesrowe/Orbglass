@@ -43,7 +43,7 @@
     {"click": "Add a group"},
     {"wait_ms": 500},
     {"expect_state": {"path": "/loot_filter/settings/groups/0/name", "equals": "Group 1"}},
-    {"expect": "Beats the price looks"},
+    {"expect": "Use this look even when a price look fits"},
     {"shot": "loot-filter-group.png"}
   ]
 }

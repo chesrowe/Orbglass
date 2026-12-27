@@ -1,5 +1,5 @@
 {
-  "about": "Unticking \"one a seller\" searches without collapse, and a seller's repeats show as xN.",
+  "about": "Unticking \"one per seller\" searches without collapse, and a seller's repeats show as xN.",
   "steps": [
     {
       "price": "../../fixtures/items/ee2_rare_item.txt"
@@ -14,7 +14,7 @@
     },
     {"click": "Search filters"},
     {
-      "click": "one a seller"
+      "click": "one per seller"
     },
     {
       "click": "Search"

@@ -1,5 +1,5 @@
 {
-  "about": "The Character window on the fixture build: PoB's sidebar stats in its order, its warnings and the class line; hovering Total Life shows PoB's breakdown of it (each source); a plan's level shows in it at once, and Drop plan in the window takes it back. With Fire damage planned, the app's own Elemental DPS line shows, with what it counts under it and in its hover.",
+  "about": "The Character window on the fixture build: PoB's sidebar stats in its order, its warnings and the class line; hovering Total Life shows PoB's breakdown of it (each source); a plan's level shows in it at once, and Discard plan in the window takes it back. With Fire damage planned, the app's own Elemental DPS line shows, with what it counts under it and in its hover.",
   "needs": ["pob"],
   "steps": [
     "sheet",
@@ -31,7 +31,7 @@
     {"wait": "ready"},
     {"expect_text": "Not poison, impale"},
     {"shot": "sheet-elemental.png"},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
     {"pob_plan": {"kind": "level", "level": 1}},
@@ -40,7 +40,7 @@
     {"expect_state": {"path": "/sheet/planned", "equals": true}},
     {"expect_state": {"path": "/sheet/title", "equals": "Level 1 Ranger"}},
     {"expect_text": "Planned changes not saved"},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
     {"expect_state": {"path": "/sheet/planned", "equals": false}},

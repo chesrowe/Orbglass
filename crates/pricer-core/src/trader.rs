@@ -1176,7 +1176,7 @@ impl SortBy {
             SortBy::StatValue => "Most gain",
             SortBy::ValuePerPrice => "Gain for the price",
             SortBy::Price => "Cheapest",
-            SortBy::Weight => "Search weight",
+            SortBy::Weight => "Best match",
         }
     }
 }

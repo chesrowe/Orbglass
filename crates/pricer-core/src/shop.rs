@@ -399,9 +399,9 @@ impl Verdict {
             Self::Waiting => "Not priced yet",
             Self::TooCheap => "Too cheap",
             Self::TooDear => "Too expensive",
-            Self::Sitting => "Sitting too long",
+            Self::Sitting => "Not selling",
             Self::Fine => "Good price",
-            Self::Worthless => "Hardly worth selling",
+            Self::Worthless => "Not worth selling",
             Self::Unknown => "Can't tell",
         }
     }

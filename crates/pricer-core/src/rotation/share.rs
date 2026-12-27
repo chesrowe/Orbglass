@@ -317,7 +317,7 @@ fn check(r: &Rotation) -> Result<(), String> {
             // as a setting to tick, and most of its settings aren't ticks.
             if !EFFECT_CHOICES.iter().any(|(s, _)| *s == effect.setting) {
                 return Err(format!(
-                    "{} leaves a condition the Skill rotation window doesn't have",
+                    "{} leaves a condition the Skill rotation tab doesn't have",
                     step.skill
                 ));
             }

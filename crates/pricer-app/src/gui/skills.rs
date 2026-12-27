@@ -180,7 +180,7 @@ impl Skills {
                 }
                 Ok(info)
             }
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         });
     }
@@ -664,7 +664,7 @@ pub fn contents(ui: &mut Ui, s: &mut Skills, height: f32) {
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 s.about.info = None;
                 s.refresh();
@@ -689,17 +689,20 @@ pub fn contents(ui: &mut Ui, s: &mut Skills, height: f32) {
     let mut plan = None;
     ui.horizontal_wrapped(|ui| {
         if info.edits.unsaved {
-            ui.colored_label(BAD, "Planned changes not saved; the numbers include them.");
+            ui.colored_label(
+                BAD,
+                "You have planned changes that aren't saved. The numbers include them.",
+            );
             if ui
                 .small_button("Save plan")
-                .on_hover_text("Write the plan into the build's file")
+                .on_hover_text("Save the planned changes to your build")
                 .clicked()
             {
                 plan = Some(TraderAsk::Save { anyway: false });
             }
             if ui
-                .small_button("Drop plan")
-                .on_hover_text("Back to the build as its file has it")
+                .small_button("Discard plan")
+                .on_hover_text("Undo all the planned changes: back to the last saved build")
                 .clicked()
             {
                 plan = Some(TraderAsk::DropPlan);
@@ -707,8 +710,8 @@ pub fn contents(ui: &mut Ui, s: &mut Skills, height: f32) {
         } else {
             ui.label(
                 RichText::new(
-                    "Changes here are a plan: every Path of Building number in the app \
-                     shows them until you save or drop it.",
+                    "Changes here are only a plan until you save them. Every Path of Building \
+                     number in the app counts them until you save or discard the plan.",
                 )
                 .small()
                 .color(MUTED),
@@ -722,7 +725,7 @@ pub fn contents(ui: &mut Ui, s: &mut Skills, height: f32) {
         }
     });
     if let Some(e) = &s.failed {
-        ui.colored_label(BAD, format!("Not done: {e}"));
+        ui.colored_label(BAD, format!("That didn't work: {e}"));
     }
     if let Some(skill) = super::panel::skill_picker(ui, &info.build) {
         s.picked_skill = Some(skill);

@@ -13,7 +13,7 @@
     {"wait_for": "For sale too cheap"},
     {"expect_state": {"path": "/panel/content/kind", "equals": "flip_note"}},
     {"expect_text": "Mock Loop, Ruby Ring"},
-    {"expect_text": "The next cheapest ask"},
+    {"expect_text": "The next cheapest ones cost"},
     {"shot": "note.png"},
     {"click": "Open Flips"},
     {"expect_state": {"path": "/panel/content/kind", "equals": "market"}},

@@ -22,7 +22,7 @@
     {"wait": "ready"},
     {"expect_state": {"path": "/items/planned", "equals": true}},
     {"expect_state": {"path": "/items/slots/Gloves", "equals": ""}},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
     {"expect_state": {"path": "/items/planned", "equals": false}},

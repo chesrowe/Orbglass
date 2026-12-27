@@ -232,7 +232,7 @@ pub async fn run<T: TradeClient + Sync>(
                                 // trade site shows them.
                                 report(Event::FetchFailed {
                                     listings: chunk.len(),
-                                    error: format!("over {QUEUED_MOST} fetches waiting: not fetched"),
+                                    error: "too many new listings at once, so this one was skipped".to_string(),
                                 });
                             } else {
                                 queue.push_back((chunk.to_vec(), tokens));

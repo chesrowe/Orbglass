@@ -4,6 +4,6 @@
   "steps": [
     {"price": "../../fixtures/items/ee2_rare_item.txt"},
     {"wait": "ready"},
-    {"click": "one a seller"}
+    {"click": "one per seller"}
   ]
 }

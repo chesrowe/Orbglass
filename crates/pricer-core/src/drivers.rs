@@ -44,10 +44,10 @@ pub struct Driver {
 }
 
 impl Driver {
-    /// "Listings with it ask 2.3x as much (7 of 15)".
+    /// "Listings with it cost 2.3x as much (7 of 15 have it)".
     pub fn text(&self) -> String {
         format!(
-            "Listings with it ask {:.1}x as much ({} of {})",
+            "Listings with it cost {:.1}x as much ({} of {} have it)",
             self.ratio,
             self.with,
             self.with + self.without
@@ -222,7 +222,10 @@ mod tests {
         assert_eq!(d[0].text, "#% increased Cast Speed");
         assert_eq!((d[0].with, d[0].without), (3, 4));
         assert!((d[0].ratio - 32.0 / 11.5).abs() < 1e-9, "{}", d[0].ratio);
-        assert_eq!(d[0].text(), "Listings with it ask 2.8x as much (3 of 7)");
+        assert_eq!(
+            d[0].text(),
+            "Listings with it cost 2.8x as much (3 of 7 have it)"
+        );
     }
 
     #[test]

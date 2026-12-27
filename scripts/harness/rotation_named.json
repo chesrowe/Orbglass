@@ -1,5 +1,5 @@
 {
-  "about": "Several named rotations for one build in the Skill rotation window: a step added to the first, a second rotation made with New rotation (empty, picked, named Rotation 2), renamed, the first picked back from the list with its step, and the second given a name longer than the row and deleted (a long name once pushed the build's name over the Delete button).",
+  "about": "Several named rotations for one build in the Skill rotation tab: a step added to the first, a second rotation made with New rotation (empty, picked, named Rotation 2), renamed, the first picked back from the list with its step, and the second given a name longer than the row and deleted (a long name once pushed the build's name over the Delete button).",
   "needs": ["pob"],
   "steps": [
     "rotation",

@@ -70,8 +70,8 @@ pub fn run(req: &Request) -> Result<()> {
         What::Pause => {
             ensure!(
                 state.takes_pause,
-                "this search was started by an older version, which can't pause; restart it \
-                 once (it goes on from where it was), or stop it"
+                "this search was started by an older version, which can't pause; restart it once \
+                 (it carries on from where it was), or stop it"
             );
             ask_pause(&file)?;
             wait_for(&file, req.wait, "pause", &|s| s.on_hold)?;

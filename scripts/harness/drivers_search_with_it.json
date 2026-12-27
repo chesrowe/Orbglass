@@ -19,7 +19,7 @@
       "wait": "ready"
     },
     {
-      "expect_text": "What moves the price"
+      "expect_text": "What makes the price go up"
     },
     {
       "mock": {

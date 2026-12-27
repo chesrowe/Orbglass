@@ -909,20 +909,20 @@ impl App {
 
     fn try_hotkey(&mut self, text: &str) -> bool {
         let Some(manager) = &self.hotkeys else {
-            self.hotkey_status = "Global hotkeys are unavailable.".into();
+            self.hotkey_status = "Hotkeys don't work on this PC right now.".into();
             return false;
         };
         // Windows fires a hotkey on injected keys too: as the copy keys, each
         // copy would press it again, without end (rule 1).
         if pricer_core::config::is_copy_keys(text) {
             self.hotkey_status =
-                format!("Hotkey {text} can't be used: it is the copy keys the app sends.");
+                format!("Hotkey {text} can't be used: the app needs those keys to copy items.");
             return false;
         }
         let hotkey = match text.parse::<HotKey>() {
             Ok(hotkey) => hotkey,
             Err(e) => {
-                self.hotkey_status = format!("Hotkey {text:?} is not understood: {e}");
+                self.hotkey_status = format!("The app doesn't know the hotkey {text:?}: {e}");
                 return false;
             }
         };
@@ -930,7 +930,7 @@ impl App {
         let copy_keys = HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyC);
         if hotkey.id() == copy_keys.id() {
             self.hotkey_status =
-                format!("Hotkey {text} can't be used: it is the copy keys the app sends.");
+                format!("Hotkey {text} can't be used: the app needs those keys to copy items.");
             return false;
         }
         // The same keys written another way: already in place.
@@ -940,7 +940,7 @@ impl App {
         }
         if let Err(e) = manager.register(hotkey) {
             self.hotkey_status =
-                format!("Hotkey {text} could not be registered (in use by another program?): {e}");
+                format!("Hotkey {text} doesn't work. Another program may be using it: {e}");
             return false;
         }
         if let Some(old) = self.hotkey.replace(hotkey) {
@@ -990,7 +990,7 @@ impl App {
                     }
                     Ok(h) => h,
                     Err(e) => {
-                        problems.push(format!("{keys} is not understood: {e}"));
+                        problems.push(format!("the app doesn't know the keys {keys}: {e}"));
                         continue;
                     }
                 };
@@ -999,10 +999,9 @@ impl App {
                         ids.push((hotkey.id(), entry));
                         self.window_hotkeys.push(hotkey);
                     }
-                    Err(e) => problems.push(format!(
-                        "{keys} ({}) could not be registered: {e}",
-                        entry.label()
-                    )),
+                    Err(e) => {
+                        problems.push(format!("{keys} ({}) doesn't work: {e}", entry.label()))
+                    }
                 }
             }
             if wanted.is_some() {

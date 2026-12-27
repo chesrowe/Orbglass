@@ -6,7 +6,7 @@
   "steps": [
     "trader",
     {"wait": "ready"},
-    {"click": "Search weights..."},
+    {"click": "What matters most..."},
     {"click": "Add a stat"},
     {"type": "life"},
     {"expect_state": {"path": "/trader/stat_search", "equals": "life"}},

@@ -329,8 +329,8 @@ fn badge(ui: &mut Ui, text: &str) {
 fn family(ui: &mut Ui, o: &mut Optimizer, file: &Path, state: &LongState, d: &Drawn, since: u64) {
     ui.label(
         RichText::new(
-            "Each line is one step from the one it hangs from. Gains are against your build as \
-             it is.",
+            "Each line is one step from the one it hangs from. Gains are compared with your build \
+             now.",
         )
         .small()
         .color(MUTED),

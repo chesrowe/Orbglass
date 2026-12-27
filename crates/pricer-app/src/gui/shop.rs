@@ -629,7 +629,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
     if shop.missing > 0 {
         ui.label(
             RichText::new(format!(
-                "{} more couldn't be read, so nothing is taken for sold this time.",
+                "{} more couldn't be read, so nothing is counted as sold this time.",
                 shop.missing
             ))
             .color(MUTED),
@@ -642,10 +642,16 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
         .show(ui, |ui| {
             if !shop.gone.is_empty() {
                 super::look::separator(ui);
-                ui.label(RichText::new("Did these sell?").strong().size(16.0).color(PRICE))
-                    .on_hover_text(
-                        "They left your shop. A sale is a real price, so your answers make the suggestions here better",
-                    );
+                ui.label(
+                    RichText::new("Did these sell?")
+                        .strong()
+                        .size(16.0)
+                        .color(PRICE),
+                )
+                .on_hover_text(
+                    "They left your shop. What you really sold for makes the suggestions here \
+                         better",
+                );
                 for g in shop.gone.iter().rev() {
                     gone(ui, shop, g, icons, &mut used);
                 }
@@ -654,7 +660,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
                 super::look::separator(ui);
                 ui.label("Nothing for sale on instant buyout.");
                 ui.label(
-                    RichText::new("An item just put up can take a few minutes to show.")
+                    RichText::new("An item just listed can take a few minutes to show.")
                         .color(MUTED),
                 );
             }
@@ -781,9 +787,9 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) -> Opt
         let all: f64 = shop.items.iter().filter_map(|i| i.ask).sum();
         let left = shop.items.iter().filter(|i| i.worth.is_none()).count();
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{} for sale, asking", shop.items.len()));
+            ui.label(format!("{} for sale, priced at", shop.items.len()));
             super::panel::money(ui, icons, &shop.shown(all), PRICE, None);
-            ui.label("in all.");
+            ui.label("in total.");
             if left > 0 && !s.auto {
                 ui.label(RichText::new(format!("{left} not priced yet.")).color(MUTED));
             } else if left > 0 {
@@ -825,11 +831,12 @@ fn colour(v: Verdict) -> egui::Color32 {
 fn lean_text(share: f64, sales: usize) -> String {
     let off = ((share - 1.0) * 100.0).round();
     if off == 0.0 {
-        return format!("Your last {sales} sales went for about what the app says.");
+        return format!("Your last {sales} sales were about what the app expected.");
     }
     let side = if off < 0.0 { "under" } else { "over" };
     format!(
-        "Your last {sales} sales went for about {:.0}% {side} the app's figure, so these suggestions are moved to match.",
+        "Your last {sales} sales were about {:.0}% {side} what the app expected, so these \
+         suggestions are adjusted to match.",
         off.abs()
     )
 }
@@ -929,17 +936,17 @@ fn row(
         ui.indent("more", |ui| {
             if let Some(suggest) = judged.suggest {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Ask").strong());
+                    ui.label(RichText::new("List it for").strong());
                     super::panel::money(ui, icons, &shop.shown(suggest), RISING, None);
                     ui.label(RichText::new("instead").strong());
                 })
                 .response
-                .on_hover_text("Change it in the game, in your shop tab: the app only looks");
+                .on_hover_text("Change the price in the game, in your shop tab. The app can't change it for you");
             }
             ui.horizontal_wrapped(|ui| {
                 let mut facts = vec![match age_text(item.up_for(secs)) {
-                    t if t == "now" => "just put up".to_owned(),
-                    t => format!("up for {t}"),
+                    t if t == "now" => "just listed".to_owned(),
+                    t => format!("listed {t} ago"),
                 }];
                 if let Some(tab) = &item.listing.listing.stash
                     && !tab.name.trim().is_empty()
@@ -948,7 +955,7 @@ fn row(
                 }
                 match &item.worth {
                     None => {}
-                    Some(None) => facts.push("nothing like it to compare".to_owned()),
+                    Some(None) => facts.push("nothing similar for sale to compare with".to_owned()),
                     Some(Some(w)) => facts.push(worth_text(shop, w)),
                 }
                 // Priced by itself it is never over half a day old.
@@ -975,7 +982,7 @@ fn row(
                     } else {
                         "Price again"
                     })
-                    .on_hover_text("A trade search for this item now")
+                    .on_hover_text("Search the trade site for this item now")
                     .clicked()
                 {
                     *used = Some(Used::PriceAgain(id.clone()));

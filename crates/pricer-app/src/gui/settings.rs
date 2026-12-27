@@ -149,7 +149,7 @@ fn game_found_hint(found: Option<&std::path::Path>) -> String {
 }
 
 const STATUSES: [(ListingStatus, &str); 4] = [
-    (ListingStatus::Securable, "securable (instant buyout)"),
+    (ListingStatus::Securable, "instant buyout"),
     (ListingStatus::Available, "available"),
     (ListingStatus::Online, "online"),
     (ListingStatus::Any, "any"),
@@ -190,7 +190,7 @@ pub(super) fn contents(
     if s.refused.as_ref() == Some(&s.config) {
         ui.label(
             RichText::new(format!(
-                "{} Put it right, or close this window again to drop your changes.",
+                "{} Fix it, or close this window again to discard your changes.",
                 s.status
             ))
             .color(egui::Color32::from_rgb(232, 196, 104)),
@@ -221,11 +221,11 @@ pub(super) fn contents(
         .spacing([12.0, 6.0])
         .show(ui, |ui| {
             ui.label("Contact email")
-                .on_hover_text("Sent in every request's User-Agent, as GGG and poe.ninja ask");
+                .on_hover_text("Sent along with every request to the trade site and poe.ninja, because both ask for it");
             ui.text_edit_singleline(&mut c.contact_email);
             ui.end_row();
             ui.label("League")
-                .on_hover_text("Empty: the current challenge league");
+                .on_hover_text("Leave empty for the current league");
             ui.text_edit_singleline(&mut c.league);
             ui.end_row();
             ui.label("Hotkey")
@@ -235,8 +235,8 @@ pub(super) fn contents(
             ui.label("Game window title");
             ui.text_edit_singleline(&mut c.window_title);
             ui.end_row();
-            ui.label("Stat range %")
-                .on_hover_text("How far below each roll a stat filter starts");
+            ui.label("Search range %")
+                .on_hover_text("How far below your item's rolls a search also looks. At 10, a roll of 50 finds items with 45 or more");
             ui.add(egui::DragValue::new(&mut c.stat_range_pct).range(0..=100));
             ui.end_row();
             ui.label("Listings");
@@ -253,13 +253,13 @@ pub(super) fn contents(
                     }
                 });
             ui.end_row();
-            ui.label("Display currency")
-                .on_hover_text("A trade site currency id: exalted, chaos, divine...");
+            ui.label("Show prices in")
+                .on_hover_text("The currency prices are shown in: exalted, chaos, divine...");
             ui.text_edit_singleline(&mut c.display_currency);
             ui.end_row();
             ui.label("Game folder").on_hover_text(
-                "Where Path of Exile 2 is installed (the folder holding Bundles2); \
-                 its files give the currency icons. Empty: find the Steam install",
+                "Where Path of Exile 2 is installed (the folder holding Bundles2); the app reads \
+                 icons and game data from it. Leave empty to find the Steam install by itself",
             );
             ui.add(egui::TextEdit::singleline(&mut c.game_dir).hint_text(game_found()));
             ui.end_row();
@@ -319,7 +319,7 @@ pub(super) fn contents(
                 ui.label("minutes (0 = by hand)");
             });
             ui.end_row();
-            ui.label("UI scale").on_hover_text(
+            ui.label("Size on screen").on_hover_text(
                 "How big the panel, the Settings, the Market and the crafting window \
                  are drawn: text, buttons and pictures alike. Applied when you press Save \
                  or close this window",
@@ -356,7 +356,7 @@ pub(super) fn contents(
             ui.label("");
             ui.checkbox(
                 &mut c.collapse_listings,
-                "One listing a seller (off: show repeats)",
+                "One listing per seller (off: show them all)",
             );
             ui.end_row();
             ui.label("");
@@ -365,8 +365,9 @@ pub(super) fn contents(
                 "Rares, magic items and most gems wait for Search",
             )
             .on_hover_text(
-                "EE2's smart initial search: uniques, unidentified items, charms, \
-                 normal bases and Kalguuran gems are still searched at once. Off: every item is searched at once.",
+                "On: these wait until you press Search, which saves trade searches. Uniques, \
+                 unidentified items, charms, normal bases and Kalguuran gems are still searched \
+                 right away. Off: every item is searched right away.",
             );
             ui.end_row();
             ui.label("");
@@ -398,7 +399,7 @@ pub(super) fn contents(
                         "Starts and stops the boss timer, e.g. F6 or Ctrl+T, while the game is in \
                          front. Pick one the game doesn't use. Empty: only the hourglass.",
                     );
-                ui.checkbox(&mut c.boss_timer_auto, "Boss timer runs by itself (new)")
+                ui.checkbox(&mut c.boss_timer_auto, "Start and stop the boss timer automatically (new)")
                     .on_hover_text(
                         "Still being tested. Starts at the first hit on a boss and stops when it \
                          dies. In maps, the app looks at the boss's health bar at the top of the \
@@ -431,7 +432,7 @@ pub(super) fn contents(
             ui.end_row();
             ui.label("");
             ui.horizontal(|ui| {
-                ui.checkbox(&mut c.auto_update, "Install updates by themselves")
+                ui.checkbox(&mut c.auto_update, "Install updates automatically")
                     .on_hover_text(
                         "Looks for a new release on GitHub at start and every 30 minutes, \
                          installs it, and restarts into it once no panel or window is open.",
@@ -512,8 +513,8 @@ pub(super) fn contents(
         ui.add(
             egui::Label::new(
                 RichText::new(
-                    "This sign-in can't search the trade site: sign out and in again to let \
-                     the Trader (Trade for items) search with it.",
+                    "This sign-in can't search the trade site: sign out and in again so that \
+                     Trade for items can use it.",
                 )
                 .small(),
             )
@@ -526,9 +527,10 @@ pub(super) fn contents(
     ui.label(
         RichText::new(
             "The sign-in uses Path of Building's own GGG client, which GGG's rules don't allow \
-             other tools to use. It also goes with the Trader's searches (the trade site takes \
-             them only signed in); nothing else is sent signed in. It is kept encrypted for your Windows account only. An \
-             import replaces the character's build (the old one is kept in the cache).",
+             other tools to use. It is also used for the searches in Trade for items (the trade \
+             site allows those only when signed in), and for nothing else. It is kept encrypted \
+             for your Windows account only. An import replaces the character's build (a copy of \
+             the old one is kept).",
         )
         .small()
         .weak(),
@@ -546,7 +548,7 @@ pub(super) fn contents(
              trade search's \"Live alert\" tells you as new listings appear. The trade site \
              does both only for a logged-in account: log in below."
         } else {
-            "\"Travel\" by an instant-buyout listing (price checks, the Trader, the build \
+            "\"Travel\" by an instant-buyout listing (price checks, Trade for items, the build \
              optimizer) takes you to the seller's hideout, as the trade site's \"Travel to \
              Hideout\" does. The site does that only for a logged-in account: log in below."
         });
@@ -588,10 +590,10 @@ pub(super) fn contents(
         );
         ui.label(
             RichText::new(
-                "Anyone with the session can act as you on pathofexile.com, and GGG's terms don't allow \
-             giving it to tools: your account, your call. It is kept encrypted for your \
-             Windows account only, never in the config or the logs, and sent only to \
-             pathofexile.com, with Travel presses (and live searches).",
+                "Anyone with the session can act as you on pathofexile.com, and GGG's terms don't \
+                 allow giving it to tools, so using it is your choice. It is kept encrypted for your \
+                 Windows account only, never in the config or the logs, and sent only to \
+                 pathofexile.com, with Travel presses (and live searches).",
             )
             .small()
             .color(egui::Color32::from_rgb(232, 196, 104)),
@@ -774,7 +776,7 @@ pub fn pob_copy_line(cache_dir: &std::path::Path) -> PobCopyLine {
         previous: state.previous,
         held_back: state
             .held_back
-            .map(|h| format!("{} isn't used: {}", h.version, h.reason)),
+            .map(|h| format!("version {} isn't used: {}", h.version, h.reason)),
     }
 }
 

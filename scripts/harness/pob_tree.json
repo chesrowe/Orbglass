@@ -42,7 +42,7 @@
     {"expect_state": {"path": "/pob_tree/planned", "equals": true}},
     {"expect_text": "pick it under Build Planner"},
     {"shot": "pob-tree-planner.png"},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
     {"expect_state": {"path": "/pob_tree/planned", "equals": false}},

@@ -279,7 +279,7 @@ fn state_words(k: &Kept) -> (&'static str, bool) {
         Status::Failed => ("Failed", false),
         Status::Stopped => ("Stopped", true),
         // It says it runs, and its program is gone: the PC restarted, say.
-        Status::Running | Status::Paused => ("Ended by itself", false),
+        Status::Running | Status::Paused => ("Stopped unexpectedly", false),
     }
 }
 
@@ -506,8 +506,8 @@ fn shop_view(shop: Option<&Shop>, account: bool, asked: u64, now: u64) -> ShopVi
                     _ => "",
                 },
                 up: match up(item.up_for(now).as_secs()).as_str() {
-                    "now" => "just up".into(),
-                    t => format!("up {t}"),
+                    "now" => "just listed".into(),
+                    t => format!("listed {t} ago"),
                 },
             })
             .collect(),
@@ -519,7 +519,7 @@ fn shop_view(shop: Option<&Shop>, account: bool, asked: u64, now: u64) -> ShopVi
                 ask: sale
                     .ask
                     .map_or_else(String::new, |a| s.shown(a).to_string()),
-                when: format!("{}, up for {}", ago(sale.at, now), clock(sale.took)),
+                when: format!("{}, after {} on sale", ago(sale.at, now), clock(sale.took)),
             })
             .collect(),
         read: if coming {
@@ -539,7 +539,7 @@ fn shop_view(shop: Option<&Shop>, account: bool, asked: u64, now: u64) -> ShopVi
 
 fn verdict_words(s: &Shop, j: Judged) -> String {
     match j.suggest {
-        Some(better) => format!("{}: ask {}", j.verdict.label(), s.shown(better)),
+        Some(better) => format!("{}: list it for {}", j.verdict.label(), s.shown(better)),
         None => j.verdict.label().to_owned(),
     }
 }
@@ -558,7 +558,7 @@ fn rarity(item: &FetchedItem) -> &'static str {
 fn watching(on: bool, most: &str, place: &str) -> String {
     match Budget::parse(most) {
         _ if !on => format!("Not looking. Turn it on in the app, under {place}."),
-        None => format!("Waiting for the most to spend, set in the app under {place}."),
+        None => format!("Set the most you'd spend first, in the app under {place}."),
         Some(most) => format!("Looks while the game is open, up to {}.", most.text()),
     }
 }
@@ -566,7 +566,7 @@ fn watching(on: bool, most: &str, place: &str) -> String {
 fn watch_card(on: bool, most: &str) -> String {
     match Budget::parse(most) {
         _ if !on => "Turned off in the app".into(),
-        None => "Needs the most to spend, in the app".into(),
+        None => "Set the most you'd spend, in the app".into(),
         Some(most) => format!("Up to {}, while the game is open", most.text()),
     }
 }
@@ -630,7 +630,10 @@ fn flip(f: &flips::Find, now: u64) -> Offer {
         rarity: rarity(&f.listing.item),
         price: price(f.price()),
         gain: format!("Makes about {}", f.profit),
-        more: format!("Ask {}. The next cheapest asks {}.", f.resale, f.next),
+        more: format!(
+            "List it for {}. The next cheapest one costs {}.",
+            f.resale, f.next
+        ),
         when: format!("Found {}", ago(f.at, now)),
     }
 }
@@ -725,7 +728,7 @@ mod tests {
         let game = of(&|k| k.state.status = Status::Paused);
         assert_eq!(game, ("Waiting for the game", "pause stop".into()));
         let ended = |k: &mut Kept| k.runs = false;
-        assert_eq!(of(&ended), ("Ended by itself", "continue".into()));
+        assert_eq!(of(&ended), ("Stopped unexpectedly", "continue".into()));
         let again = |k: &mut Kept| {
             ended(k);
             k.starting = true;
@@ -760,7 +763,7 @@ mod tests {
             &Config::default(),
             0,
         );
-        assert_eq!(v["searches"][0]["state"], "Ended by itself");
+        assert_eq!(v["searches"][0]["state"], "Stopped unexpectedly");
         assert_eq!(v["searches"][0]["ok"], false);
         assert_eq!(v["searches"][0]["can"][0]["do"], "continue");
     }
@@ -816,9 +819,9 @@ mod tests {
         assert_eq!(v["cards"][1]["new"], 1);
         assert_eq!(v["shop"]["gone"][0]["id"], "b");
         let item = &v["shop"]["items"][0];
-        assert_eq!(item["verdict"], "Too cheap: ask 100 ex");
+        assert_eq!(item["verdict"], "Too cheap: list it for 100 ex");
         assert_eq!(item["mood"], ".bad");
-        assert_eq!(item["up"], "up 2h");
+        assert_eq!(item["up"], "listed 2h ago");
         assert_eq!(v["shop"]["read"], "Read 12m 00s ago.");
     }
 
@@ -866,7 +869,7 @@ mod tests {
         };
         assert!(say(&config).starts_with("Not looking."));
         config.flip_watch = true;
-        assert!(say(&config).starts_with("Waiting for the most to spend"));
+        assert!(say(&config).starts_with("Set the most you'd spend first"));
         config.flip_spend = "5 divine".into();
         assert_eq!(
             say(&config),

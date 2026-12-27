@@ -527,7 +527,7 @@ pub struct Break {
     /// however far it falls: the next buys ask whether a build further on
     /// breaks it too.
     pub what: String,
-    /// In plain words, of "it" ("it leaves you 12 Strength short").
+    /// In plain words, of "it" ("you'd be 12 Strength short").
     pub why: String,
 }
 
@@ -561,7 +561,7 @@ pub fn breaks(
             if short > 0.5 && short > had.unwrap_or(0.0).max(0.0) + 0.5 {
                 add(
                     format!("{}{set}", a.name),
-                    format!("it leaves you {:.0} {} short{set}", short.ceil(), a.name),
+                    format!("you'd be {:.0} {} short{set}", short.ceil(), a.name),
                 );
             }
         }
@@ -572,7 +572,7 @@ pub fn breaks(
     {
         add(
             "Spirit".into(),
-            format!("it leaves you {:.0} Spirit short", -free),
+            format!("you'd be {:.0} Spirit short", -free),
         );
     }
     for r in &after.resists {
@@ -587,7 +587,7 @@ pub fn breaks(
             add(
                 format!("{} resistance", r.name),
                 format!(
-                    "it leaves {} resistance {:.0}% under its cap",
+                    "{} resistance would be {:.0}% under its cap",
                     r.name, r.short
                 ),
             );
@@ -598,10 +598,7 @@ pub fn breaks(
     {
         add(
             "movement speed".into(),
-            format!(
-                "it slows you down by {:.0}% movement speed",
-                (was - is) * 100.0
-            ),
+            format!("you'd lose {:.0}% movement speed", (was - is) * 100.0),
         );
     }
     for g in before.gems.iter().filter(|g| g.usable) {
@@ -623,14 +620,14 @@ pub fn refused(before: &Facts, after: &Facts, worn: &Worn, least: f64) -> Vec<St
     match worn.score {
         Some(s) if s >= least => {}
         Some(s) => why.push(format!(
-            "really worn it is only {}",
+            "once you wear it, it's only {}",
             crate::trader::score_text(s)
         )),
-        None => why.push("Path of Building couldn't score it worn".into()),
+        None => why.push("Path of Building couldn't work out what it does when worn".into()),
     }
     for d in worn.details.iter().filter(|d| d.change < -MOST_LOST) {
         why.push(format!(
-            "it costs {} {}",
+            "you'd get {} {}",
             crate::trader::score_text(d.change),
             d.label
         ));
@@ -657,7 +654,7 @@ pub fn notes(before: &Facts, after: &Facts, slot: &str) -> Vec<String> {
         }
     }
     for name in lost {
-        out.push(format!("You lose {name}, which your old item gives"));
+        out.push(format!("You'd lose {name}, which comes from your old item"));
     }
     for s in &before.slots {
         let Some(item) = s.name.as_ref().filter(|_| s.slot != slot) else {
@@ -670,7 +667,7 @@ pub fn notes(before: &Facts, after: &Facts, slot: &str) -> Vec<String> {
             .iter()
             .any(|a| a.slot == s.slot && a.name.is_none())
         {
-            out.push(format!("Your {item} has to come off"));
+            out.push(format!("You'd have to take off your {item}"));
         }
     }
     out
@@ -1034,17 +1031,17 @@ mod tests {
         assert_eq!(
             why(&|v| v["attributes"][0]["have"] = json!(88)),
             [
-                "it leaves you 12 Strength short",
-                "it leaves you 2 Strength short for your other weapon set"
+                "you'd be 12 Strength short",
+                "you'd be 2 Strength short for your other weapon set"
             ]
         );
         assert_eq!(
             why(&|v| v["spirit_free"] = json!(-20)),
-            ["it leaves you 20 Spirit short"]
+            ["you'd be 20 Spirit short"]
         );
         assert_eq!(
             why(&|v| v["resists"][0]["short"] = json!(14)),
-            ["it leaves Fire resistance 14% under its cap"]
+            ["Fire resistance would be 14% under its cap"]
         );
         assert_eq!(
             why(&|v| v["gems"][0]["usable"] = json!(false)),
@@ -1054,18 +1051,18 @@ mod tests {
         slow.speed = Some(1.2);
         assert_eq!(
             refused(&before, &before, &slow, 5.0),
-            ["it slows you down by 10% movement speed"]
+            ["you'd lose 10% movement speed"]
         );
         // Good on paper only, or paid for with a lot of something weighed.
         assert_eq!(
             refused(&before, &before, &worn(2.0), 5.0),
-            ["really worn it is only +2.0%"]
+            ["once you wear it, it's only +2.0%"]
         );
         let mut traded = worn(12.0);
         traded.details = vec![detail("Effective Hit Pool", -20.0)];
         assert_eq!(
             refused(&before, &before, &traded, 5.0),
-            ["it costs -20.0% Effective Hit Pool"]
+            ["you'd get -20.0% Effective Hit Pool"]
         );
     }
 
@@ -1092,8 +1089,8 @@ mod tests {
         assert_eq!(
             notes(&before, &facts(json!({})), "Weapon 1"),
             [
-                "You lose Malice, which your old item gives",
-                "You lose Viper Strike, which your old item gives"
+                "You'd lose Malice, which comes from your old item",
+                "You'd lose Viper Strike, which comes from your old item"
             ]
         );
     }
@@ -1115,8 +1112,8 @@ mod tests {
         assert_eq!(
             notes(&before, &after, "Weapon 1"),
             [
-                "You lose Malice, which your old item gives",
-                "Your Doom Ward has to come off"
+                "You'd lose Malice, which comes from your old item",
+                "You'd have to take off your Doom Ward"
             ]
         );
     }

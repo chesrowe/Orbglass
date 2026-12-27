@@ -161,9 +161,8 @@ impl PassivesInfo {
             return None;
         }
         Some(format!(
-            "No passive within reach changes {}: Path of Building works out none for \
-             this skill, usually because the build has no chance to inflict it yet \
-             (see the Calcs window).",
+            "No passive within reach changes {}: Path of Building works out none for this skill, \
+             usually because the build has no chance to inflict it yet (see the Calcs tab).",
             join_or(&missing)
         ))
     }

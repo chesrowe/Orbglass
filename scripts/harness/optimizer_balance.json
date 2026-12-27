@@ -4,7 +4,7 @@
     "optimizer",
     {"wait": "ready"},
     {"expect_state": {"path": "/optimizer/balance", "equals": 75}},
-    {"expect_text": "Full EHP"},
+    {"expect_text": "All EHP"},
     {"expect_text": "Full DPS"},
     {"expect_text": "1% more DPS counts as much as 3% more EHP."},
     {"expect_no_text": "Survival counts"},

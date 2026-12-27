@@ -1,5 +1,5 @@
 {
-  "about": "The item editor's sockets on the fixture build's gloves, retyped without sockets: PoB says how many sockets the base can have; + adds an empty socket to the text, - takes it away; Save with a socket plans it (the fixture is never saved), Drop plan takes it back. Then a socket-bound rune (Astrid's Creativity): planned in the gloves, and taking it out again is told in red, as the game never lets it out.",
+  "about": "The item editor's sockets on the fixture build's gloves, retyped without sockets: PoB says how many sockets the base can have; + adds an empty socket to the text, - takes it away; Save with a socket plans it (the fixture is never saved), Discard plan takes it back. Then a socket-bound rune (Astrid's Creativity): planned in the gloves, and taking it out again is told in red, as the game never lets it out.",
   "needs": [
     "pob"
   ],
@@ -100,7 +100,7 @@
       }
     },
     {
-      "click": "Drop plan"
+      "click": "Discard plan"
     },
     {
       "expect_log": "the build's plan dropped"
@@ -192,7 +192,7 @@
       "click": "Cancel"
     },
     {
-      "click": "Drop plan"
+      "click": "Discard plan"
     },
     {
       "expect_log": "the build's plan dropped"

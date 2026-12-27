@@ -17,7 +17,7 @@
     {"expect_state": {"path": "/craft/session/ask", "equals": "Add"}},
     {"expect_state": {"path": "/craft/session/rarity", "equals": "Rare"}},
     {"expect_state": {"path": "/craft/session/using", "equals": "Lesser Essence of the Infinite"}},
-    {"expect_text": "each is as likely"},
+    {"expect_text": "each one is equally likely"},
     {"expect_text": "50.00%"},
     {"shot": "craft-essence-add.png"},
     {"click": "Roll"},

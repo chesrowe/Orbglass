@@ -146,7 +146,7 @@ impl PobConfig {
                 self.custom_held = held;
                 Ok(info)
             }
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         });
     }
@@ -227,7 +227,7 @@ fn option_row(ui: &mut Ui, o: &ConfigOption) -> Option<Option<Value>> {
         label = label.on_hover_text(tip);
     }
     if o.unused {
-        label.on_hover_text("Set, though Path of Building says it doesn't apply to your build now");
+        label.on_hover_text("You set this, but Path of Building says it makes no difference to your build right now");
     }
     ui.horizontal(|ui| {
         match o.kind.as_str() {
@@ -443,9 +443,9 @@ fn patches(ui: &mut Ui, info: &ConfigInfo, was_used: &mut bool) -> Option<(Strin
         .filter(|p| p.on && !p.aside && !p.lines.is_empty())
         .count();
     let title = if used > 0 {
-        format!("The app's patches to Path of Building ({used} in use)")
+        format!("What the app counts that Path of Building doesn't ({used} in use)")
     } else {
-        "The app's patches to Path of Building".to_owned()
+        "What the app counts that Path of Building doesn't".to_owned()
     };
     egui::CollapsingHeader::new(RichText::new(title).strong())
         .id_salt("pob-config-patches")
@@ -456,8 +456,8 @@ fn patches(ui: &mut Ui, info: &ConfigInfo, was_used: &mut bool) -> Option<(Strin
         .show(ui, |ui| {
             ui.label(
                 RichText::new(
-                    "Lines Path of Building doesn't read yet, read by the app until it does. \
-                     A patch steps aside by itself once Path of Building handles its lines.",
+                    "Path of Building doesn't count some passives and item lines yet. The app \
+                     counts these itself, and stops once Path of Building does.",
                 )
                 .small()
                 .color(MUTED),
@@ -482,14 +482,16 @@ fn patches(ui: &mut Ui, info: &ConfigInfo, was_used: &mut bool) -> Option<(Strin
                     }
                     if p.aside {
                         ui.label(
-                            RichText::new("Path of Building handles this now: not used.")
-                                .small()
-                                .color(MUTED),
+                            RichText::new(
+                                "Path of Building counts this itself now, so this isn't used.",
+                            )
+                            .small()
+                            .color(MUTED),
                         );
                     } else if p.on {
                         if p.lines.is_empty() {
                             ui.label(
-                                RichText::new("None of your build's lines.")
+                                RichText::new("Nothing in your build uses this.")
                                     .small()
                                     .color(MUTED),
                             );
@@ -521,7 +523,7 @@ pub fn contents(ui: &mut Ui, c: &mut PobConfig, height: f32) {
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 c.about.info = None;
                 c.refresh();
@@ -546,7 +548,7 @@ pub fn contents(ui: &mut Ui, c: &mut PobConfig, height: f32) {
     }
     ui.label(
         RichText::new(if info.edits.unsaved {
-            "A plan is open: options set here join it (saved with it, or dropped with it)."
+            "A plan is open: options set here join it (saved with it, or discarded with it)."
         } else {
             "Options set here are saved to your build at once, and every Path of Building \
              number in the app follows them."
@@ -555,7 +557,7 @@ pub fn contents(ui: &mut Ui, c: &mut PobConfig, height: f32) {
         .color(MUTED),
     );
     if let Some(e) = &c.failed {
-        ui.colored_label(BAD, format!("Not set: {e}"));
+        ui.colored_label(BAD, format!("Couldn't change it: {e}"));
     }
     if let Some(skill) = super::panel::skill_picker(ui, &info.build) {
         c.picked_skill = Some(skill);

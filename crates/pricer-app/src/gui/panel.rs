@@ -251,24 +251,26 @@ fn plan_line(ui: &mut Ui, import: &PobImport) -> Option<Action> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
         ui.label(
-            RichText::new("This build has planned changes not saved; the numbers include them.")
-                .small()
-                .color(egui::Color32::from_rgb(232, 196, 104)),
+            RichText::new(
+                "This build has planned changes that aren't saved. The numbers include them.",
+            )
+            .small()
+            .color(egui::Color32::from_rgb(232, 196, 104)),
         )
         .on_hover_text(
-            "Changes made in the app and kept as a plan: the build's file doesn't have them \
-             yet, and the import waits while they're open.",
+            "Changes you tried in the app but haven't saved. Importing your character waits until \
+             you save or discard them.",
         );
         if ui
             .small_button("Save plan")
-            .on_hover_text("Write them to the build's file (the old one is kept in the cache)")
+            .on_hover_text("Save them to your build (a copy of the old one is kept)")
             .clicked()
         {
             action = Some(Action::SavePlan);
         }
         if ui
-            .small_button("Drop plan")
-            .on_hover_text("Forget them: back to the build as its file has it")
+            .small_button("Discard plan")
+            .on_hover_text("Undo all of them: back to the last saved build")
             .clicked()
         {
             action = Some(Action::DropPlan);
@@ -898,7 +900,7 @@ fn ninja(
         facts.push(format!("{n} listed"));
     }
     if let Some(v) = &q.volume {
-        facts.push(format!("volume {v}"));
+        facts.push(format!("{v} traded"));
     }
     facts.push(format!("poe.ninja, {}, {}", q.league, age(q.age)));
     super::look::line(ui, |ui| {
@@ -949,7 +951,7 @@ fn ninja(
                      divine and chaos, and how many they have (one request)",
                 )
                 .clicked();
-            ui.label(RichText::new("min stock").color(MUTED));
+            ui.label(RichText::new("minimum stock").color(MUTED));
             ui.add(
                 egui::DragValue::new(min_stock)
                     .range(0..=100_000)
@@ -1049,7 +1051,7 @@ fn offer_details(ui: &mut Ui, o: &BulkOffer) {
     ui.label(RichText::new(&o.account).strong());
     ui.label(match o.seller {
         Seller::Online => "Seller online",
-        Seller::Afk => "Seller away (AFK)",
+        Seller::Afk => "Seller is AFK",
         Seller::Offline => "Seller offline",
     });
     let trades = o.trades();
@@ -1244,8 +1246,8 @@ fn planned(
         RichText::new("Not searched yet: check the Search filters, then Search.").color(MUTED),
     )
     .on_hover_text(
-        "Rare and magic items and most gems wait for Search, so a look at one costs no \
-         trade requests (wait_for_search in Settings)",
+        "Rare and magic items and most gems wait for Search, so just looking at one uses none of \
+         your trade searches (you can change this in Settings)",
     );
     failure(ui, failed);
     ui.add_space(4.0);
@@ -1290,15 +1292,15 @@ fn selection_button(ui: &mut Ui, plan: &mut QueryPlan, searching: bool) -> Optio
         Selection::Top => (
             Selection::All,
             "Search all mods",
-            "Search again with every mod that isn't filler ticked: listings closer to \
-             yours, but fewer (and a second or third search if too few)",
+            "Search again with every mod that matters ticked. The listings are closer to yours, \
+             but fewer (if too few, the app searches a second or third time)",
         ),
         Selection::All => (
             Selection::Top,
             "Search top mods",
-            "Search again with only the mods the price hangs on (at most 4, by what \
-             buyers pay for them and their tiers; a weapon's DPS and armour's best \
-             defence count as one)",
+            "Search again with only the mods that decide the price: at most 4, the ones buyers \
+             pay most for at their tiers (a weapon's DPS and an armour's best defence count as \
+             one)",
         ),
     };
     let clicked = ui
@@ -1439,7 +1441,7 @@ fn socketed(ui: &mut Ui, s: &Sockets, item: Option<&ParsedItem>, icons: &mut Ico
                 .small()
                 .color(MUTED),
         )
-        .on_hover_text("Its filter stays a search term");
+        .on_hover_text("It stays in the search as an ordinary filter");
     }
 }
 
@@ -1460,10 +1462,10 @@ fn base_verdict(ui: &mut Ui, verdict: &pricer_core::base::Verdict) {
         Verdict::Ordinary { .. } | Verdict::Unlisted => MUTED,
     };
     ui.label(RichText::new(verdict.text()).strong().color(color))
-        .on_hover_text("This base, at your item level or more, with no mods; good_base_min in Settings' config sets the line");
+        .on_hover_text("What this base sells for with no mods, at your item level or higher");
 }
 
-/// "What moves the price": mods the dearer listings have. One the item has
+/// "What makes the price go up": mods the dearer listings have. One the item has
 /// but the search left out gets a button to search with it.
 fn drivers(
     ui: &mut Ui,
@@ -1474,12 +1476,16 @@ fn drivers(
     let mut action = None;
     ui.add_space(2.0);
     super::look::line(ui, |ui| {
-        ui.label(RichText::new("What moves the price").strong().color(PRICE))
-            .on_hover_text(
-                "Mods the more expensive listings have and the cheaper ones don't, by their median \
-                 asking price. A lead, not a proof: a mod can ride along with what really sets \
-                 the price.",
-            )
+        ui.label(
+            RichText::new("What makes the price go up")
+                .strong()
+                .color(PRICE),
+        )
+        .on_hover_text(
+            "Modifiers that the more expensive listings have and the cheaper ones don't. This \
+                 is a hint, not proof: a modifier can just happen to be on items that are \
+                 expensive for another reason.",
+        )
     });
     for d in drivers {
         super::look::line(ui, |ui| {
@@ -1596,7 +1602,8 @@ fn trade(
         super::look::line(ui, |ui| {
             ui.label(
                 RichText::new(
-                    "Most in-person listings ask a token price in a lesser currency: likely price fixing.",
+                    "Most in-person listings show a tiny price in a cheap currency. They're \
+                     probably fake prices.",
                 )
                 .small()
                 .color(BAD),
@@ -1838,7 +1845,7 @@ fn seller_state(l: &Listing) -> (Color32, &'static str) {
     match (l.instant, l.seller) {
         (true, _) => (INSTANT, "Instant buyout"),
         (false, Seller::Online) => (ONLINE, "Seller online"),
-        (false, Seller::Afk) => (AFK, "Seller away (AFK)"),
+        (false, Seller::Afk) => (AFK, "Seller is AFK"),
         (false, Seller::Offline) => (OFFLINE, "Seller offline"),
     }
 }
@@ -2084,7 +2091,7 @@ fn item_filters(ui: &mut Ui, plan: &mut QueryPlan) {
             let mut on = plan.base_type.is_some();
             if ui
                 .checkbox(&mut on, base.as_str())
-                .on_hover_text("Only this base; off searches the whole item class")
+                .on_hover_text("On: only this base. Off: any item of the same kind")
                 .changed()
             {
                 plan.base_type = on.then_some(base);
@@ -2102,7 +2109,7 @@ fn item_filters(ui: &mut Ui, plan: &mut QueryPlan) {
                 "not corrupted"
             };
             ui.checkbox(&mut c.enabled, text)
-                .on_hover_text("Off: corrupted or not");
+                .on_hover_text("Off: both corrupted and uncorrupted items");
         }
     });
     ui.horizontal_wrapped(|ui| {
@@ -2139,8 +2146,8 @@ fn item_filters(ui: &mut Ui, plan: &mut QueryPlan) {
                     ui.selectable_value(&mut plan.price_in, p, p.label());
                 }
             });
-        ui.checkbox(&mut plan.collapse, "one a seller")
-            .on_hover_text("One listing from each seller; off counts a seller's repeats (×N)");
+        ui.checkbox(&mut plan.collapse, "one per seller")
+            .on_hover_text("Show only one listing from each seller. Off: show all of them (×N)");
     });
 }
 
@@ -2245,7 +2252,7 @@ fn stats(ui: &mut Ui, plan: &mut QueryPlan, icons: &mut Icons) {
     }
     for line in &plan.unmatched {
         ui.label(RichText::new(line).color(MUTED))
-            .on_hover_text("No trade stat matches this line");
+            .on_hover_text("The trade site can't search for this line");
     }
 }
 
@@ -2262,9 +2269,9 @@ fn top_mods_line(ui: &mut Ui, plan: &QueryPlan) {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 1.0);
         ui.label(RichText::new("Searching by:").small().color(MUTED))
             .on_hover_text(
-                "Top mods: the mods the price hangs on, at most 4, by what buyers pay \
-                 for each (out of 10) at its tier. \"Search all mods\" searches every \
-                 mod that isn't filler",
+                "Top mods: the mods that decide the price, at most 4. Each is scored out of 10 by \
+                 what buyers pay for it at its tier. \"Search all mods\" uses every mod except the \
+                 ones that add little value",
             );
         let mut first = true;
         let mut sep = |ui: &mut Ui| {
@@ -2485,8 +2492,8 @@ pub(super) fn skill_picker_labelled(
         )
         .response
         .on_hover_text(
-            "The skill Path of Building works your DPS out for. Kept for later \
-                 checks (pob_skill); the build file isn't changed.",
+            "The skill Path of Building works your DPS out for. Remembered for later price \
+             checks. Your build isn't changed.",
         );
     });
     picked
@@ -2644,7 +2651,9 @@ fn waystone_check(ui: &mut Ui, check: &Check, map: Option<&MapCheck>) -> Option<
         MUTED
     };
     ui.label(RichText::new(summary).strong().color(color))
-        .on_hover_text("Click a mod's mark to change it: none, avoid, want. Your marks are kept in the config (waystone_avoid, waystone_want).");
+        .on_hover_text(
+            "Click a mod's mark to change it: none, avoid, want. The app remembers your marks.",
+        );
     for (i, line) in check.rows.iter().enumerate() {
         ui.horizontal(|ui| {
             let (word, color) = match line.mark {
@@ -2793,13 +2802,13 @@ fn removal_row(ui: &mut Ui, r: &Removal, icons: &mut Icons) {
 fn filler_tooltip(ui: &mut Ui, f: &Filler, icons: &mut Icons) {
     ui.set_max_width(380.0);
     ui.label(
-        RichText::new(format!("Filler: {}.", f.why))
+        RichText::new(format!("Adds little value: {}.", f.why))
             .color(FILLER)
             .strong(),
     );
     ui.label(
-        "Rarely adds to the price, and takes an affix slot. Off in the search: \
-         searching for it only narrows the listings.",
+        "It rarely raises the price, and it uses up a modifier slot. The search ignores it, \
+         because asking for it would only hide useful listings.",
     );
     if !f.remove.is_empty() {
         ui.add_space(4.0);
@@ -2852,7 +2861,7 @@ fn bound(ui: &mut Ui, label: &str, bound: &mut Option<f64>, value: Option<f64>) 
         Some(v) => {
             if ui
                 .small_button(label)
-                .on_hover_text("Click to remove this bound")
+                .on_hover_text("Click to remove this limit")
                 .clicked()
             {
                 *bound = None;
@@ -2863,7 +2872,7 @@ fn bound(ui: &mut Ui, label: &str, bound: &mut Option<f64>, value: Option<f64>) 
         None => {
             if ui
                 .small_button(RichText::new(label).color(MUTED))
-                .on_hover_text("Click to add this bound")
+                .on_hover_text("Click to add this limit")
                 .clicked()
             {
                 *bound = Some(value.unwrap_or(0.0));
