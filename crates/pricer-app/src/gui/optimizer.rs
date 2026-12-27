@@ -1674,19 +1674,8 @@ fn kinds(o: &Optimizer, facts: &OptimizeInfo) -> Vec<Kind> {
     } else {
         "within each slot's budget".to_owned()
     };
-    let passives = match (o.ask.points, o.ask.respec) {
-        (0, 0) => "nothing to spend or swap".to_owned(),
-        (p, 0) => format!("{p} points, no swaps"),
-        (0, r) => format!("swaps only, up to {r}"),
-        (p, r) => {
-            let all = facts.used_points.is_some_and(|u| r >= u);
-            if all {
-                format!("{p} points, may swap all {r}")
-            } else {
-                format!("{p} points, may swap {r}")
-            }
-        }
-    };
+    let passives =
+        pricer_core::words::points_and_swaps(o.ask.points, o.ask.respec, facts.used_points);
     vec![
         Kind {
             title: "Support gems",

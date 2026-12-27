@@ -17,6 +17,7 @@ use pricer_core::boss_times;
 use pricer_core::road::{self, MAX_LEVEL};
 use pricer_core::shop::Shops;
 use pricer_core::story::{self, Lived, Mark, Missing, Sources, Story, Upgrade, date};
+use pricer_core::words::count;
 
 use super::boss_timer::BossTimer;
 use super::deaths::{self, DeathJournal};
@@ -275,10 +276,6 @@ fn heading(ui: &mut Ui, s: &Story, names: &[String]) -> Option<String> {
         ui.add(egui::Label::new(RichText::new(text).color(MUTED)).wrap());
     }
     picked
-}
-
-fn count(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
 /// The four numbers everyone asks for.

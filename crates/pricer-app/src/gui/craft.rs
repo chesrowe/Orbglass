@@ -2877,6 +2877,19 @@ mod tests {
         })
     }
 
+    /// "Put in the build's plan" is said of the item that was put there. It
+    /// stayed beside the next item brought in, which nobody had put anywhere.
+    #[test]
+    fn what_became_of_one_item_isn_t_said_of_the_next() {
+        let text = include_str!("../../../../fixtures/items/ee2_rare_item.txt");
+        let item = pricer_core::parse::parse(text).unwrap();
+        let mut c = Craft::new();
+        c.edit_answered(&Err("no room".to_owned()));
+        assert!(c.put.is_some());
+        c.open_item(item, None);
+        assert_eq!(c.put, None);
+    }
+
     /// Asking for a price stops the check before it, whose answer then
     /// never comes. Going back to that state asks again: it once said
     /// "pricing..." for ever.

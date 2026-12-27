@@ -419,7 +419,8 @@ impl App {
             // panel the note was in, which so mustn't close first.
             self.market.open = false;
             self.menu_pick(menu::Entry::Market);
-            self.market.show_tab(market::FLIPS);
+            self.market
+                .bring_up(market::FLIPS, &mut self.market_window.fold);
         } else if in_panel {
             self.open = None;
         }

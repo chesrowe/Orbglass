@@ -1898,10 +1898,14 @@ fn next_list(
         ui.label("within");
         let before = nx.depth;
         egui::ComboBox::from_id_salt("pob-tree-next-depth")
-            .selected_text(format!("{} points", nx.depth))
+            .selected_text(pricer_core::words::count(nx.depth as usize, "point"))
             .show_ui(ui, |ui| {
                 for d in 1..=passives::MAX_DEPTH {
-                    ui.selectable_value(&mut nx.depth, d, format!("{d} points"));
+                    ui.selectable_value(
+                        &mut nx.depth,
+                        d,
+                        pricer_core::words::count(d as usize, "point"),
+                    );
                 }
             });
         again = nx.depth != before;
@@ -1944,8 +1948,8 @@ fn next_list(
     let list = passives::ranked(info, &nx.by, nx.small);
     if list.is_empty() {
         ui.label(format!(
-            "No passive within {} points changes what you rank by{}.",
-            info.depth.unwrap_or(nx.depth),
+            "No passive within {} changes what you rank by{}.",
+            pricer_core::words::count(info.depth.unwrap_or(nx.depth) as usize, "point"),
             if nx.small {
                 ""
             } else {

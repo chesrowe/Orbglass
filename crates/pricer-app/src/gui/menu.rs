@@ -805,6 +805,13 @@ mod tests {
         }
     }
 
+    /// The count on the menu button is of flips, upgrades, live listings and
+    /// the patch report too. Its tip named only the favourites.
+    #[test]
+    fn the_button_s_tip_doesn_t_name_one_kind_of_news() {
+        assert!(!MENU_BUTTON.tip_news.contains("favourites"));
+    }
+
     #[test]
     fn a_press_outside_the_button_and_the_list_closes_it() {
         let button = (100, 100, 46, 34);

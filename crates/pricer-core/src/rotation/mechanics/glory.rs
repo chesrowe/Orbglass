@@ -148,8 +148,9 @@ impl Mechanic for Glory {
                 "the rotation doesn't build it that fast"
             };
             notes.push(format!(
-                "{} was left out {skipped} of {tried} times: it needs {need:.0} Glory and {why}.",
-                step.skill
+                "{} was left out {skipped} of {}: it needs {need:.0} Glory and {why}.",
+                step.skill,
+                crate::words::count(tried as usize, "time")
             ));
         }
         for (step, answer) in play.steps.iter().zip(play.numbers) {

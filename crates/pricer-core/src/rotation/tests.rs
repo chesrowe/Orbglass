@@ -5296,6 +5296,37 @@ fn a_storm_hits_by_itself_while_other_skills_are_used() {
     assert!(close(spam(1.0), 20.0), "{}", spam(1.0));
 }
 
+/// A storm hits many times for its one use. What's told of a use on average
+/// goes by the times it landed: divided by the uses, a storm that hits six
+/// times said "Reaches 6.0 of 1 enemies a use", and that it was used on a
+/// Poisoned enemy more often than it was used.
+#[test]
+fn a_storm_reaches_no_more_enemies_than_there_are() {
+    let storm = StepNumbers {
+        storm: Some(StormNumbers {
+            every: 0.5,
+            seconds: 3.0,
+            limit: 1.0,
+            from_stealth: 0.0,
+        }),
+        ..numbers(1.0, 10.0, vec![poison(1.0, 5.0, 10.0, None)])
+    };
+    let idle = numbers(3.0, 0.0, Vec::new());
+    let r = sim(
+        &[Step::new("Bats"), step("Idle")],
+        &[one(storm), one(idle)],
+        None,
+    )
+    .unwrap();
+    let bats = &r.steps[0];
+    assert!(close(bats.reached, 1.0), "{}", bats.reached);
+    assert!(
+        (0.5..=1.0).contains(&bats.poisoned_share),
+        "{}",
+        bats.poisoned_share
+    );
+}
+
 /// Belmund's Bane: strikes that Impale can't Extract, the storm it grants
 /// can't Impale and takes them off.
 #[test]

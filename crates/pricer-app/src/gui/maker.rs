@@ -208,12 +208,9 @@ fn left(
     }
     if let Some(a) = answer.filter(|a| !a.unpriced.is_empty()) {
         ui.label(
-            RichText::new(format!(
-                "{} currencies have no price on poe.ninja, so they aren't suggested.",
-                a.unpriced.len()
-            ))
-            .small()
-            .color(MUTED),
+            RichText::new(pricer_core::words::currencies_unpriced(a.unpriced.len()))
+                .small()
+                .color(MUTED),
         )
         .on_hover_text(a.unpriced.join("\n"));
     }

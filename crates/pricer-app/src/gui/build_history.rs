@@ -671,7 +671,7 @@ fn stats(ui: &mut Ui, shown: &Shown, c: &Compared, sides: [&Entry; 2]) {
     }
     if s.unchanged > 0 {
         ui.label(
-            RichText::new(format!("{} other stats are the same.", s.unchanged))
+            RichText::new(pricer_core::words::same_stats(s.unchanged))
                 .small()
                 .color(MUTED),
         );
