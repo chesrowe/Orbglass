@@ -1,5 +1,5 @@
 {
-  "about": "The Items window's finder on the fixture build: PoB's uniques found by name, hovered for PoB's tooltip (what wearing it would change); Wear adds it to the build and wears it in its slot as a plan (the fixture is never saved), and dropping the plan takes it back; Bases looks in PoB's base lists instead.",
+  "about": "The Items window's finder on the fixture build: a jewel goes in no slot of the window's, and hovering its greyed Wear says so; PoB's uniques found by name, hovered for PoB's tooltip (what wearing it would change); Wear adds it to the build and wears it in its slot as a plan (the fixture is never saved), and dropping the plan takes it back; Bases looks in PoB's base lists instead.",
   "needs": ["pob"],
   "steps": [
     "items",
@@ -11,6 +11,15 @@
     {"wait": "ready"},
     {"expect_state": {"path": "/items/finder/kind", "equals": "unique"}},
     {"click": {"role": "TextInput"}},
+    {"type": "controlled metamorphosis"},
+    {"wait_ms": 300},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/items/finder/count", "equals": 1}},
+    {"hover": "Wear"},
+    {"wait_ms": 600},
+    {"expect_text": "No slot of the build's for it"},
+    {"click": {"role": "TextInput"}},
+    {"key": "ctrl+a"},
     {"type": "andvarius"},
     {"wait_ms": 300},
     {"wait": "ready"},

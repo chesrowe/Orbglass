@@ -1724,12 +1724,23 @@ impl Harness {
                     // A widget with an automatic id (by its place in the
                     // layout) gets another when something above it changes,
                     // though it stays put: aim at the one it is now.
+                    let mut greyed = false;
                     if let Some(w) = find(&self.widgets, &target) {
                         self.aim = w.node;
+                        greyed = !w.enabled;
                     }
                     let aim = self.aim;
+                    // egui never counts a greyed button as hovered, though its
+                    // tooltip (why it can't be pressed) shows: for a hover,
+                    // the pointer being over it, uncovered, is enough. A click
+                    // on one still fails: a player can't press it either.
                     let over = ctx.interaction_snapshot(|s| {
-                        s.hovered.iter().any(|id| id.accesskit_id().0 == aim)
+                        let ids = if greyed && !click {
+                            &s.contains_pointer
+                        } else {
+                            &s.hovered
+                        };
+                        ids.iter().any(|id| id.accesskit_id().0 == aim)
                     });
                     if !over {
                         // The widget moved since it was aimed at (a scroll

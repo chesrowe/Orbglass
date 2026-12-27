@@ -1015,6 +1015,35 @@ impl Optimizer {
         }
     }
 
+    /// The build's plan was dropped, in whichever window (told after the
+    /// `build_changed` that comes with it). What this window had put in went
+    /// with it, so it can go in again: without this only its own "Drop plan"
+    /// said so, and after another window's the button stayed greyed as
+    /// "already put in" and "Send to in-game planner" sent the build without
+    /// the changes (audit 2026-12-27).
+    ///
+    /// The build may be the searched one again, or not (a search started on
+    /// top of a plan, now gone): its text says which, whatever came between.
+    pub fn plan_dropped(&mut self) {
+        // Each build has a plan of its own, and the one dropped is of the
+        // build in use: another build's search isn't touched by it.
+        if self.run.is_none() || self.run_build != self.build_now {
+            return;
+        }
+        self.put_in = false;
+        if let Some(as_searched) = self.build_as_searched() {
+            self.plan_moved = !as_searched;
+        }
+    }
+
+    /// The searched build reads now as it did when the search started
+    /// (none: the app keeps no files, so it can't be told).
+    fn build_as_searched(&self) -> Option<bool> {
+        let (cache, build) = self.long.cache_dir.as_ref().zip(self.run_build.as_ref())?;
+        let now = crate::pob_calc::build_text(&cache.join("pob-calc"), build).ok();
+        Some(now.as_ref() == self.run_text.as_ref().ok())
+    }
+
     pub fn take_asks(&mut self) -> Vec<(u64, TraderAsk)> {
         let mut compare = std::mem::take(&mut self.compare);
         compare.next_ask(|ask| self.ask(ask));
@@ -1422,13 +1451,8 @@ impl Optimizer {
         if !self.long.plan_done_with(unsaved) {
             return;
         }
-        if self.run.is_some()
-            && let (Some(cache), Some(build)) = (&self.long.cache_dir, &self.run_build)
-        {
-            let now = crate::pob_calc::build_text(&cache.join("pob-calc"), build).ok();
-            if now.as_ref() != self.run_text.as_ref().ok() {
-                self.plan_moved = true;
-            }
+        if self.run.is_some() && self.build_as_searched() == Some(false) {
+            self.plan_moved = true;
         }
     }
 
@@ -1493,6 +1517,7 @@ impl Optimizer {
             RowId::Find((_, at, _)) => format!("find {at}"),
         }));
         v["rows_closed"] = json!(self.rows_closed);
+        v["plan_moved"] = json!(self.plan_moved);
         v["next_buys"] = self.buying.state();
         v["evolution"] = self.evolution.state(self.kept.purse);
         // Only while it's ticked, as a harness check can ask whether it's
@@ -5007,6 +5032,36 @@ mod tests {
         // A new search starts afresh.
         o.started(PathBuf::from("b.xml"), None);
         assert!(!o.plan_moved);
+    }
+
+    /// Audit (2026-12-27): only this window's own "Drop plan" let its
+    /// changes go in again; dropped in another window they stayed "already
+    /// put in", though the build didn't have them.
+    #[test]
+    fn changes_dropped_in_another_window_can_go_in_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let build = dir.path().join("b.xml");
+        std::fs::write(&build, "as searched").unwrap();
+        let mut o = Optimizer::new();
+        o.long.cache_dir = Some(dir.path().to_owned());
+        o.build_now = Some(build.clone());
+        o.started(build.clone(), None);
+        o.event(OptimizeEvent::Done(Ok(OptimizeInfo::default())));
+        o.put_in = true;
+        o.build_changed();
+        o.plan_dropped();
+        assert!(!o.put_in && !o.plan_moved);
+        assert!(o.can_put_in(false, 1));
+        // The build isn't the searched one any more: they stay out.
+        std::fs::write(&build, "changed since").unwrap();
+        o.build_changed();
+        o.plan_dropped();
+        assert!(o.plan_moved);
+        // Another build's plan says nothing about this one's.
+        o.put_in = true;
+        o.build_now = Some(dir.path().join("other.xml"));
+        o.plan_dropped();
+        assert!(o.put_in);
     }
 
     /// Audit (2026-12-26): the points were taken from PoB once per build, so

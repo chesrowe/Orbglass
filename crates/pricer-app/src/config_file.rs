@@ -64,6 +64,24 @@ pub fn save_merged(path: &Path, before: &Config, after: &Config) -> Result<Confi
     Ok(config)
 }
 
+/// What the open Settings hold (`open`, made from `before` and perhaps typed
+/// in since) once the app has changed something itself: `change`, saved with
+/// the file's own edits as `saved`. Given `change` alone they kept the old
+/// value of an edited key, and closing them put it back into the file.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn open_settings_after(
+    open: &Config,
+    before: &Config,
+    saved: &Config,
+    change: impl Fn(&mut Config),
+) -> Config {
+    // Only the keys typed in differ from `before`; the rest follows the app.
+    let mut open = Config::merged(before, open, saved);
+    // A key both changed: the app's is the later one.
+    change(&mut open);
+    open
+}
+
 /// Writes `bytes` to `path` the same safe way: a temporary file beside it
 /// (`<name>.tmp`), flushed to disk, then renamed over the old one.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -148,6 +166,38 @@ mod tests {
         // A broken file: written from the app's config.
         fs::write(&path, "league = [").unwrap();
         assert_eq!(save_merged(&path, &running, &changed).unwrap(), changed);
+    }
+
+    /// The Settings are open, the file is edited by hand and the app saves
+    /// something of its own (where a window is), which brings the edit in.
+    /// The Settings held the old value still, and closing them, untouched,
+    /// saved it over the edit.
+    #[test]
+    fn closing_untouched_settings_keeps_the_files_own_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let before = Config::default();
+        save(&path, &before).unwrap();
+        let by_hand = Config {
+            league: "Standard".into(),
+            ..before.clone()
+        };
+        save(&path, &by_hand).unwrap();
+        let change = |c: &mut Config| c.menu_y = 120;
+        let mut intended = before.clone();
+        change(&mut intended);
+        let running = save_merged(&path, &before, &intended).unwrap();
+        // Nothing typed: nothing left to save.
+        let open = open_settings_after(&before, &before, &running, change);
+        assert_eq!(open, running);
+        // What was typed stays, beside the file's edit and the app's change.
+        let typed = Config {
+            stat_range_pct: 7,
+            ..before.clone()
+        };
+        let open = open_settings_after(&typed, &before, &running, change);
+        let all = (open.league.as_str(), open.menu_y, open.stat_range_pct);
+        assert_eq!(all, ("Standard", 120, 7));
     }
 
     #[test]

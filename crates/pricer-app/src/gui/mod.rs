@@ -2993,6 +2993,9 @@ impl eframe::App for App {
                 }
                 // The Character window shows the build as it now is.
                 self.pob_windows_changed();
+                if matches!(answer, Ok(TraderAnswer::Dropped(_))) {
+                    self.optimizer.plan_dropped();
+                }
                 // Done: the open panel compares again.
                 if let Some(open) = self.open.as_mut().filter(|o| o.id == id & !PLAN) {
                     match answer {
@@ -3776,7 +3779,10 @@ impl App {
             }
         }
         if let Some(settings) = &mut self.settings {
-            change(&mut settings.config);
+            // With what the file had been edited to: closing the Settings saves
+            // whatever in them differs from the app's.
+            settings.config =
+                crate::config_file::open_settings_after(&settings.config, &before, &config, change);
         }
         crate::pob_calc::set_patches_off(&config.pob_patches_off);
         *self.shared.config.lock().unwrap() = config.clone();
