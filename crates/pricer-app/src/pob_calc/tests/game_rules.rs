@@ -9,6 +9,7 @@
 
 use super::audit_optimizer::{Player, ask};
 use pricer_core::optimize::OptimizeRequest;
+use pricer_core::pob::Change;
 use std::collections::BTreeMap;
 
 /// The kinds of item the Trader offers for the off hand beside `main`.
@@ -279,4 +280,187 @@ fn a_sanctified_item_isnt_worked_on() {
     assert!(!done(&mut p, ""));
     assert!(done(&mut p, "Corrupted\n"));
     assert!(done(&mut p, "Sanctified\n"));
+}
+
+/// "Bejewelled items have one or more Jewel Sockets and cannot gain Augment
+/// Sockets": the Items window offered every rune for one, and made a new one
+/// with three rune sockets. Any other new base starts with what the game
+/// gives it without a Vaal Orb.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn the_items_window_puts_no_rune_in_a_bejewelled_sword() {
+    use pricer_core::pob::NewItem;
+    let mut p = Player::new(|x| x);
+    let mut made = |name: &str| {
+        let add = Change::AddItem {
+            item: NewItem::Base { name: name.into() },
+            wear: false,
+            slot: None,
+            active: false,
+        };
+        p.does(&add);
+        let items = p.calc.items(None).unwrap().items;
+        let new = |raw: &str| raw.starts_with("Rarity: NORMAL") && raw.contains(name);
+        let item = items.iter().find(|i| new(&i.raw)).unwrap().raw.clone();
+        let runes = p.calc.item_runes(&item, None).unwrap();
+        (
+            pricer_core::pob_items::sockets(&item).len(),
+            runes.runes.len(),
+            runes.socket_limit,
+        )
+    };
+    assert_eq!(made("Twilight Longsword"), (0, 0, 0));
+    let (sockets, runes, limit) = made("Corroded Longsword");
+    assert!(
+        sockets == 2 && runes > 20 && limit >= 2,
+        "{sockets} {limit}"
+    );
+    assert_eq!(made("Glass Shank").0, 1);
+    assert_eq!(made("Ruby Ring").0, 0);
+}
+
+/// One of the clone's data files, run, and what it returns.
+fn pob_data(lua: &mlua::Lua, file: &str) -> mlua::Value {
+    let dir = std::env::var("POE2_PRICER_POB_DIR").expect("POE2_PRICER_POB_DIR");
+    let path = std::path::Path::new(&dir).join("src/Data").join(file);
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    lua.load(source).set_name(file).eval().unwrap()
+}
+
+/// `pricer_core::item_rules` against every base in PoB's data, which a patch
+/// reaches first: which hold runes, which are Bejewelled, which change how
+/// many modifiers fit. When this fails on a new PoB, the game (or its data)
+/// changed: put `item_rules` right, and every screen is.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn the_item_rules_agree_with_every_base_pob_has() {
+    use pricer_core::item_rules::{self, Allowed};
+    let dir = std::env::var("POE2_PRICER_POB_DIR").expect("POE2_PRICER_POB_DIR");
+    let lua = mlua::Lua::new();
+    let bases = lua.create_table().unwrap();
+    for file in std::fs::read_dir(std::path::Path::new(&dir).join("src/Data/Bases")).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let mlua::Value::Function(fill) = pob_data(&lua, &format!("Bases/{name}")) else {
+            panic!("{name} returns no function");
+        };
+        fill.call::<()>(&bases).unwrap();
+    }
+    let (mut seen, mut bejewelled, mut changed) = (0, 0, 0);
+    let mut names: BTreeMap<String, (u32, Vec<u32>)> = BTreeMap::new();
+    let mut wrong = Vec::new();
+    for pair in bases.pairs::<String, mlua::Table>() {
+        let base = pair.unwrap().1;
+        let name: String = base.get("name").unwrap();
+        let kind: String = base.get("type").unwrap();
+        let implicit: Option<String> = base.get("implicit").unwrap();
+        let implicit = implicit.unwrap_or_default();
+        let limit: Option<u32> = base.get("socketLimit").unwrap();
+        let tags: Option<mlua::Table> = base.get("tags").unwrap();
+        let two_handed =
+            tags.is_some_and(|t| t.get::<Option<bool>>("twohand").unwrap() == Some(true));
+        seen += 1;
+        // PoB gives a Bejewelled sword a limit too; the game's words don't.
+        let own = implicit.lines().any(|l| l == "Bejewelled");
+        bejewelled += u32::from(own);
+        let expected = match limit {
+            Some(_) if own => 0,
+            Some(_) if two_handed || kind == "Body Armour" => 2,
+            Some(_) => 1,
+            None => 0,
+        };
+        let ours = item_rules::rune_sockets(&kind, &name, implicit.lines());
+        if ours != expected {
+            wrong.push(format!(
+                "{name} ({kind}): {ours} rune sockets, not {expected}"
+            ));
+        }
+        // By the name alone, as for a new base in the simulator: right for one
+        // of the bases that share it (the game has two Montantes).
+        let by_name = item_rules::rune_sockets(&kind, &name, []);
+        let (told, real) = names.entry(name.clone()).or_insert((by_name, vec![]));
+        assert_eq!(*told, by_name, "{name}");
+        real.push(expected);
+        let by_line = Allowed::of_lines(implicit.lines());
+        changed += u32::from(by_line.is_some());
+        if Allowed::of_base(&name) != by_line.unwrap_or_default() {
+            wrong.push(format!(
+                "{name}: {:?}, not {by_line:?}",
+                Allowed::of_base(&name)
+            ));
+        }
+    }
+    for (name, (told, real)) in names {
+        if !real.contains(&told) {
+            wrong.push(format!("{name}: {told} by its name, not one of {real:?}"));
+        }
+    }
+    println!("{seen} bases, {bejewelled} Bejewelled, {changed} with other room");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(seen > 1000 && bejewelled > 0 && changed > 0);
+}
+
+/// The two files copied out of PoB's runes for the Rust side
+/// (`scripts/augment_limits.py`, `scripts/socket_bound.py`) say what PoB,
+/// which the Lua side reads itself, says now. When this fails, run both.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn the_copies_of_pobs_rune_rules_are_up_to_date() {
+    let lua = mlua::Lua::new();
+    let mlua::Value::Table(runes) = pob_data(&lua, "ModRunes.lua") else {
+        panic!("ModRunes.lua returns no table");
+    };
+    let bound: BTreeMap<String, Vec<String>> =
+        serde_json::from_str(pricer_core::data::SOCKET_BOUND_JSON).unwrap();
+    let (mut limited, mut wrong) = (0, Vec::new());
+    for pair in runes.pairs::<String, mlua::Table>() {
+        let (name, slots) = pair.unwrap();
+        let (_, any) = slots
+            .pairs::<String, mlua::Table>()
+            .next()
+            .unwrap()
+            .unwrap();
+        let limit: Option<u32> = any.get("limit").unwrap();
+        let group: Option<String> = any.get("limitId").unwrap();
+        let theirs = limit.map(|n| (group.unwrap_or_else(|| name.clone()), n));
+        let ours = pricer_core::socketables::limit(&name).map(|l| (l.key.to_owned(), l.most));
+        limited += u32::from(ours.is_some());
+        let is_bound: Option<bool> = any.get("isSocketBound").unwrap();
+        if ours != theirs || is_bound.unwrap_or(false) != bound.contains_key(&name) {
+            wrong.push(format!(
+                "{name}: {ours:?}, not {theirs:?}; bound {is_bound:?}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(limited > 100 && !bound.is_empty());
+}
+
+/// The Check-up sends a player short of an attribute to three kinds of gear:
+/// each can roll it, and the belt it leaves out for two of them can't.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn attributes_roll_where_the_check_up_says() {
+    let lua = mlua::Lua::new();
+    let mlua::Value::Table(mods) = pob_data(&lua, "ModItem.lua") else {
+        panic!("ModItem.lua returns no table");
+    };
+    let on = |attribute: &str| -> Vec<String> {
+        let one: mlua::Table = mods.get(format!("{attribute}1")).unwrap();
+        let keys: Vec<String> = one.get("weightKey").unwrap();
+        let weights: Vec<f64> = one.get("weightVal").unwrap();
+        let rolls = keys.into_iter().zip(weights).filter(|(_, w)| *w > 0.0);
+        rolls.map(|(k, _)| k).collect()
+    };
+    for (attribute, kinds) in [
+        ("Strength", ["ring", "amulet", "belt"]),
+        ("Dexterity", ["ring", "amulet", "gloves"]),
+        ("Intelligence", ["ring", "amulet", "helmet"]),
+    ] {
+        let rolls = on(attribute);
+        assert!(
+            kinds.iter().all(|k| rolls.iter().any(|r| r == k)),
+            "{attribute}: {rolls:?}"
+        );
+        assert_eq!(rolls.iter().any(|r| r == "belt"), attribute == "Strength");
+    }
 }

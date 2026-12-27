@@ -32,6 +32,7 @@ use std::sync::OnceLock;
 use super::desc::{Descriptions, Value};
 use super::pool::{self, Entry, ItemMod};
 use super::{Affix, CraftData, ModDef};
+use crate::item_rules::affixes_a_side;
 use crate::socketables::{Effect, Socketable};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -240,54 +241,9 @@ pub struct CraftItem {
     pub allowed: Allowed,
 }
 
-/// How many more (or fewer) prefixes and suffixes an item holds than its
-/// rarity gives it: the `-1 Prefix Modifier allowed` of a Gloam Ring. The
-/// game's words for it: such changes "are applied to the base limit imposed
-/// by the item's Rarity", so they count on Magic items as on Rare ones.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Allowed {
-    pub prefixes: i32,
-    pub suffixes: i32,
-}
-
-/// The bases whose implicit modifiers change it (Path of Building's data,
-/// 1.0.1): prefixes, then suffixes. For an item with no copy to read, as a
-/// new base in the simulator; a copy's own lines come first.
-const CHANGED: [(&str, i32, i32); 13] = [
-    ("Dusk Ring", 1, -1),
-    ("Gloam Ring", -1, 1),
-    ("Penumbra Ring", 2, -2),
-    ("Tenebrous Ring", -2, 2),
-    ("Dusk Amulet", 1, -1),
-    ("Gloam Amulet", -1, 1),
-    ("Penumbra Amulet", 2, -2),
-    ("Tenebrous Amulet", -2, 2),
-    ("Lament Amulet", -1, 0),
-    ("Portent Amulet", 0, -1),
-    ("Absent Amulet", -1, -1),
-    ("Twisted Amulet", -1, 0),
-    ("Distorted Amulet", 0, -1),
-];
-
-/// The bases whose implicit is `Bejewelled` (Path of Building's data,
-/// 1.0.1). The game's words for it: such items "have one or more Jewel
-/// Sockets and cannot gain Augment Sockets", so no Artificer's Orb works on
-/// them, though their class (two-handed swords) holds two.
-const BEJEWELLED: [&str; 4] = [
-    "Twilight Longsword",
-    "Montante",
-    "Ornate Longsword",
-    "Primordial Blade",
-];
-
-/// How many rune sockets an item of this class and base can hold.
-pub(super) fn most_sockets(class: &str, base: &str) -> u32 {
-    if BEJEWELLED.contains(&base) {
-        0
-    } else {
-        crate::socketables::max_sockets(class)
-    }
-}
+/// Kept with the other rules about items; the simulator adds what only it
+/// needs below (the runes in its own sockets, a side's slots by rarity).
+pub use crate::item_rules::Allowed;
 
 /// How many crafted modifiers "additional" lines allow (`Can have 1
 /// additional Crafted Modifier`, the rune Astrid's Creativity).
@@ -302,33 +258,6 @@ fn more_crafted(line: &str) -> Option<usize> {
 }
 
 impl Allowed {
-    pub fn of_base(name: &str) -> Allowed {
-        CHANGED.iter().find(|(base, ..)| *base == name).map_or_else(
-            Allowed::default,
-            |&(_, prefixes, suffixes)| Allowed { prefixes, suffixes },
-        )
-    }
-
-    /// What these lines change; `None` when none of them is about it.
-    pub fn of_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Allowed> {
-        let mut out: Option<Allowed> = None;
-        for line in lines {
-            let Some((n, what)) = line.trim().split_once(' ') else {
-                continue;
-            };
-            let Ok(n) = n.parse::<i32>() else { continue };
-            let (prefixes, suffixes) = match what {
-                "Prefix Modifier allowed" | "Prefix Modifiers allowed" => (n, 0),
-                "Suffix Modifier allowed" | "Suffix Modifiers allowed" => (0, n),
-                _ => continue,
-            };
-            let sum = out.get_or_insert_default();
-            sum.prefixes += prefixes;
-            sum.suffixes += suffixes;
-        }
-        out
-    }
-
     /// What the runes in an item's sockets change (Serle's Triumph: a suffix
     /// more), looked up among the few that change it.
     fn of_runes(s: &Sockets) -> Allowed {
@@ -361,16 +290,16 @@ impl Allowed {
 
     /// How many modifiers of side `a` an item of `rarity` holds.
     pub fn slots(self, a: Affix, rarity: Rarity) -> usize {
-        let most = match rarity {
+        // No jewels in the simulator.
+        let (prefixes, suffixes) = match rarity {
             Rarity::Normal | Rarity::Unique => return 0,
-            Rarity::Magic => pool::slots(false),
-            Rarity::Rare => pool::slots(true),
+            Rarity::Magic => self.room(affixes_a_side(false, false)),
+            Rarity::Rare => self.room(affixes_a_side(true, false)),
         };
-        let more = match a {
-            Affix::Prefix => self.prefixes,
-            Affix::Suffix => self.suffixes,
-        };
-        most.saturating_add_signed(more as isize)
+        match a {
+            Affix::Prefix => prefixes,
+            Affix::Suffix => suffixes,
+        }
     }
 }
 
@@ -384,8 +313,12 @@ pub struct Sockets {
     /// Its own sockets (as copied, or added by Artificer's Orbs); a Vaal
     /// Orb's are [`CraftItem::added_sockets`].
     pub own: u32,
-    /// The most its class holds: Artificer's Orbs stop there.
+    /// The most its class holds: Artificer's Orbs stop there. 0: no orb
+    /// gives it one.
     pub max: u32,
+    /// It has jewel sockets instead and takes no rune, as its copy says
+    /// (its base's name can't always tell: there are two Montantes).
+    pub bejewelled: bool,
     /// Its base's category in the socketables' list (`Bow`): what fits.
     pub category: Option<String>,
     /// What's in each socket, in order (`None`: empty). Shorter than the

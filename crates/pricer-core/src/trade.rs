@@ -806,6 +806,14 @@ pub struct FetchedItem {
     pub extended: Option<Extended>,
 }
 
+impl FetchedItem {
+    /// Whether nothing can be changed on it any more
+    /// ([`crate::item_rules::is_finished`]).
+    pub fn finished(&self) -> bool {
+        crate::item_rules::is_finished(self.corrupted, self.mirrored, self.sanctified, false)
+    }
+}
+
 /// What the trade site works out about an item: a weapon's damage per
 /// second, an armour piece's defences.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]

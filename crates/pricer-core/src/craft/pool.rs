@@ -83,14 +83,6 @@ pub struct ItemMod {
     pub forge: Option<super::forge::Mark>,
 }
 
-/// Affix slots before the item's own changes ([`super::orbs::Allowed`]):
-/// magic items have one of each, rare items three (the game's limits for
-/// gear; jewels and others aren't simulated). What a given item has room
-/// for is [`super::orbs::CraftItem::slots`].
-pub fn slots(rare: bool) -> usize {
-    if rare { 3 } else { 1 }
-}
-
 /// `entries` as a currency with a Minimum Modifier Level leaves them, by the
 /// game's words for it: modifiers "are at least this level or higher,
 /// except if a specific Modifier type would be excluded entirely from being

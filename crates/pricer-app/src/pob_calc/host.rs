@@ -165,6 +165,7 @@ pub fn host(dir: &Path) -> Result<()> {
     install_anoints(&lua).map_err(|e| anyhow!("the anoints: {e}"))?;
     install_search_parts(&lua).map_err(|e| anyhow!("the search's parts: {e}"))?;
     install_gem_lists(&lua).map_err(|e| anyhow!("the gem lists: {e}"))?;
+    install_item_rules(&lua).map_err(|e| anyhow!("the item rules: {e}"))?;
     lua.load(DRIVER)
         .set_name("=poe2-pricer-driver")
         .exec()
@@ -183,6 +184,50 @@ fn install_search_parts(lua: &mlua::Lua) -> mlua::Result<()> {
         lua.globals().set(global, module)?;
     }
     Ok(())
+}
+
+/// `POE2_PRICER_RULES`: [`pricer_core::item_rules`] itself, for the driver to
+/// ask. The functions and not their tables, so that there is nothing on the
+/// Lua side to keep the same.
+fn install_item_rules(lua: &mlua::Lua) -> mlua::Result<()> {
+    use pricer_core::item_rules;
+    fn lines(implicits: &[String]) -> impl Iterator<Item = &str> {
+        implicits.iter().map(String::as_str)
+    }
+    let rules = lua.create_table()?;
+    rules.set(
+        "rune_sockets",
+        lua.create_function(|_, (kind, base, own): (String, String, Vec<String>)| {
+            Ok(item_rules::rune_sockets(&kind, &base, lines(&own)))
+        })?,
+    )?;
+    rules.set(
+        "is_bejewelled",
+        lua.create_function(|_, (base, own): (String, Vec<String>)| {
+            Ok(item_rules::is_bejewelled(&base, lines(&own)))
+        })?,
+    )?;
+    rules.set(
+        "finished",
+        lua.create_function(|_, (corrupted, mirrored, sanctified)| {
+            Ok(item_rules::is_finished(
+                corrupted, mirrored, sanctified, false,
+            ))
+        })?,
+    )?;
+    // How many prefixes and suffixes a Rare item (no jewel) holds.
+    rules.set(
+        "rare_room",
+        lua.create_function(|_, own: Vec<String>| {
+            let changed = item_rules::Allowed::of_lines(lines(&own)).unwrap_or_default();
+            Ok(changed.room(item_rules::affixes_a_side(true, false)))
+        })?,
+    )?;
+    rules.set(
+        "kalguuran_supports",
+        lua.create_function(|_, level: f64| Ok(item_rules::kalguuran_supports(level as u32)))?,
+    )?;
+    lua.globals().set("POE2_PRICER_RULES", rules)
 }
 
 /// `POE2_PRICER_KALGUURAN_SUPPORTS`: the supports the game counts towards its

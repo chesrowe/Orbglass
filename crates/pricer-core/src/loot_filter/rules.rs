@@ -55,7 +55,7 @@ pub const EQUIPMENT_CLASSES: &[&str] = &[
 ];
 /// Exceptional bases: their socket classes and quality live in
 /// `exceptional.rs` (one place, our scan uses them too).
-use super::exceptional::{Kind, QUALITY_MIN, THREE_SOCKET_CLASSES, TWO_SOCKET_CLASSES};
+use super::exceptional::{Kind, QUALITY_MIN, classes_with_sockets};
 
 /// Entries the filter knows by their class rather than a base type.
 const CLASS_ONLY: &[(&str, &str)] = &[("expedition logbook", "Expedition Logbook")];
@@ -1066,13 +1066,13 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
         b.rule(
             "Show",
             &unpriced("Sockets >= 2".into()),
-            Some(("Class", &strings(TWO_SOCKET_CLASSES))),
+            Some(("Class", &strings(&classes_with_sockets(1)))),
             Some(&s.look(Drop::Unpriced)),
         );
         b.rule(
             "Show",
             &unpriced("Sockets >= 3".into()),
-            Some(("Class", &strings(THREE_SOCKET_CLASSES))),
+            Some(("Class", &strings(&classes_with_sockets(2)))),
             Some(&s.look(Drop::Unpriced)),
         );
         b.rule(

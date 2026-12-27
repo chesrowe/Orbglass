@@ -133,6 +133,19 @@ pub struct Flags {
     pub cannot_use: bool,
 }
 
+impl Flags {
+    /// Whether nothing can be changed on it any more
+    /// ([`crate::item_rules::is_finished`]).
+    pub fn finished(&self) -> bool {
+        crate::item_rules::is_finished(
+            self.corrupted,
+            self.mirrored,
+            self.sanctified,
+            self.unmodifiable,
+        )
+    }
+}
+
 /// The item's property lines.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Properties {
