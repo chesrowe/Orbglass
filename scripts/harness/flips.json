@@ -1,5 +1,5 @@
 {
-  "about": "The Market's Flips tab: off, it sends nothing; ticked, it waits for the most to spend, then finds the made-up site's cheap ring, with what to sell it for and what the others ask. One put away stays away though the looks go on. The Currency list has the item cheaper in one currency than another pays, and the rate off its week, from poe.ninja alone.",
+  "about": "The Market's Flips tab: off, it sends nothing; ticked, it waits for the most to spend, then finds the made-up site's cheap ring, with what to sell it for and what the others ask. One put away stays away though the looks go on. The Currency list has the item cheaper in one currency than another pays, in whole orbs (one sold for 3.1 divines brings 3), and the rate off its week, from poe.ninja alone.",
   "steps": [
     {"market": "Flips"},
     {"wait": "ready"},
@@ -27,7 +27,11 @@
     {"expect_state": {"path": "/market/flips/finds", "equals": []}},
     {"click": "Currency exchange"},
     {"wait_for": "Perfect Chaos Orb"},
-    {"expect_text": "+18%"},
+    {"expect_text": "Buy 1 for"},
+    {"expect_text": "then sell 1 for"},
+    {"expect_text": "+14%"},
+    {"expect_state": {"path": "/market/flips/currency/gaps/0/lot/pay/amount", "equals": 10379.0}},
+    {"expect_state": {"path": "/market/flips/currency/gaps/0/lot/get/amount", "equals": 3.0}},
     {"expect_text": "+25%"},
     {"expect_state": {"path": "/market/flips/currency/gaps/0/buy/currency", "equals": "exalted"}},
     {"expect_state": {"path": "/market/flips/currency/moves/0/id", "equals": "chaos"}},

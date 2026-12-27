@@ -610,8 +610,12 @@ of the game's screen when it finds one, in town or your hideout only, with
 - **x** puts a find away; the rest stay listed for two hours.
 
 **Currency exchange.** What costs less in one currency than another pays for
-it (such as an omen bought with exalted and sold for divines), and what
-trades well off its average for the week. A gap that is only there because the
+it (such as an omen bought with exalted and sold for divines), in whole
+numbers you can type into the exchange: "Buy 23 for 812 exalted, then sell 23
+for 3 divine, to make about 100 exalted". The profit is worked out from those
+amounts, and what pays only in fractions is left out. A flip never costs more
+than the most you'd spend, or takes over a quarter of what's traded in a day.
+Below that is what trades well off its average for the week. A gap that is only there because the
 divine has just risen or fallen isn't listed. The rates are poe.ninja's, up to an
 hour old: check them on the exchange in the game, which also takes a fee in
 gold.
