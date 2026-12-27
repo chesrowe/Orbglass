@@ -315,8 +315,10 @@ impl AskWindow {
             "question": {
                 "items": item_names(&self.pasted),
                 "scrolls": self.question.more() > 1.0,
-                "at_top": self.question.down < 1.0,
-                "at_end": self.question.down > self.question.more() - 1.0,
+                // How much is out of sight above and below, in points. The
+                // numbers, so that a failed check says how far off it was.
+                "above": self.question.down.round(),
+                "below": (self.question.more() - self.question.down).max(0.0).round(),
             },
             "card": self.asked.as_ref().map(|a| match &a.card {
                 Card::Build { preview, .. } => json!({ "kind": "build", "lines": preview.lines, "effects": preview.effects }),
@@ -1483,7 +1485,11 @@ fn question_box(ui: &mut Ui, w: &mut AskWindow, height: f32) -> egui::Response {
                 // The room below the chat is what it was last frame: without
                 // this the box could never grow past it.
                 .min_scrolled_height(tallest)
-                .auto_shrink([false, true]);
+                .auto_shrink([false, true])
+                // What is being typed is mostly at the end: at the end, the
+                // box stays there as the text grows, without waiting for
+                // egui's glide to the cursor.
+                .stick_to_bottom(true);
             // A solid bar, there whenever the question is longer than the box:
             // egui's usual one hides until pointed at, and nothing else says
             // that there's more.
