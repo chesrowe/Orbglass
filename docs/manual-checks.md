@@ -1226,6 +1226,9 @@ Its list is a tab of Progress, beside the Road to 100.
 
 ### Character window (PoB's sidebar)
 
+- [ ] (Harness, `sheet_window`) With the stats beside My character's tabs
+      there is no second window of them; the arrow opens one, and closing it
+      puts them back beside the tabs.
 - [ ] With the game open and Next passives ranking by a skill rotation
       (the passive tree window says it is working), open the Character
       window: its numbers come within a few seconds. A second

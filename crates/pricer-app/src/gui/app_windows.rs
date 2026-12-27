@@ -644,8 +644,12 @@ impl App {
             self.follow_build(mark, |a| (&mut a.sheet, &mut a.sheet_build));
         }
         self.send_asks(|a| (&mut a.sheet, &mut a.sheet_build));
-        // A preview or harness run shows it in the panel.
-        if !self.sheet.open || self.in_panel() {
+        // A preview or harness run shows it in the panel. `open` alone isn't
+        // enough: it is also open beside My character's tabs, where
+        // `sheet_side` draws it. A window of its own came up besides then,
+        // and its close button put back what was never taken out, so it
+        // stayed (Ches, 2026-12-27).
+        if !self.sheet.open || !self.sheet_out || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Sheet, None, |app, ui| {
