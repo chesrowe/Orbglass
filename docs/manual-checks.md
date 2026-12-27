@@ -1430,7 +1430,9 @@ Its list is a tab of Progress, beside the Road to 100.
       by itself (new)" on, a map boss's fight starts at the first hit (not
       while it talks) and stops at the kill, and is listed once "Map
       Completed" shows. Compare three with a recording: each within half a
-      second. Another unique killed in the map isn't listed. The game runs
+      second. Another unique killed in the map isn't listed, before the
+      boss or after it. A poisoned boss (green bar) is timed to its death. A
+      kill with the inventory open is listed once it's closed. The game runs
       as smoothly as with it off, and the log has no "a look at the boss's
       bar is slow". With HDR on, too.
 - [ ] Opening Blows (2026-12-22): in the Skill rotation tab with

@@ -14,10 +14,18 @@
 //!   it (Ches's rule, 2026-12-26). A pinnacle boss's arena is a map too and
 //!   shows the notice as well (the Arbiter of Ash's does).
 //!
-//! Where the two are was measured on paused videos of 3840x2160, 2560x1440
-//! and 3440x1440 screens (2026-12-26): the game sizes its interface by the
-//! screen's *height* and keeps these in the middle, so no table of
-//! resolutions is needed.
+//! - The list of the map's objectives, under the small map at the right, says
+//!   "Map Completed" too (Ches, 2026-12-27). It does so in the same half
+//!   second as the bar goes, before the notice is there, and it stays. So it
+//!   is the surer sign: a quest's own notice can take the big one's place
+//!   (the Arbiter of Divinity's says "Speak to Doryani"). But because it
+//!   stays, it says nothing of a fight that began after it: such a unique
+//!   isn't the map's boss ([`Watch::skip`]).
+//!
+//! Where they are was measured on paused videos of 3840x2160, 2560x1440,
+//! 1920x1080 and 3440x1440 screens (2026-12-26 and 27): the game sizes its
+//! interface by the screen's *height* and keeps it in the middle or at a
+//! side, so no table of resolutions is needed.
 //!
 //! The pictures are taken by the app (`boss_watch.rs` there), a few a
 //! second; here is only what they mean.
@@ -35,8 +43,13 @@ pub struct Spot {
 
 /// Half the bar's inside, as a part of the screen's height.
 const BAR_HALF: f64 = 0.3385;
-/// The bar's inside from top to bottom, its shaded edges left out.
+/// The bar's inside from top to bottom, its shaded edges left out, as it was
+/// before 1.0 (videos of May and August 2026). Still looked at: what moved it
+/// isn't known, so it may yet be there on somebody's screen.
 const BAR_ROWS: (f64, f64) = (0.044, 0.065);
+/// The same since 1.0 (three videos of December 2026, at three sizes). Only
+/// its middle: a boss's energy shield is drawn as a blue edge along the top.
+const RAISED_BAR_ROWS: (f64, f64) = (0.028, 0.038);
 
 /// Half the width the notice is looked for in. Wider than its words, which
 /// are all that's read.
@@ -44,6 +57,14 @@ const NOTICE_HALF: f64 = 0.30;
 /// From top to bottom: it sits at 0.78 of the height, and at 0.70 with a
 /// controller, whose skill bar is in the middle.
 const NOTICE_ROWS: (f64, f64) = (0.64, 0.86);
+
+/// How far the list of objectives reaches from the screen's right side.
+const LIST_WIDTH: f64 = 0.32;
+/// From top to bottom. Its line is at 0.31 of the height under the small
+/// map (0.33 with the gold shown too), at 0.27 with the large map open, and
+/// at 0.47 and lower when that lists the map's modifiers. Then "Map
+/// Complete" also stands above them, at 0.18.
+const LIST_ROWS: (f64, f64) = (0.16, 0.62);
 
 fn spot(width: i32, height: i32, half: f64, rows: (f64, f64)) -> Spot {
     let h = f64::from(height);
@@ -62,6 +83,32 @@ fn spot(width: i32, height: i32, half: f64, rows: (f64, f64)) -> Spot {
 /// Where the inside of a boss's bar is on a screen of this size.
 pub fn bar_spot(width: i32, height: i32) -> Spot {
     spot(width, height, BAR_HALF, BAR_ROWS)
+}
+
+/// The part of the screen that has a boss's bar in it, in either of its two
+/// places ([`life_in_bars`]): one picture, as each costs the game a moment.
+pub fn bars_spot(width: i32, height: i32) -> Spot {
+    spot(width, height, BAR_HALF, (RAISED_BAR_ROWS.0, BAR_ROWS.1))
+}
+
+/// How much of the boss's life is left, read off a picture of [`bars_spot`]:
+/// rows of `width` RGBA pixels. None when there's no bar.
+pub fn life_in_bars(width: usize, rgba: &[u8]) -> Option<f64> {
+    let height = rgba.len() / (width * 4).max(1);
+    let (top, bottom) = (RAISED_BAR_ROWS.0, BAR_ROWS.1);
+    [RAISED_BAR_ROWS, BAR_ROWS].iter().find_map(|rows| {
+        let at = |row: f64| ((row - top) / (bottom - top) * height as f64).round() as usize;
+        life_left(width, &rgba[at(rows.0) * width * 4..at(rows.1) * width * 4])
+    })
+}
+
+/// Where the list of the map's objectives is: at the right.
+pub fn list_spot(width: i32, height: i32) -> Spot {
+    let list = spot(width, height, LIST_WIDTH / 2.0, LIST_ROWS);
+    Spot {
+        x: width - list.width,
+        ..list
+    }
 }
 
 /// Where the "Map Completed" notice comes up.
@@ -83,8 +130,12 @@ const SURE: f64 = 0.9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Column {
-    /// Life left: dark red.
+    /// Life left: red, or green where poison is about to take it (since 1.0
+    /// the bar shows that; on a poison character most of it is green).
     Life,
+    /// Life left that something else is about to take: a dark, blotched red
+    /// between two bright edges.
+    Fading,
     /// Life gone: nearly black.
     Gone,
     Other,
@@ -93,9 +144,13 @@ enum Column {
 fn column(rgb: [f32; 3]) -> Column {
     let [r, g, b] = rgb;
     // The red is far from grey: a brown or orange scene seen where the bar
-    // would be has a good deal of green in it.
-    if r > 50.0 && r > 2.0 * g && r > 2.0 * b {
+    // would be has a good deal of green in it. The poison's green has next
+    // to no blue, which leaves have.
+    let red = r > 2.0 * g && r > 2.0 * b;
+    if (red && r > 50.0) || (g > 30.0 && g > r && g > 3.0 * b) {
         Column::Life
+    } else if red && r > 8.0 {
+        Column::Fading
     } else if r < 40.0 && g < 40.0 && b < 40.0 {
         Column::Gone
     } else {
@@ -103,12 +158,15 @@ fn column(rgb: [f32; 3]) -> Column {
     }
 }
 
-/// How much of the boss's life is left (0 to 1), read off a picture of
-/// [`bar_spot`]: rows of `width` RGBA pixels. None when there's no such bar
+/// How many columns the boss's name covers at the least, seen on black.
+const NAME_AT_LEAST: usize = 3;
+
+/// How much of the boss's life is left (0 to 1), read off a picture of the
+/// bar's inside: rows of `width` RGBA pixels. None when there's no such bar
 /// in it.
 ///
 /// Careful rather than keen: a dark scene is as black as an empty bar, and
-/// something red can be anywhere. So a bar has red from its left end on,
+/// something red can be anywhere. So a bar has colour from its left end on,
 /// then black to its right end, and nothing else but the name.
 pub fn life_left(width: usize, rgba: &[u8]) -> Option<f64> {
     if width < COLUMNS || rgba.len() < width * 4 {
@@ -136,35 +194,65 @@ pub fn life_left(width: usize, rgba: &[u8]) -> Option<f64> {
     if !columns[..2].contains(&Column::Life) {
         return None;
     }
-    let left = columns.iter().rposition(|c| *c == Column::Life)? + 1;
+    // Where the colour ends is where most columns are what they should be on
+    // both sides of it. Not simply the last coloured one: a letter of the
+    // name on black, or the frame's edge, can pass for life.
     let outside = || (0..COLUMNS).filter(|c| !NAME.contains(c));
-    let fits = outside()
-        .filter(|&c| {
-            let want = if c < left { Column::Life } else { Column::Gone };
-            columns[c] == want
-        })
-        .count();
-    if (fits as f64) < SURE * outside().count() as f64 {
+    let fits = |left: usize| {
+        outside()
+            .filter(|&c| match columns[c] {
+                Column::Life | Column::Fading => c < left,
+                Column::Gone => c >= left,
+                Column::Other => false,
+            })
+            .count()
+    };
+    // The first of equals: past it are only columns that are neither.
+    let mut left = 1;
+    for end in 2..=COLUMNS {
+        if fits(end) > fits(left) {
+            left = end;
+        }
+    }
+    if (fits(left) as f64) < SURE * outside().count() as f64 {
         return None;
     }
-    // The end of the red has to be seen, not guessed: behind something, the
-    // life would look lower than it is, and a full bar like the first hit.
-    // (Under the name it can't always be; a few columns matter less there.)
-    // One column in between can be neither: the red ends inside it.
+    if left == NAME.start && columns[NAME.end] == Column::Gone {
+        // It may end anywhere under the name, to a letter or so.
+        let under = columns[NAME].iter().rposition(|c| *c == Column::Life);
+        left += under.map_or(0, |c| c + 1);
+    } else if !columns[left.saturating_sub(2)..left].contains(&Column::Life) {
+        // What fades ends in a bright edge; a dark red scene doesn't.
+        return None;
+    }
+    // The end of the colour has to be seen, not guessed: behind something,
+    // the life would look lower than it is, and a full bar like the first
+    // hit. (Under the name it can't always be; a few columns matter less
+    // there.) One column in between can be neither: the life ends inside it.
     if !NAME.contains(&left)
         && columns.get(left) == Some(&Column::Other)
         && columns.get(left + 1) == Some(&Column::Other)
     {
         return None;
     }
+    // Every boss has a name: without one, it's a dark scene with something
+    // red in it.
+    if left <= NAME.start {
+        let name = columns[NAME].iter().filter(|c| **c != Column::Gone);
+        if name.count() < NAME_AT_LEAST {
+            return None;
+        }
+    }
     Some(left as f64 / COLUMNS as f64)
 }
 
-/// Whether a line of text read off [`notice_spot`] is the notice. The text
-/// reading takes a letter for another now and then, so two may be wrong.
+/// Whether a line of text read off [`notice_spot`] or [`list_spot`] says that
+/// the map is completed ("Map Complete" is what the large map's own lines
+/// say). The text reading takes a letter for another now and then, so two may
+/// be wrong.
 /// English only, as every text the app reads off the game.
 pub fn says_completed(line: &str) -> bool {
-    const WORDS: &[u8] = b"mapcompleted";
+    const WORDS: &[u8] = b"mapcomplete";
     let letters: Vec<u8> = line
         .bytes()
         .filter(u8::is_ascii_alphanumeric)
@@ -192,6 +280,12 @@ const NOTICE_WITHIN: Duration = Duration::from_secs(5);
 /// is dead, or was left behind. Long enough for a boss that hides between
 /// two phases of its fight.
 const GIVEN_UP: Duration = Duration::from_secs(30);
+
+/// A fight counts if the list says "Map Completed" within this time of the bar
+/// going. Longer than for the notice, as it stays: it's still there once the
+/// player closes a window that covered it. Not longer than [`GIVEN_UP`],
+/// when the fight is let go.
+const LISTED_WITHIN: Duration = GIVEN_UP;
 
 /// What a look at the bar changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,10 +380,16 @@ impl Watch {
             if at.saturating_duration_since(g) < NOTICE_WITHIN)
     }
 
-    /// The notice showed at `at`: when the boss died. None if no fight had
-    /// just ended.
+    /// Whether the list of objectives is still worth reading for this fight.
+    pub fn wants_list(&self, at: Instant) -> bool {
+        matches!(self.state, State::Fight { gone: Some(g), .. }
+            if at.saturating_duration_since(g) < LISTED_WITHIN)
+    }
+
+    /// The notice showed at `at`, or the list turned to "Map Completed" in
+    /// this fight: when the boss died. None if no fight had just ended.
     pub fn completed(&mut self, at: Instant) -> Option<Instant> {
-        if !self.wants_notice(at) {
+        if !self.wants_list(at) {
             return None;
         }
         let State::Fight { gone, .. } = std::mem::take(&mut self.state) else {
@@ -300,7 +400,8 @@ impl Watch {
 
     /// This fight is being timed by hand, or was: nothing until its bar has
     /// gone. Otherwise a kill noted a second early would start another
-    /// clock on the same boss, and count it twice.
+    /// clock on the same boss, and count it twice. Also for a fight that
+    /// began with the map already completed.
     pub fn skip(&mut self, at: Instant) {
         self.state = State::Skipped(at);
     }
@@ -391,6 +492,116 @@ mod tests {
         assert!(life_left(975, &[]).is_none());
     }
 
+    const POISON: [u8; 3] = [70, 94, 0];
+
+    /// What poison will take is still life, and is drawn green (since 1.0):
+    /// from the bar's right end, then all of it. The shares are a real
+    /// fight's.
+    #[test]
+    fn a_poisoned_bar_is_read_to_the_end_of_the_green() {
+        for (red, life) in [(0.92, 1.0), (0.64, 0.94), (0.33, 0.83), (0.0, 0.2)] {
+            let poisoned = picture(975, |x| {
+                let at = x as f64 / 975.0;
+                if (0.38..0.62).contains(&at) && x % 23 < 9 {
+                    NAME_GOLD
+                } else if at < red {
+                    RED
+                } else if at < life {
+                    POISON
+                } else {
+                    BLACK
+                }
+            });
+            let read = life_left(975, &poisoned).expect("a bar");
+            assert!((read - life).abs() < 0.015, "{red} {life} read {read}");
+        }
+    }
+
+    /// Other harm to come fades from red to blotched near-black, up to a
+    /// bright edge: that is where the life ends.
+    #[test]
+    fn a_fading_part_is_still_life() {
+        let faded = |life: f64, edge: bool| {
+            picture(975, move |x| {
+                let at = x as f64 / 975.0;
+                if (0.38..0.62).contains(&at) && x % 23 < 9 {
+                    NAME_GOLD
+                } else if at < 0.14 || (edge && at < life && at > life - 0.02) {
+                    [124, 12, 22]
+                } else if at < life {
+                    [if x / 20 % 2 == 0 { 45 } else { 13 }, 1, 3]
+                } else {
+                    BLACK
+                }
+            })
+        };
+        let read = life_left(975, &faded(0.31, true)).expect("a bar");
+        assert!((read - 0.31).abs() < 0.015, "{read}");
+        // A dark red cave with something bright at the bar's left end.
+        assert_eq!(life_left(975, &faded(1.0, false)), None);
+    }
+
+    /// The letters of a name on black aren't life, however red they look.
+    #[test]
+    fn the_name_is_not_taken_for_life() {
+        let low = picture(975, |x| match x {
+            0..100 => RED,
+            372..604 if x % 23 < 14 => [150, 60, 30],
+            _ => BLACK,
+        });
+        let read = life_left(975, &low).expect("a bar");
+        assert!((read - 100.0 / 975.0).abs() < 0.015, "{read}");
+        // No name, no boss.
+        let nameless = picture(975, |x| if x < 100 { RED } else { BLACK });
+        assert_eq!(life_left(975, &nameless), None);
+    }
+
+    /// The bar has been in two places; a picture of both is read either way.
+    #[test]
+    fn the_bar_is_found_in_either_place() {
+        for (width, height) in [(3840, 2160), (2560, 1440), (3440, 1440), (1920, 1080)] {
+            let s = bars_spot(width, height);
+            let (w, h) = (s.width as usize, f64::from(height));
+            for rows in [(0.021, 0.045), (0.041, 0.067)] {
+                let within = |y: usize| {
+                    let y = f64::from(s.y) + y as f64;
+                    (rows.0 * h..rows.1 * h).contains(&y)
+                };
+                let drawn = bar(w, 0.7);
+                let strip: Vec<u8> = (0..s.height as usize)
+                    .flat_map(|y| {
+                        if within(y) {
+                            drawn[..w * 4].to_vec()
+                        } else {
+                            [90, 84, 70, 255].repeat(w)
+                        }
+                    })
+                    .collect();
+                let read = life_in_bars(w, &strip).expect("a bar");
+                assert!((read - 0.7).abs() < 0.015, "{height} {rows:?}: {read}");
+            }
+            assert_eq!(life_in_bars(w, &[90, 84, 70, 255].repeat(w * 40)), None);
+        }
+        assert_eq!(life_in_bars(0, &[]), None);
+    }
+
+    /// Where the list's line was on paused videos, as parts of the height:
+    /// from its left end to the side, and how far down.
+    #[test]
+    fn the_list_is_at_the_right_on_every_screen() {
+        for (width, height) in [(3840, 2160), (2560, 1440), (3440, 1440), (1920, 1080)] {
+            let s = list_spot(width, height);
+            assert_eq!(s.x + s.width, width);
+            let h = f64::from(height);
+            assert!(f64::from(width - s.x) > 0.17 * h);
+            for down in [0.18, 0.265, 0.307, 0.333, 0.473] {
+                let y = down * h;
+                assert!(f64::from(s.y) < y - 0.01 * h);
+                assert!(f64::from(s.y + s.height) > y + 0.01 * h);
+            }
+        }
+    }
+
     /// Something over the bar's right end isn't the first hit.
     #[test]
     fn a_covered_end_is_not_a_hit() {
@@ -403,6 +614,11 @@ mod tests {
         assert!(says_completed("MAP COMPLETED"));
         assert!(says_completed("Map C0mpleted"));
         assert!(says_completed(". MAP COMPLETEO -"));
+        assert!(says_completed("+ Map Completed"));
+        assert!(says_completed("Map Complete"));
+        assert!(!says_completed("Map Objectives"));
+        assert!(!says_completed("Map Content"));
+        assert!(!says_completed("Defeat Hask, the Fallen Son"));
         assert!(!says_completed("Channel"));
         assert!(!says_completed("Waystone (Tier 15)"));
         assert!(!says_completed("Map"));
@@ -481,6 +697,24 @@ mod tests {
         assert_eq!(l.see(119, None), None);
         assert!(!l.watch.wants_notice(l.now()), "too late for a notice");
         assert_eq!(l.see(4, None), Some(Seen::Over));
+    }
+
+    /// The list stays, so it can tell late; not once the fight is let go.
+    #[test]
+    fn the_list_can_tell_after_the_notice_is_gone() {
+        let mut l = Looks::new();
+        l.see(2, Some(1.0));
+        l.see(4, Some(0.5));
+        assert!(!l.watch.wants_list(l.now()), "its bar is still up");
+        l.see(60, None);
+        assert!(!l.watch.wants_notice(l.now()) && l.watch.wants_list(l.now()));
+        let died = l.watch.completed(l.now()).unwrap();
+        assert_eq!(l.s(died), 1.375, "when the bar went, not when it was read");
+        l.see(2, Some(1.0));
+        l.see(4, Some(0.5));
+        l.see(130, None);
+        assert!(!l.watch.wants_list(l.now()));
+        assert_eq!(l.watch.completed(l.now()), None);
     }
 
     #[test]
