@@ -1829,3 +1829,45 @@ fn the_installed_pob_takes_an_item_at_its_own_quality() {
         "the worn crossbow is no change: {before} -> {after}"
     );
 }
+
+/// A skill change PoB refuses changes nothing. Audit, 2026-12-26: a new
+/// group for a gem PoB doesn't know (Ask Claude can name one wrong) left
+/// an empty group behind, and a group's change refused for its weapon set
+/// had already switched the group off. Neither had an undo step, and the
+/// next save wrote them.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_copy_of_pobs_source_changes_no_skill_when_the_edit_is_refused() {
+    use pricer_core::pob::Change;
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let mut calc = Calc::start(&pob, cache.path()).unwrap();
+    calc.load(&build).unwrap();
+    let before = calc.skills(None).unwrap();
+    let on = before.groups[0].enabled;
+    for change in [
+        Change::AddGem {
+            group: 0,
+            name: "No Such Gem".into(),
+            replace: None,
+        },
+        Change::Group {
+            group: 1,
+            enabled: Some(!on),
+            full_dps: None,
+            label: Some("Changed".into()),
+            weapon_sets: Some(vec![9]),
+        },
+    ] {
+        let refused = calc.edit(&change, None);
+        assert!(refused.is_err(), "{change:?}: {refused:?}");
+        let after = calc.skills(None).unwrap();
+        assert_eq!(after.groups.len(), before.groups.len(), "no stray group");
+        assert_eq!(after.groups[0].enabled, on, "still as it was");
+        assert_ne!(after.groups[0].own_label, "Changed");
+        assert_eq!(after.edits, before.edits, "no edit made");
+    }
+}

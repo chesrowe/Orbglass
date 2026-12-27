@@ -67,12 +67,17 @@ pub(super) fn prepare(
     let build = match c.load(&job.build) {
         Ok(b) => b.clone(),
         Err(e) => {
+            let no_memory = stopped::out_of_memory(&e);
             let e = format!("{e:#}");
             if !c.alive() {
                 *calc = None;
-                // The build stopped PoB (too long, or worse): not tried
-                // again until it's saved again.
-                if let Some(t) = modified {
+                if no_memory {
+                    // The PC's doing, not the build's: tried again in a
+                    // while, as a helper that wouldn't start is.
+                    *failed = Some((install, std::time::Instant::now(), e.clone()));
+                } else if let Some(t) = modified {
+                    // The build stopped PoB (too long, or worse): not tried
+                    // again until it's saved again.
                     memo.bad_build = Some((job.build.clone(), t, install.clone(), e.clone()));
                 }
             }

@@ -80,13 +80,22 @@ struct Editor {
     /// words the list is narrowed by.
     anoints: Option<Result<ItemAnoints, String>>,
     anoint_find: String,
-    /// The base line the anoints were asked for (asked again when the
-    /// text is retyped as another base).
-    anoints_base: String,
+    /// The base line the three lists above were asked for: all are asked
+    /// for again when the text is retyped as another base.
+    lists_base: String,
+}
+
+/// An item sent to PoB and not answered about yet ([`Items::sent`]).
+enum Sent {
+    /// From the editor, as it was when Save was pressed.
+    Edited(Box<Editor>),
+    /// From the paste box, and the slot it was for.
+    Pasted { text: String, slot: String },
 }
 
 /// An item text's base line (PoB's third line: rarity, name, base), which
-/// says whether it can be anointed.
+/// says what mods it can have, what fits its sockets and whether it can be
+/// anointed.
 fn base_line(text: &str) -> String {
     text.lines().nth(2).unwrap_or("").trim().to_owned()
 }
@@ -121,6 +130,9 @@ pub struct Items {
     /// put it on.
     pasted: String,
     paste_slot: Option<String>,
+    /// What the last Save or "Put it on" sent, until PoB answers: PoB may
+    /// refuse it, and then it comes back to be put right.
+    sent: Option<Sent>,
     /// The item finder (PoB's uniques and bases): shown, what's searched,
     /// the answer and the search it's for, the one being worked out.
     db_shown: bool,
@@ -161,6 +173,7 @@ impl Items {
             mismatch: None,
             pasted: String::new(),
             paste_slot: None,
+            sent: None,
             db_shown: false,
             db_kind: DbKind::Uniques,
             db_find: String::new(),
@@ -204,6 +217,9 @@ impl Items {
     pub fn build_changed(&mut self, other_build: bool) {
         if other_build {
             self.editor = None;
+            // The same for one PoB hasn't answered about yet: it was for
+            // the old build, and must not open in the new one's window.
+            self.sent = None;
             self.asking_mods = None;
             self.asking_add = None;
             self.asking_runes = None;
@@ -244,6 +260,20 @@ impl Items {
         if self.about.asking() {
             return;
         }
+        // Not while one is on its way: it would be taken for the new base's.
+        if self.asking_mods.is_none()
+            && self.asking_runes.is_none()
+            && self.asking_anoints.is_none()
+            && let Some(ed) = self.editor.as_mut()
+        {
+            let base = base_line(&ed.text);
+            if ed.lists_base != base {
+                ed.lists_base = base;
+                ed.mods = None;
+                ed.runes = None;
+                ed.anoints = None;
+            }
+        }
         if let Some(ed) = &self.editor
             && ed.mods_shown
             && ed.mods.is_none()
@@ -264,18 +294,10 @@ impl Items {
             });
             self.asking_runes = Some((id, ed.id));
         }
-        if let Some(ed) = self.editor.as_mut()
-            && ed.anoints.is_some()
-            && self.asking_anoints.is_none()
-            && ed.anoints_base != base_line(&ed.text)
-        {
-            ed.anoints = None;
-        }
-        if let Some(ed) = self.editor.as_mut()
+        if let Some(ed) = &self.editor
             && ed.anoints.is_none()
             && self.asking_anoints.is_none()
         {
-            ed.anoints_base = base_line(&ed.text);
             let id = self.queue.ask(TraderAsk::ItemAnoints {
                 item: ed.text.trim().to_owned(),
             });
@@ -305,6 +327,38 @@ impl Items {
     pub fn edit_answered(&mut self, answer: &Result<TraderAnswer, String>) {
         self.editing = self.editing.saturating_sub(1);
         self.failed = answer.as_ref().err().cloned();
+        let sent = self.sent.take();
+        if self.failed.is_none() {
+            return;
+        }
+        // Refused: what was typed comes back, but never over something
+        // begun since.
+        match sent {
+            Some(Sent::Edited(ed)) if self.editor.is_none() => self.editor = Some(*ed),
+            Some(Sent::Pasted { text, slot }) if self.pasted.trim().is_empty() => {
+                self.pasted = text;
+                self.paste_slot = Some(slot);
+            }
+            _ => {}
+        }
+    }
+
+    /// The editor's item was sent to PoB: it closes, and is kept until PoB
+    /// has taken it (see [`Items::edit_answered`]).
+    fn saved(&mut self) {
+        self.sent = self.editor.take().map(|ed| Sent::Edited(Box::new(ed)));
+    }
+
+    /// The pasted item, to be worn in `slot`: its box empties for the next.
+    fn put_on(&mut self, slot: String) -> TraderAsk {
+        let item = self.pasted.trim().to_owned();
+        self.pasted.clear();
+        self.paste_slot = None;
+        self.sent = Some(Sent::Pasted {
+            text: item.clone(),
+            slot: slot.clone(),
+        });
+        TraderAsk::Edit(Change::Equip { slot, item })
     }
 
     /// The edited item's text written again by PoB (after a socket changed,
@@ -931,12 +985,7 @@ fn list(
                     .on_hover_text("Path of Building reads the item and wears it there")
                     .clicked()
                 {
-                    edits.push(TraderAsk::Edit(Change::Equip {
-                        slot: slot.clone(),
-                        item: it.pasted.trim().to_owned(),
-                    }));
-                    it.pasted.clear();
-                    it.paste_slot = None;
+                    edits.push(it.put_on(slot.clone()));
                 }
             });
             if pricer_core::pob_items::worn_nowhere(&it.pasted) {
@@ -1152,7 +1201,7 @@ fn editor_for(info: &ItemsInfo, id: u32) -> Option<Editor> {
         runes: None,
         anoints: None,
         anoint_find: String::new(),
-        anoints_base: String::new(),
+        lists_base: String::new(),
     })
 }
 
@@ -1243,6 +1292,7 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
     let picked = header.body_returned.flatten();
     let ed = it.editor.as_mut().expect("still editing");
     let key = text_key(ed.text.trim());
+    let mut save_it = false;
     let mut close = false;
     let mut hovered = false;
     ui.horizontal(|ui| {
@@ -1257,7 +1307,7 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
                 item: ed.text.trim().to_owned(),
                 slot: None,
             }));
-            close = true;
+            save_it = true;
         }
         if ui.button("Cancel").clicked() {
             close = true;
@@ -1280,6 +1330,9 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
     }
     if close {
         it.editor = None;
+    }
+    if save_it {
+        it.saved();
     }
     if socketed {
         it.rewrite();
@@ -1696,6 +1749,39 @@ fn mod_picker(ui: &mut Ui, ed: &mut Editor) -> Option<(String, String)> {
 mod tests {
     use super::*;
 
+    /// PoB refuses an item whose base line has a slip in it. The editor had
+    /// closed at Save, and all that was typed in it was gone with it.
+    #[test]
+    fn an_item_pob_refuses_comes_back_to_be_put_right() {
+        let mut w = Items::new();
+        w.editor = Some(editing(3, "Rarity: RARE\nHelmet\nHodo\nLots typed"));
+        w.saved();
+        w.editing = 1;
+        assert!(w.editor.is_none(), "closed while PoB reads it");
+        w.edit_answered(&Err("couldn't read the item".into()));
+        let back = w.editor.as_ref().expect("the editor is back");
+        assert!(back.text.ends_with("Lots typed"));
+        assert!(w.failed.is_some());
+
+        // The same for one pasted; not over what is pasted since.
+        w.editor = None;
+        w.pasted = "Rarity: RARE\nA ring".into();
+        w.paste_slot = Some("Ring 2".into());
+        w.put_on("Ring 2".into());
+        w.editing = 1;
+        w.edit_answered(&Err("couldn't read the item".into()));
+        assert_eq!(w.pasted, "Rarity: RARE\nA ring");
+        assert_eq!(w.paste_slot.as_deref(), Some("Ring 2"));
+
+        // Taken: nothing comes back at a later, other edit's failure.
+        w.put_on("Ring 2".into());
+        w.editing = 1;
+        w.edit_answered(&Ok(TraderAnswer::ItemText(String::new())));
+        w.editing = 1;
+        w.edit_answered(&Err("something else".into()));
+        assert_eq!(w.pasted, "");
+    }
+
     /// A tooltip still being worked out when the build changes is of the
     /// build before. Another build's items have the same numbers, so it
     /// would be shown for whatever item that build has in the slot.
@@ -1747,7 +1833,7 @@ mod tests {
             runes: None,
             anoints: None,
             anoint_find: String::new(),
-            anoints_base: String::new(),
+            lists_base: String::new(),
         }
     }
 
@@ -1764,5 +1850,46 @@ mod tests {
         assert!(w.editor.is_some(), "the same build: still being edited");
         w.build_changed(true);
         assert!(w.editor.is_none(), "an item of another build");
+    }
+
+    /// Audit (2026-12-26): only the anoints followed an item retyped as
+    /// another base. The mods to add and what fits its sockets stayed those
+    /// of the base it was opened as.
+    #[test]
+    fn an_item_retyped_as_another_base_gets_that_bases_lists() {
+        let mut w = Items::new();
+        w.editor = Some(editing(3, "Rarity: RARE\nMine\nLeather Hood"));
+        w.editor.as_mut().unwrap().mods_shown = true;
+        // Every list asked for is answered; what was asked for, by its kind.
+        let settle = |w: &mut Items| {
+            let mut asked = Vec::new();
+            for _ in 0..4 {
+                for (id, ask) in w.take_asks() {
+                    let (kind, answer) = match ask {
+                        TraderAsk::ItemMods { .. } => {
+                            ("mods", TraderAnswer::ItemMods(Default::default()))
+                        }
+                        TraderAsk::ItemRunes { .. } => {
+                            ("runes", TraderAnswer::ItemRunes(Default::default()))
+                        }
+                        TraderAsk::ItemAnoints { .. } => {
+                            ("anoints", TraderAnswer::ItemAnoints(Default::default()))
+                        }
+                        _ => continue,
+                    };
+                    asked.push(kind);
+                    w.answered(id, Ok(answer));
+                }
+            }
+            asked.sort_unstable();
+            asked
+        };
+        assert_eq!(settle(&mut w), ["anoints", "mods", "runes"]);
+        assert!(settle(&mut w).is_empty(), "known: not asked again");
+        // Another line changed: the same base.
+        w.editor.as_mut().unwrap().text = "Rarity: RARE\nYours\nLeather Hood".into();
+        assert!(settle(&mut w).is_empty());
+        w.editor.as_mut().unwrap().text = "Rarity: RARE\nYours\nRuby Ring".into();
+        assert_eq!(settle(&mut w), ["anoints", "mods", "runes"]);
     }
 }

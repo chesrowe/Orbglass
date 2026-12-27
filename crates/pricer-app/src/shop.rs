@@ -83,11 +83,21 @@ pub fn run(
             },
             now,
         );
+        let mut cost = 0;
         for (i, (listing, _)) in shop.listings.iter().enumerate() {
-            if i > 0 && !pause().is_zero() {
-                std::thread::sleep(pricer_core::kalguuran::PAUSE);
+            if i > 0 {
+                // A pause for each request the last item took, as the tab.
+                std::thread::sleep(pause() * u32::try_from(cost).unwrap_or(u32::MAX));
             }
-            match runtime.block_on(pricer.shop_worth(listing)) {
+            // The user's own price checks go first: wait for room besides
+            // one (once; if there is none even then, the check says so).
+            if let Err(NetError::RateLimited { retry_in }) = pricer.watch_room() {
+                std::thread::sleep(retry_in);
+            }
+            let before = pricer.requests_sent();
+            let priced = runtime.block_on(pricer.shop_worth(listing));
+            cost = pricer.requests_sent() - before;
+            match priced {
                 Ok((worth, url)) => kept.priced(&listing.id, worth, url, now),
                 Err(e) => {
                     failed.insert(listing.id.clone(), e.to_string());

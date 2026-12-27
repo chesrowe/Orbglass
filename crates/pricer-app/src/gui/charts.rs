@@ -258,9 +258,12 @@ fn pick(ui: &mut Ui, c: &mut ChartsTab, choices: &[Choice], waiting: usize) {
         |ui, search| {
             if waiting > 0 {
                 ui.label(
-                    RichText::new(format!("{waiting} more tabs to read..."))
-                        .small()
-                        .color(MUTED),
+                    RichText::new(format!(
+                        "{} to read...",
+                        pricer_core::words::count(waiting, "more tab")
+                    ))
+                    .small()
+                    .color(MUTED),
                 );
             }
             for (key, name) in choices {

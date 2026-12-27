@@ -126,6 +126,8 @@ pub enum ToUi {
     /// One of them priced: what it is worth, and its search's page.
     ShopPriced {
         id: String,
+        /// How many requests it took.
+        requests: u64,
         result: Result<(Option<pricer_core::shop::Worth>, Option<String>), NetError>,
     },
     /// A look of the flip finder: the watch as it is after it, and how it
@@ -711,17 +713,33 @@ impl Worker {
     }
 
     /// Prices one of the user's own listings, beside any check
-    /// (`gui::shop` decides when).
-    pub fn price_shop_item(self: &Arc<Self>, listing: Box<pricer_core::trade::FetchResult>) {
+    /// (`gui::shop` decides when). One the user didn't press for goes only
+    /// into room the limits have besides a whole price check: else
+    /// [`NetError::RateLimited`], with nothing sent.
+    pub fn price_shop_item(
+        self: &Arc<Self>,
+        listing: Box<pricer_core::trade::FetchResult>,
+        pressed: bool,
+    ) {
         let pricer = self.pricer();
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
-            let result = match pricer {
-                Ok(p) => p.shop_worth(&listing).await,
-                Err(message) => Err(NetError::NotReady(message)),
+            let (result, requests) = match pricer {
+                Ok(p) => {
+                    // A price check beside it counts too: all the more
+                    // reason to wait longer.
+                    let before = p.requests_sent();
+                    let result = match p.watch_room() {
+                        Err(e) if !pressed => Err(e),
+                        _ => p.shop_worth(&listing).await,
+                    };
+                    (result, p.requests_sent() - before)
+                }
+                Err(message) => (Err(NetError::NotReady(message)), 0),
             };
             worker.send(ToUi::ShopPriced {
                 id: listing.id,
+                requests,
                 result,
             });
         });
@@ -1025,13 +1043,15 @@ impl Worker {
     ) {
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
-            let message = match install(&contact_email, &release, exe).await {
-                Ok(()) => ToUi::Installed {
-                    version: release.tag_name,
-                    asked: true,
-                },
-                Err(e) => ToUi::InstallFailed(e),
-            };
+            let message =
+                match crate::self_update::download_and_install(&contact_email, &release, exe).await
+                {
+                    Ok(()) => ToUi::Installed {
+                        version: release.tag_name,
+                        asked: true,
+                    },
+                    Err(e) => ToUi::InstallFailed(e.to_string()),
+                };
             worker.send(message);
         });
     }
@@ -1141,7 +1161,10 @@ impl Worker {
                         tracing::info!(version = %release.tag_name, "a newer release has no program to install");
                         return true;
                     }
-                    match install(&contact, &release, exe).await {
+                    let tried =
+                        crate::self_update::download_and_install(&contact, &release, exe).await;
+                    let go_on = crate::self_update::looks_on(&tried);
+                    match tried {
                         Ok(()) => {
                             tracing::info!(version = %release.tag_name, "update installed; restarting when idle");
                             worker.send(ToUi::Installed {
@@ -1151,9 +1174,7 @@ impl Worker {
                         }
                         Err(e) => tracing::warn!(error = %e, version = %release.tag_name, "update not installed"),
                     }
-                    // Installed, or couldn't be (it would only be
-                    // downloaded again): either way, no more checks.
-                    false
+                    go_on
                 }
             },
         ));
@@ -1270,24 +1291,6 @@ fn point_item_art(store: &Mutex<ItemArt>, next: &Mutex<Option<String>>, game_dir
             *next.lock().unwrap_or_else(PoisonError::into_inner) = Some(game_dir.to_owned());
         }
     }
-}
-
-/// Downloads `release`'s program and puts it in `exe`'s place.
-async fn install(
-    contact_email: &str,
-    release: &pricer_core::update::Release,
-    exe: PathBuf,
-) -> Result<(), String> {
-    let asset = pricer_core::update::exe_asset(release)
-        .ok_or_else(|| format!("{} has no program to install", release.tag_name))?;
-    let program = pricer_net::update::download(contact_email, asset)
-        .await
-        .map_err(|e| e.to_string())?;
-    let shown = exe.display().to_string();
-    tokio::task::spawn_blocking(move || crate::self_update::install(&exe, &program))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("couldn't replace {shown}: {e}"))
 }
 
 async fn load_craft(

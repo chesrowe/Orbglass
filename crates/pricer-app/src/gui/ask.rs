@@ -572,14 +572,17 @@ impl AskWindow {
                 Some("That isn't an Anthropic key. It starts with sk-ant- and is about 100 characters long: copy all of it.".into());
             return;
         };
+        self.key_problem = None;
         if self.keep
             && let Err(e) = save_key(&self.key_file, &key)
         {
             tracing::warn!(error = %format!("{e:#}"), "the Claude key wasn't kept");
-            self.key_problem =
-                Some("The key works until the app closes: it couldn't be saved.".into());
-        } else {
-            self.key_problem = None;
+            // In the chat, not under the key's box: that screen closes now,
+            // as the key does work.
+            self.note(
+                "The key works until the app closes: it couldn't be saved.",
+                true,
+            );
         }
         self.key = Some(key);
         self.typed_key.clear();
@@ -1229,5 +1232,30 @@ mod tests {
         assert!(!w.state().to_string().contains("sk-ant"));
         w.forget_key();
         assert!(w.key.is_none() && !key_file(&cache).exists());
+    }
+
+    /// Audit (2026-12-26): a key that couldn't be written was used, with the
+    /// words saying it won't be kept put on the screen that had just closed.
+    /// The next start asked for the key again, unexplained.
+    #[test]
+    fn a_key_that_could_not_be_saved_says_so_in_the_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        // A folder where the file goes: it can't be written.
+        std::fs::create_dir_all(key_file(&cache)).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let mut w = AskWindow::new(PathBuf::new(), cache, true, runtime.handle().clone());
+        w.typed_key = KEY.into();
+        w.save_typed_key();
+        assert!(w.key.is_some() && !w.changing_key, "it works for now");
+        assert!(
+            w.entries.iter().any(|e| matches!(
+                e,
+                Entry::Note { text, bad: true, .. } if text.contains("couldn't be saved")
+            )),
+            "{}",
+            w.state()
+        );
+        assert!(w.key_problem.is_none(), "not left for the key screen");
     }
 }
