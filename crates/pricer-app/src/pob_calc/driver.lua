@@ -521,6 +521,36 @@ local function patch_PassiveSpec(class)
 	end
 end
 
+-- What an off hand can hold beside the main one, by the game's own words
+-- (its keyword texts, PoB's Data/KeywordPopups.lua), where PoB lets more
+-- through (0.28.1): "Claws can be Dual Wielded with another Claw, but cannot
+-- be combined with other equipped items in the off hand"; "Flails cannot be
+-- Dual Wielded" and nor can Spears (PoB knows it of a Spear in the off hand
+-- only); "you cannot Dual Wield two Sceptres". The Trader searched for
+-- shields to go with a claw, and the optimizer could plan them (audit,
+-- 2026-12-27). Put into PoB's own check, as everything asks that: the
+-- Trader, the optimizer, the Items window, and what PoB takes off when the
+-- main hand changes. It only ever refuses more, so a PoB that learns these
+-- rules is left as it is.
+local function patch_ItemsTab(class)
+	local valid = class.IsItemValidForSlot
+	class.IsItemValidForSlot = function(self, item, slotName, itemSet, ...)
+		local ok = valid(self, item, slotName, itemSet, ...)
+		-- (A jewel in the off hand's own socket isn't held.)
+		if not ok or not slotName:match("^Weapon 2") or item.type == "Jewel" or not item.base then return ok end
+		local set = itemSet or self.activeItemSet
+		local main = set[(slotName:gsub("^Weapon 2", "Weapon 1"))]
+		local held = main and self.items[main.selItemId or 0]
+		if not held or not held.base then return ok end
+		local a, b = held.base.type, item.base.type
+		if a == "Claw" or b == "Claw" then return a == b end
+		if a == "Sceptre" and b == "Sceptre" then return false end
+		local weapon = item.base.tags and item.base.tags.one_hand_weapon
+		if weapon and (a == "Flail" or a == "Spear" or b == "Flail" or b == "Spear") then return false end
+		return ok
+	end
+end
+
 function LoadModule(name, ...)
 	if not name:match("%.lua") then name = name .. ".lua" end
 	local func, err = loadfile(name)
@@ -535,6 +565,8 @@ function LoadModule(name, ...)
 		patch_ConfigTab(common.classes.ConfigTab)
 	elseif name == "Classes/Item.lua" and common.classes.Item then
 		patch_Item(common.classes.Item)
+	elseif name == "Classes/ItemsTab.lua" and common.classes.ItemsTab then
+		patch_ItemsTab(common.classes.ItemsTab)
 	elseif name == "Classes/PassiveSpec.lua" and common.classes.PassiveSpec then
 		patch_PassiveSpec(common.classes.PassiveSpec)
 	elseif name == "Data/SkillStatMap.lua" and type(r[1]) == "function" then
@@ -5578,6 +5610,61 @@ end
 -- rotation's scorer, below; ops.gems asks it about a gem).
 local heard
 
+-- What the game lets be socketed together, where PoB leaves it to the
+-- player. Asked by everything that suggests a support (the audit of
+-- 2026-12-27).
+local gem_rules = {}
+-- The Categories of a support: a skill takes one gem of each. A gem can have
+-- more than one (Burst Nova: "Additional Projectiles, Nova Projectiles"),
+-- which was read as a Category of its own until 2026-12-27, so such a gem
+-- was suggested beside ones it can't be with. (PoB then counts only the
+-- later of the two, so its numbers looked right.)
+function gem_rules.categories(gemData)
+	local list = {}
+	for c in (gemData.gemFamily or gemData.name):gmatch("[^,]+") do
+		list[(c:gsub("^%s+", ""))] = true
+	end
+	return list
+end
+-- The places in a group's list of the supports that `gemData` can't be
+-- beside. One: it can go in that gem's place. More: in none.
+function gem_rules.in_the_way(gemList, gemData)
+	local mine, places = gem_rules.categories(gemData), {}
+	for i, gem in ipairs(gemList) do
+		local gd = gem.gemData
+		if gd and gd.grantedEffect and gd.grantedEffect.support then
+			for c in pairs(gem_rules.categories(gd)) do
+				if mine[c] then places[#places + 1] = i break end
+			end
+		end
+	end
+	return places
+end
+-- "The number of Kalguuran Support Gems you can use is limited by your
+-- character level" (the game's words): from these levels on, one more each.
+gem_rules.KALGUURAN_LEVELS = { 1, 17, 33, 45, 65, 80 }
+-- Whether the character can use `gemData` with `leaving` (a gem, or nil)
+-- taken out for it. The gems are counted over every skill of the build. A
+-- build already over the limit may swap one for another, never add one.
+function gem_rules.allowed(b, gemData, leaving)
+	local kalguuran = POE2_PRICER_KALGUURAN_SUPPORTS or {}
+	if not kalguuran[gemData.name] then return true end
+	local out = leaving and leaving.gemData
+	if out and leaving.enabled and kalguuran[out.name] then return true end
+	local most, used = 0, 0
+	for _, level in ipairs(gem_rules.KALGUURAN_LEVELS) do
+		if (tonumber(b.characterLevel) or 100) >= level then most = most + 1 end
+	end
+	for _, group in ipairs(b.skillsTab.socketGroupList or {}) do
+		if group.enabled ~= false then
+			for _, gem in ipairs(group.gemList or {}) do
+				if gem.enabled and gem.gemData and kalguuran[gem.gemData.name] then used = used + 1 end
+			end
+		end
+	end
+	return used < most
+end
+
 -- The skill gem planner: the main skill's socket group, what each of its
 -- supports adds (the build worked out with it turned off), and each
 -- support gem that can support the skill, tried in each support's place
@@ -5622,9 +5709,6 @@ function ops.gems(req)
 		if ok and type(output) == "table" then return output end
 		return nil
 	end
-	local function family(gemData)
-		return gemData.gemFamily or gemData.name
-	end
 	local function level_of(gemData)
 		local ok, level = pcall(b.skillsTab.ProcessGemLevel, b.skillsTab, gemData)
 		if ok and tonumber(level) then return level end
@@ -5641,7 +5725,7 @@ function ops.gems(req)
 	for i, gem in ipairs(gemList) do
 		local gd = gem.gemData
 		if gd and gd.grantedEffect and gd.grantedEffect.support then
-			in_group[family(gd)] = i
+			in_group[gd] = true
 			local entry = { index = i, name = gd.name, enabled = gem.enabled and true or false,
 				lineage = gd.grantedEffect.isLineage and true or false, tags = gd.tagString }
 			if gem.enabled then
@@ -5690,13 +5774,19 @@ function ops.gems(req)
 				local ok, yes = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, active)
 				if ok and yes then supports_it = true break end
 			end
-			local own = in_group[family(gemData)]
-			-- A gem already there is what the supports list shows.
-			if supports_it and not (own and gemList[own].gemData == gemData) then
+			-- A gem already there is what the supports list shows. One the
+			-- game lets go nowhere here isn't listed.
+			local where = {}
+			if supports_it and not in_group[gemData] then
+				-- A gem of a category the group has can only take its place.
+				local own = gem_rules.in_the_way(gemList, gemData)
+				for _, t in ipairs(#own == 0 and targets or #own == 1 and own or {}) do
+					if gem_rules.allowed(b, gemData, gemList[t]) then where[#where + 1] = t end
+				end
+			end
+			if #where > 0 then
 				local level = level_of(gemData)
 				local tries = setmetatable({}, { __jsontype = "array" })
-				-- A gem of a family the group has can only take its place.
-				local where = own and { own } or targets
 				for _, t in ipairs(where) do
 					local old = gemList[t]
 					gemList[t] = {
@@ -8663,7 +8753,6 @@ function full_rage.optimize(req)
 		local actives = group.displaySkillList or {}
 		if not actives[1] then return false end
 		local candidates = W.gem_candidates(g)
-		local function family(gd) return gd.gemFamily or gd.name end
 		local new_gem = W.new_gem
 		local improved = false
 		-- A skill beside the main one goes through every gem once a search;
@@ -8674,12 +8763,11 @@ function full_rage.optimize(req)
 		local swap = false
 		for _ = 1, 24 do
 			if time_up() then break end
-			local places, families = {}, {}
+			local places = {}
 			for i, gem in ipairs(gemList) do
 				local gd = gem.gemData
-				if gd and gd.grantedEffect and gd.grantedEffect.support then
-					families[family(gd)] = i
-					if gem.enabled then places[#places + 1] = i end
+				if gd and gd.grantedEffect and gd.grantedEffect.support and gem.enabled then
+					places[#places + 1] = i
 				end
 			end
 			-- (Every gem but the skill's own takes a socket, one turned off
@@ -8720,10 +8808,12 @@ function full_rage.optimize(req)
 			end
 			for _, c in ipairs(shortlist or candidates) do
 				if time_up() then break end
-				local own = families[family(c.data)]
-				local where = own and { own } or places
+				-- In place of the one of its category, if there is one; two
+				-- in the way, and it can't be had with either.
+				local own = gem_rules.in_the_way(gemList, c.data)
+				local where = #own == 0 and places or #own == 1 and own or {}
 				for _, t in ipairs(where) do
-					if not gemList[t] or gemList[t].gemData ~= c.data then
+					if (not gemList[t] or gemList[t].gemData ~= c.data) and gem_rules.allowed(b, c.data, gemList[t]) then
 						try(c, t, not c.wide)
 					end
 				end
@@ -9655,7 +9745,7 @@ function full_rage.optimize(req)
 	-- Rare items: for each slot, the bases a rare can be on (the one worn,
 	-- and the best of each kind the character can wear), each filled one
 	-- mod at a time with the base's own prefixes and suffixes (three of
-	-- each, one of a family, as the game rolls them), each at the highest
+	-- each on most, one of a family, as the game rolls them), each at the highest
 	-- tier the character can wear (an item asks for 80% of its highest
 	-- mod's level), rolled mid-range. What's added first is what the build
 	-- is short of (resistances, attributes... that must not drop), then
@@ -9807,6 +9897,21 @@ function full_rage.optimize(req)
 		end
 		return list
 	end
+	-- How many prefixes and suffixes a rare of this base holds: three of
+	-- each, but for the rings and amulets that change it (a Gloam Ring:
+	-- "-1 Prefix Modifier allowed", "+1 Suffix Modifier allowed"). Read from
+	-- the lines: what PoB keeps of them means one thing on an item it
+	-- crafts and another on the rest. (Three of each was taken for granted
+	-- until the audit of 2026-12-27: a rare on such a base could have one
+	-- that can't exist, and never the room it is worn for.)
+	function long_fns.rare_room(item)
+		local room = { Prefix = 3, Suffix = 3 }
+		for _, line in ipairs(item.implicitModLines or {}) do
+			local n, side = StripEscapes(line.line):match("^([%+%-]%d+) (%a+) Modifiers? allowed$")
+			if n and room[side] then room[side] = math.max(0, room[side] + tonumber(n)) end
+		end
+		return room
+	end
 	-- The best rare of a base for a slot, as PoB works it out, and its
 	-- output: mods added one at a time, the most needed first.
 	function long_fns.best_rare(slot, entry)
@@ -9815,19 +9920,19 @@ function full_rage.optimize(req)
 		if not W.fits(blank, name) then return nil end
 		local offer = long_fns.rare_offer(blank)
 		local picks, used = {}, {}
-		local counts = { Prefix = 0, Suffix = 0 }
+		local counts, room = { Prefix = 0, Suffix = 0 }, long_fns.rare_room(blank)
 		local out = calc({ repSlotName = name, repItem = blank })
 		if not out then return nil end
 		local at_short, at_score = shortfall(out), score(out)
 		local item = blank
 		local shortlist = nil
-		for _ = 1, 6 do
+		for _ = 1, room.Prefix + room.Suffix do
 			if time_up() then break end
 			local best, best_item, best_out, best_short, best_score
 			local ranked = {}
 			for _, m in ipairs(shortlist or offer) do
 				if time_up() then break end
-				if not used[m.mod.group] and counts[m.mod.type] < 3 then
+				if not used[m.mod.group] and counts[m.mod.type] < room[m.mod.type] then
 					picks[#picks + 1] = m
 					local candidate = rare_of(entry, picks)
 					picks[#picks] = nil
@@ -11075,11 +11180,8 @@ function full_rage.optimize(req)
 		local g, t = place.g, place.t
 		for _, c in ipairs(W.gem_candidates(g)) do
 			if time_up() then break end
-			local taken = false
-			for i, gem in ipairs(g.list) do
-				local gd = gem.gemData
-				if i ~= t and gd and (gd.gemFamily or gd.name) == (c.data.gemFamily or c.data.name) then taken = true end
-			end
+			local taken = not gem_rules.allowed(b, c.data, place.gem)
+			for _, i in ipairs(gem_rules.in_the_way(g.list, c.data)) do taken = taken or i ~= t end
 			-- (Only a gem of another colour can make up for anything: a
 			-- support adds to the attribute of its colour.)
 			if not taken and c.data.grantedEffect.color ~= place.gem.gemData.grantedEffect.color then

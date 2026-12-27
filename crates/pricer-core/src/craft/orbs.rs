@@ -174,7 +174,8 @@ pub enum Step {
     Remove,
     /// Rolls the values again: the person sets them.
     Reroll,
-    /// Fractures a modifier: the person picks one of [`CraftItem::removable`].
+    /// Fractures a modifier: the person picks one of
+    /// [`CraftItem::fracturable`].
     Fracture,
     /// Picks which of an essence's modifiers it adds (before it removes
     /// one, as that depends on it).
@@ -267,6 +268,38 @@ const CHANGED: [(&str, i32, i32); 13] = [
     ("Twisted Amulet", -1, 0),
     ("Distorted Amulet", 0, -1),
 ];
+
+/// The bases whose implicit is `Bejewelled` (Path of Building's data,
+/// 1.0.1). The game's words for it: such items "have one or more Jewel
+/// Sockets and cannot gain Augment Sockets", so no Artificer's Orb works on
+/// them, though their class (two-handed swords) holds two.
+const BEJEWELLED: [&str; 4] = [
+    "Twilight Longsword",
+    "Montante",
+    "Ornate Longsword",
+    "Primordial Blade",
+];
+
+/// How many rune sockets an item of this class and base can hold.
+pub(super) fn most_sockets(class: &str, base: &str) -> u32 {
+    if BEJEWELLED.contains(&base) {
+        0
+    } else {
+        crate::socketables::max_sockets(class)
+    }
+}
+
+/// How many crafted modifiers "additional" lines allow (`Can have 1
+/// additional Crafted Modifier`, the rune Astrid's Creativity).
+fn more_crafted(line: &str) -> Option<usize> {
+    let rest = line.trim().strip_prefix("Can have ")?;
+    let (n, what) = rest.split_once(' ')?;
+    matches!(
+        what,
+        "additional Crafted Modifier" | "additional Crafted Modifiers"
+    )
+    .then(|| n.parse().ok())?
+}
 
 impl Allowed {
     pub fn of_base(name: &str) -> Allowed {
@@ -547,11 +580,51 @@ impl CraftItem {
         self.mods.iter().any(|m| m.desecrated)
     }
 
-    /// The mods a step can remove or fracture: every one not fractured.
+    /// The mods a step can remove: every one not fractured.
     pub fn removable(&self) -> Vec<usize> {
         (0..self.mods.len())
             .filter(|&i| !self.mods[i].fractured)
             .collect()
+    }
+
+    /// The mods a Fracturing Orb can fracture. "Desecrated Modifiers cannot
+    /// be Fractured" (the game's words, for both), so not those, revealed or
+    /// not; they still count towards the four modifiers the orb asks for.
+    pub fn fracturable(&self) -> Vec<usize> {
+        let mut out = self.removable();
+        out.retain(|&i| !self.mods[i].desecrated);
+        out
+    }
+
+    /// How many crafted modifiers it can have: "An item can only have one"
+    /// (the game's words), and what the runes in it add to that.
+    pub fn crafted_slots(&self) -> usize {
+        // The few runes that add any, found once: the planner asks this
+        // thousands of times.
+        static RUNES: OnceLock<Vec<(&Socketable, &Effect, usize)>> = OnceLock::new();
+        let runes = RUNES.get_or_init(|| {
+            let effects = |s: &'static Socketable| s.effects.iter().map(move |e| (s, e));
+            crate::socketables::all()
+                .iter()
+                .flat_map(effects)
+                .filter_map(|(s, e)| Some((s, e, more_crafted(&e.text())?)))
+                .collect()
+        });
+        let category = self.sockets.category.as_deref().unwrap_or_default();
+        let mut more: usize = 0;
+        for name in self.sockets.filled.iter().flatten() {
+            more += runes
+                .iter()
+                .filter(|(rune, e, _)| rune.name == *name && e.fits(category))
+                .map(|(.., n)| n)
+                .sum::<usize>();
+        }
+        // A copy's line that no known rune explains.
+        if more == 0 {
+            let lines = self.sockets.other_lines.iter();
+            more = lines.filter_map(|l| more_crafted(l)).sum();
+        }
+        1 + more
     }
 
     /// The mods of the base's `pool` an Add step of `orb` can add now.

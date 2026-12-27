@@ -187,7 +187,7 @@ pub(super) enum BoneTakes {
 impl Session {
     pub fn new(mut item: CraftItem, base: BaseDef) -> Session {
         // What its class holds and takes, from its base.
-        item.sockets.max = crate::socketables::max_sockets(&base.class);
+        item.sockets.max = super::orbs::most_sockets(&base.class, &base.name);
         if let Some(c) = crate::items::index().category_of_base(&base.name) {
             item.sockets.category = Some(c.to_owned());
         }
@@ -353,8 +353,14 @@ impl Session {
         if self.item.rarity != rarity {
             return Err(format!("Needs a {} item", rarity_name(rarity)));
         }
-        if self.item.mods.iter().any(|m| m.crafted) {
-            return Err("The item already has a crafted modifier".into());
+        let crafted = self.item.mods.iter().filter(|m| m.crafted).count();
+        if crafted >= self.item.crafted_slots() {
+            return Err(match crafted {
+                1 => "The item already has a crafted modifier".into(),
+                // Only with a rune that allows another.
+                2 => "The item already has two crafted modifiers".into(),
+                n => format!("The item already has {n} crafted modifiers"),
+            });
         }
         let taken: Vec<&str> = self
             .item
@@ -665,10 +671,10 @@ impl Session {
     /// The mods the current step can pick: for a Remove, those the omens in
     /// use allow (a side; the lowest level), else every one not fractured.
     pub fn pick_candidates(&self, data: &CraftData) -> Vec<usize> {
-        let mut out = self.item.removable();
         if self.ask() != Ask::Remove {
-            return out;
+            return self.item.fracturable();
         }
+        let mut out = self.item.removable();
         if let Some(adds) = self
             .essence_use
             .as_ref()
@@ -778,6 +784,9 @@ impl Session {
             return Err("That mod is fractured".into());
         }
         if !self.pick_candidates(data).contains(&index) {
+            if ask == Ask::Fracture {
+                return Err("A desecrated modifier can't be fractured".into());
+            }
             return Err("The omens in use don't let that mod be removed".into());
         }
         let name = described(&self.item.mods[index]);
@@ -1361,9 +1370,13 @@ impl Session {
                     && match material.mark {
                         Mark::Forge(_) => true,
                         Mark::Blood(_) => m.affix == forge::BLOOD_SIDE,
+                        // It keeps the modifier and fractures it, which a
+                        // desecrated one can't be.
                         Mark::Upgrade => {
-                            m.id.as_deref()
-                                .is_some_and(|id| next_tier(id, pool).is_some())
+                            !m.desecrated
+                                && m.id
+                                    .as_deref()
+                                    .is_some_and(|id| next_tier(id, pool).is_some())
                         }
                     }
             })
@@ -2086,6 +2099,27 @@ mod tests {
         )
     }
 
+    /// "Bejewelled items have one or more Jewel Sockets and cannot gain
+    /// Augment Sockets" (the game's words): four two-handed swords.
+    #[test]
+    fn a_bejewelled_sword_gains_no_rune_socket() {
+        let (data, _, _) = setup();
+        let artificer = Orb::new(OrbKind::Artificer, Tier::Normal);
+        let sword = |name: &str| {
+            let mut s = session(&data);
+            s.item.base = name.into();
+            let base = BaseDef {
+                id: String::new(),
+                name: name.into(),
+                class: "Two Hand Swords".into(),
+                drop_level: 1,
+            };
+            Session::new(s.item, base).item.refuses(artificer, &data)
+        };
+        assert_eq!(sword("Iron Greatsword"), None);
+        assert!(sword("Twilight Longsword").is_some());
+    }
+
     #[test]
     fn artificers_orbs_add_sockets_up_to_the_class_s_limit() {
         let (data, coe, _) = setup();
@@ -2689,6 +2723,36 @@ mod tests {
         (def, e)
     }
 
+    /// "An item can only have one Crafted Modifier" (the game's words), but
+    /// the rune Astrid's Creativity: "Can have 1 additional Crafted
+    /// Modifier".
+    #[test]
+    fn a_rune_that_allows_a_second_crafted_modifier_lets_an_essence_add_it() {
+        let (data, coe, _, mut item) = omen_setup(&["Life1", "Fire1"]);
+        item.mods[1].crafted = true;
+        let mut s = Session::new(item, data.bases[0].clone());
+        let (_, perfect) = essence("PerfectEssenceOfCold", true, &["Cold1"]);
+        assert_eq!(
+            s.essence_mods(&perfect, &coe, &data).unwrap_err(),
+            "The item already has a crafted modifier"
+        );
+        // Known by its line, as a copy of an item may have it.
+        s.item.sockets.other_lines = vec!["Can have 1 additional Crafted Modifier".into()];
+        assert_eq!(s.essence_mods(&perfect, &coe, &data).unwrap(), ["Cold1"]);
+        // And by its name, put in here.
+        s.item.sockets.other_lines.clear();
+        s.item.sockets.own = 1;
+        s.item.sockets.category = Some("Dagger".into());
+        s.item.socket(0, "Astrid's Creativity");
+        assert_eq!(s.essence_mods(&perfect, &coe, &data).unwrap(), ["Cold1"]);
+        // One more, not any number.
+        s.item.mods[0].crafted = true;
+        assert_eq!(
+            s.essence_mods(&perfect, &coe, &data).unwrap_err(),
+            "The item already has two crafted modifiers"
+        );
+    }
+
     #[test]
     fn a_lesser_essence_makes_a_magic_item_rare_with_its_crafted_mod() {
         let (data, coe, d, mut item) = omen_setup(&["Life1"]);
@@ -3160,6 +3224,24 @@ mod corruption_and_desecration {
             .unwrap();
         assert!((78..=122).contains(&s.item.unique_lines[0].values[0]));
         assert!(s.item.corrupted);
+    }
+
+    /// "Desecrated Modifiers cannot be Fractured" (the game's words, on
+    /// both): neither the Unrevealed one nor what it is revealed as. It
+    /// still counts towards the four an item needs.
+    #[test]
+    fn a_desecrated_modifier_is_never_fractured() {
+        let (data, coe, _, mut item) = setup(&["Life1", "Mana1", "Str1", "Fire1"]);
+        let pool = pool_of(&data, &coe, &data.bases[0]);
+        item.mods[3].desecrated = true;
+        let mut s = Session::new(item, data.bases[0].clone());
+        s.use_orb(Orb::new(OrbKind::Fracturing, Tier::Normal), &data, &pool)
+            .unwrap();
+        assert_eq!(s.ask(), Ask::Fracture);
+        assert_eq!(s.pick_candidates(&data), [0, 1, 2]);
+        assert!(s.pick_mod(3, &data, &pool).is_err());
+        // It can still be removed, as any other.
+        assert_eq!(s.item.removable(), [0, 1, 2, 3]);
     }
 
     #[test]

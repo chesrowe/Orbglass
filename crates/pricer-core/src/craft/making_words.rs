@@ -2,8 +2,10 @@
 //! steps, what may come of it, and the names of what was asked for. The
 //! same kind of steps as the advisor's (`advisor_words.rs`).
 
+use super::abyss::Bone;
 use super::advisor::{Bench, Costs, Use};
 use super::advisor_words::{self as words, Picture, Step};
+use super::forge::Material;
 use super::kit::Kit;
 use super::making::{Branch, Goal, Next, Way};
 use super::orbs::{self, Rarity};
@@ -121,6 +123,28 @@ pub fn mights(way: &Way, goal: &Goal, kit: &Kit) -> Vec<Might> {
     out
 }
 
+/// The item levels a base to buy may have, in words. `least` is what the
+/// wanted modifiers were asked for at. Some of what the plan uses works on
+/// low items only (Gnawed bones and plain Forgemarks: level 64 at most), and
+/// "or more" sent the player to a base the plan then couldn't be followed on.
+fn levels(least: u32, uses: &[(String, f64)], kit: &Kit) -> String {
+    let most = uses
+        .iter()
+        .filter_map(|(name, _)| kit.data.currencies.iter().find(|c| c.name == *name))
+        .filter_map(|c| {
+            Bone::from_id(&c.id)
+                .and_then(Bone::max_item_level)
+                .or_else(|| Material::from_id(&c.id).and_then(Material::max_item_level))
+        })
+        .min();
+    match most {
+        None => format!("{least} or more"),
+        // (Never under `least`: the plan was made at that level.)
+        Some(most) if most <= least => least.to_string(),
+        Some(most) => format!("{least} to {most}"),
+    }
+}
+
 /// What to do now, step by step. `in_hand`: the player has an item on the
 /// way; else a Normal base is bought first. `key`: the price check hotkey.
 #[allow(clippy::too_many_arguments)]
@@ -145,8 +169,8 @@ pub fn steps(
             goal.base.name
         ),
         note: format!(
-            "White, without modifiers, item level {} or more: from your stash or the trade site.",
-            goal.item_level
+            "White, without modifiers, item level {}: from your stash or the trade site.",
+            levels(goal.item_level, &way.uses, kit)
         ),
         cost: Some(base_cost),
     };
@@ -316,6 +340,40 @@ mod tests {
         assert_eq!(mights[1].then, "do the same again");
         let (titles, _) = told(&session(&kit, Rarity::Rare, &["Chaos1"]), true);
         assert_eq!(titles, ["The ring is done"]);
+    }
+
+    /// Gnawed bones work on items of level 64 at most: a plan that uses one
+    /// must not send the player to buy a base of "item level 60 or more".
+    #[test]
+    fn a_base_for_low_level_currency_is_bought_low_enough() {
+        let mut kit = kit(&[("Chaos1", 100)]);
+        let currency = |id: &str, name: &str| crate::craft::CurrencyDef {
+            id: id.into(),
+            name: name.into(),
+            text: String::new(),
+        };
+        kit.data.currencies = vec![
+            currency(
+                "Metadata/Items/Currency/AbyssalBenchTicketJewelleryLow",
+                "Gnawed Collarbone",
+            ),
+            currency(
+                "Metadata/Items/Currency/AbyssalBenchTicketJewellery",
+                "Preserved Collarbone",
+            ),
+        ];
+        let uses = |names: &[&str]| -> Vec<(String, f64)> {
+            names.iter().map(|n| ((*n).to_owned(), 1.0)).collect()
+        };
+        assert_eq!(
+            levels(60, &uses(&["Preserved Collarbone"]), &kit),
+            "60 or more"
+        );
+        assert_eq!(
+            levels(60, &uses(&["Regal Orb", "Gnawed Collarbone"]), &kit),
+            "60 to 64"
+        );
+        assert_eq!(levels(64, &uses(&["Gnawed Collarbone"]), &kit), "64");
     }
 
     #[test]

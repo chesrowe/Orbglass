@@ -164,6 +164,7 @@ pub fn host(dir: &Path) -> Result<()> {
     install_patches(&lua).map_err(|e| anyhow!("the patches: {e}"))?;
     install_anoints(&lua).map_err(|e| anyhow!("the anoints: {e}"))?;
     install_search_parts(&lua).map_err(|e| anyhow!("the search's parts: {e}"))?;
+    install_gem_lists(&lua).map_err(|e| anyhow!("the gem lists: {e}"))?;
     lua.load(DRIVER)
         .set_name("=poe2-pricer-driver")
         .exec()
@@ -182,6 +183,19 @@ fn install_search_parts(lua: &mlua::Lua) -> mlua::Result<()> {
         lua.globals().set(global, module)?;
     }
     Ok(())
+}
+
+/// `POE2_PRICER_KALGUURAN_SUPPORTS`: the supports the game counts towards its
+/// "Kalguuran Support Gem Limit", by name. PoB's gem data doesn't tell them
+/// from the rest; the app's item list does.
+fn install_gem_lists(lua: &mlua::Lua) -> mlua::Result<()> {
+    let list = lua.create_table()?;
+    for name in pricer_core::kalguuran::names() {
+        if pricer_core::kalguuran::is_support(&name) {
+            list.set(name, true)?;
+        }
+    }
+    lua.globals().set("POE2_PRICER_KALGUURAN_SUPPORTS", list)
 }
 
 /// The patches, and the names of those turned off (from the environment

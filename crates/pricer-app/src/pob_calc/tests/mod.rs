@@ -5,6 +5,7 @@
 mod audit;
 mod audit_optimizer;
 mod edit;
+mod game_rules;
 mod import;
 mod long_search;
 mod mechanics;

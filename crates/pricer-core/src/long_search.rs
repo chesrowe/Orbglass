@@ -428,7 +428,10 @@ pub const HEARTBEAT_STALE: u64 = 300;
 ///
 /// 1: Giant's Blood isn't refunded under two two-handers (v0.1.242). 2: Spirit,
 /// skills and hands that go with an item, and the rest of the audit after it.
-pub const RULES: u32 = 2;
+/// 3: claws only with claws, no flail or spear beside another weapon, supports
+/// of two categories, the Kalguuran supports a level allows, and made-up rares
+/// with the room their base gives (2026-12-27).
+pub const RULES: u32 = 3;
 
 impl LongState {
     pub fn new(build: String, build_hash: String, ask: OptimizeRequest, now: u64) -> LongState {
