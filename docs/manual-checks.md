@@ -1339,6 +1339,10 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `rotation_replay`) Play the fight: it opens in the still
       picture's place and plays; Pause, the timeline, the speeds, Start
       over and Close; enemies that no longer die play the new fight.
+- [ ] (Harness, `rotation_replay_moves`) Play the fight with a skill set to
+      7 m: you stand 7 m from the boss as it is used.
+- [ ] In the game: Close Combat on a dagger strike counts nearly in full up
+      against an enemy (the app takes a dagger's 1.4 m reach as the distance).
 - [ ] Play the fight on your own build, on a loose pack with "Enemies die"
       on: it runs smoothly, the skills' and debuffs' pictures are the
       game's, dots turn green as poison spreads, and the packs die about as

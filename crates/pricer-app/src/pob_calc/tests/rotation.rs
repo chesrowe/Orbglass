@@ -189,6 +189,74 @@ fn a_rotation_step_has_its_own_distance() {
     );
 }
 
+/// A Strike nobody set a distance for is worked out at its weapon's range
+/// (a dagger's 1.4 m), what its gem sets off too: Close Combat II counted
+/// there for 18% of its 30%, at PoB's 2 metres (Ches, 2026-12-27). The
+/// Configuration's own distance wins, and is still empty afterwards.
+#[test]
+#[ignore]
+fn a_strike_is_worked_out_at_its_weapons_range() {
+    use pricer_core::rotation::{ENEMY_DISTANCE, Settings, StepAsk};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let mut calc = Calc::start(&pob, cache.path()).unwrap();
+    calc.load(&build).unwrap();
+    let dagger = Change::Equip {
+        slot: "Weapon 1".into(),
+        item: "Rarity: NORMAL\nGlass Shank\n--------\nItem Level: 80\n".into(),
+    };
+    calc.edit(&dagger, None).unwrap();
+    let gem = |group, name: &str| Change::AddGem {
+        group,
+        name: name.into(),
+        replace: None,
+    };
+    let b = calc.edit(&gem(0, "Viper Strike"), None).unwrap().build;
+    let at = b.skill_named("Viper Strike").expect("Viper Strike");
+    let b = calc
+        .edit(&gem(at.group, "Close Combat II"), None)
+        .unwrap()
+        .build;
+    // Its hit and how far off it was, and Virulent Burst's hit.
+    let numbers = |calc: &mut Calc, b: &CalcBuild, metres: Option<f64>| {
+        let asks: Vec<StepAsk> = ["Viper Strike", "Virulent Burst"]
+            .iter()
+            .map(|name| {
+                let at = b.skill_named(name).unwrap_or_else(|| panic!("{name}"));
+                let mut settings = Settings::new();
+                if let Some(m) = metres {
+                    settings.insert(ENEMY_DISTANCE.into(), json!(m * 10.0));
+                }
+                StepAsk {
+                    group: at.group,
+                    active: at.active,
+                    part: None,
+                    variants: vec![settings],
+                }
+            })
+            .collect();
+        let got = calc.rotation(&asks, None, None).unwrap();
+        let of = |k: usize| got.steps[k].variants[0].clone();
+        (of(0).hit.unwrap(), of(1).hit.unwrap(), of(0).distance)
+    };
+    let own = numbers(&mut calc, &b, None);
+    let reach = numbers(&mut calc, &b, Some(1.4));
+    let two = numbers(&mut calc, &b, Some(2.0));
+    assert_eq!(own, reach);
+    assert_eq!(own.2, Some(1.4));
+    assert!(own.0 > 1.03 * two.0, "{own:?} {two:?}");
+    assert!(own.1 > 1.03 * two.1, "{own:?} {two:?}");
+    let far = Change::Config {
+        var: ENEMY_DISTANCE.into(),
+        value: Some(json!(20)),
+    };
+    let b = calc.edit(&far, None).unwrap().build;
+    assert_eq!(numbers(&mut calc, &b, None), two);
+}
+
 /// The glory patch. Zerphi's Infamy needs 50 Glory and builds it only
 /// from Life spent on skills. PoB has no Glory, so it scored the gem's
 /// 50% more damage as if the skill could always be used: on Ches's

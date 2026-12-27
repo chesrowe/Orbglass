@@ -120,7 +120,7 @@ impl Mechanic for Rage {
         // its rarity: the pack's tough one where there is one, else the
         // main target. The rest count as normal monsters.
         let counted: f64 = play
-            .within(pack_layout::PLAYER, r)
+            .within(play.you, r)
             .into_iter()
             .map(|k| {
                 let special = if play.tough.is_some() {

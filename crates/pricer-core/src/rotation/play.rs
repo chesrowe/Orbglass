@@ -224,6 +224,9 @@ pub(super) struct Play<'a> {
     /// Where a fresh pack's enemies stand ([`Rotation::layout`]), the
     /// player at [`pack_layout::PLAYER`].
     pub(super) spots: Vec<Point>,
+    /// Where you stand now ([`Play::stand`]): at [`pack_layout::PLAYER`]
+    /// when a pack is fresh, then wherever the last use was made from.
+    pub(super) you: Point,
     /// The enemies stand on a real layout: a step reaches those within its
     /// area. Not on a stacked pack (a rotation kept before the grid), which
     /// reaches enemies by count as before ([`Play::targets`]).
@@ -330,6 +333,7 @@ impl<'a> Play<'a> {
             tough_deaths: Vec::new(),
             pack_starts: Vec::new(),
             spots,
+            you: pack_layout::PLAYER,
             grid,
             next_id: 0,
             dead_by_step: vec![0.0; steps.len()],
@@ -585,6 +589,13 @@ impl<'a> Play<'a> {
     pub(super) fn fresh_pack(&mut self) -> Vec<Target> {
         self.pack_began = self.now;
         self.pack_starts.push(self.now);
+        // Every pack is met the same way, however the last one was left:
+        // the way to it isn't played out, nor its time.
+        self.you = pack_layout::PLAYER;
+        let now = self.now;
+        if let Some(film) = &mut self.film {
+            film.stands(self.you, now, false);
+        }
         let spots = self.spots.clone();
         spots
             .into_iter()
@@ -601,6 +612,50 @@ impl<'a> Play<'a> {
             .into_iter()
             .filter(|&k| self.enemies[k].died.is_none())
             .collect()
+    }
+
+    /// You go where step `i` (numbers `n`) is used from: its own distance
+    /// from the main target when it has one (Ethereal Knives thrown from 7
+    /// m), up to it for a melee skill (Ches, 2026-12-27: Viper Strike was
+    /// played from where the fight began). Any other skill is used from
+    /// where you are.
+    ///
+    /// It takes no time, as the numbers have it: a strike's step or dash in
+    /// is part of its attack time, and walking back out isn't counted.
+    fn stand(&mut self, i: usize, n: &StepNumbers) {
+        let step = &self.steps[i];
+        // A triggered skill goes off by itself.
+        let Some(main) = self.enemies.first().filter(|_| !step.free) else {
+            return;
+        };
+        let away = main.at.distance(self.you);
+        let want = match step.distance {
+            Some(d) => d,
+            // A strike from its reach. A slam, or Shroud's burst round
+            // you, only near enough for its area (PoB's 2 metres without
+            // one): Shroud first walked you up to a boss and then back
+            // out to throw knives.
+            None if n.melee => n.distance.or(n.radius).unwrap_or(2.0).min(away),
+            None => return,
+        };
+        if (want - away).abs() < 1e-9 {
+            return;
+        }
+        // Along the line between you, so it is the shortest way there. On
+        // its very spot, back towards where you came from.
+        let (x, y) = if away > 1e-9 {
+            (
+                (self.you.x - main.at.x) / away,
+                (self.you.y - main.at.y) / away,
+            )
+        } else {
+            (0.0, -1.0)
+        };
+        self.you = Point::new(main.at.x + x * want, main.at.y + y * want);
+        let now = self.now;
+        if let Some(film) = &mut self.film {
+            film.stands(self.you, now, true);
+        }
     }
 
     /// The radius of step `i`'s area now, in metres; none without one.
@@ -693,11 +748,12 @@ impl<'a> Play<'a> {
                     let b = dead.main_kinds_base.get(kind).copied().unwrap_or(0.0);
                     *self.dead_main_kinds.entry(kind.clone()).or_insert(0.0) += d - b;
                 }
-                // The next main target is the enemy nearest the player
-                // (on a stacked pack all are as near, and the first stays
+                // The next main target is the enemy nearest where you
+                // stand by now, not where you met the pack (on a stacked pack all are as near, and the first stays
                 // first, as before the grid).
                 let at: Vec<Point> = self.enemies.iter().map(|e| e.at).collect();
-                if let Some(j) = pack_layout::main_target(&at, |j| self.enemies[j].died.is_none()) {
+                let alive = |j: usize| self.enemies[j].died.is_none();
+                if let Some(j) = pack_layout::nearest(&at, self.you, alive) {
                     self.enemies.swap(0, j);
                 }
                 // The next enemy is the main target from now: what it
@@ -761,6 +817,7 @@ impl<'a> Play<'a> {
         let (settings, poisoned) = self.settings_for(i, now, None);
         let ambushing = settings.get(AMBUSHING) == Some(&serde_json::Value::Bool(true));
         let n = answer.closest(&settings);
+        self.stand(i, n);
         self.uses[i] += 1;
         // A mechanic may hold the use back to land later (a trap thrown
         // in Stealth goes off when Stealth ends).

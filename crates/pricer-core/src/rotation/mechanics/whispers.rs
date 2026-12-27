@@ -70,8 +70,9 @@ impl Mechanic for Whispers {
         } else {
             f64::INFINITY
         };
-        let reached = play.within(pack_layout::PLAYER, r);
-        play.film_burst(SKILL, false, pack_layout::PLAYER, r, &reached, u.now);
+        let reached = play.within(play.you, r);
+        let you = play.you;
+        play.film_burst(SKILL, false, you, r, &reached, u.now);
         self.linked = reached.iter().map(|&k| play.enemies[k].id).collect();
         self.seen = reached
             .iter()
