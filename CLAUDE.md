@@ -180,8 +180,9 @@ crates/
                                        be taken out), tools.rs (each tool -> the app's own
                                        command, or a Proposal to put to the player), compact.rs (its
                                        answer made short), goods.rs (the items an answer names, as
-                                       links: from the tools' answers and the game's list, never
-                                       an address of Claude's), cost.rs, report.rs (bug reports, what's
+                                       links and as listings to travel to: from the tools' answers and the game's list, never
+                                       an address of Claude's), coins.rs (the currency a price in
+                                       words is in, for its orb), cost.rs, report.rs (bug reports, what's
                                        taken out of them)
     links.rs                           poe2db and wiki links
     debuffs.rs                         enemy debuffs and the game's symbol for each (drawn

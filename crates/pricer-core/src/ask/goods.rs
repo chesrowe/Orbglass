@@ -24,11 +24,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::{Line, Piece};
+use super::{Line, Piece, bound};
 use crate::item::Rarity;
 use crate::items::{self, Namespace};
 use crate::price::amount_text;
-use crate::trade::FetchResult;
+use crate::trade::{FetchResult, ModGroup};
 use crate::{category, debuffs, socketables};
 
 /// The only site a tool's answer may send the player to. The addresses in
@@ -90,7 +90,15 @@ pub struct Good {
     /// What it does, a line each.
     pub lines: Vec<String>,
     pub click: Click,
+    /// The trade site's own listing of it, when it is one for sale: what
+    /// the "Travel to hideout" button needs, whatever a click opens.
+    pub listing: Option<Box<FetchResult>>,
 }
+
+/// Where a command's answer has a listing as the trade site gave it, beside
+/// the app's own summary of it (`trade-search --whole`). For the window
+/// alone: [`super::compact`] leaves it out of what Claude reads.
+pub const WHOLE: &str = "site_listing";
 
 impl Good {
     /// Whether its name is only a kind of item, as a plain base type's is.
@@ -273,7 +281,8 @@ fn walk(v: &Value, url: Option<&str>, score: Option<f64>, out: &mut Vec<Good>) {
     if let Some(title) = v["details"]["title"].as_str()
         && let Some(price) = money(&v["price"])
     {
-        out.push(summary(title, &v["details"], price, url));
+        let whole = serde_json::from_value(v[WHOLE].clone()).ok();
+        out.push(summary(title, &v["details"], price, url, whole));
         return;
     }
     if let Some(slot) = v["slot"].as_str()
@@ -337,6 +346,13 @@ fn listing(v: &Value, score: Option<f64>) -> Option<Good> {
             crate::trader::score_text(s)
         ));
     }
+    notes.extend(bound::warning(
+        details
+            .mods
+            .iter()
+            .filter(|m| m.kind == ModGroup::Rune)
+            .map(|m| m.text.as_str()),
+    ));
     let kind = match result.item.rarity.as_deref() {
         Some("Unique") => Kind::Unique,
         Some("Rare") => Kind::Rare,
@@ -354,6 +370,7 @@ fn listing(v: &Value, score: Option<f64>) -> Option<Good> {
             details.mods.into_iter().map(|m| m.text).collect(),
         ]
         .concat(),
+        listing: Some(Box::new(result.clone())),
         click: Click::Listing(Box::new(result)),
     })
 }
@@ -361,7 +378,14 @@ fn listing(v: &Value, score: Option<f64>) -> Option<Good> {
 /// A listing as the app's own summaries have it: the item, but not what the
 /// trade site finds that one listing by. The search it came from is the
 /// nearest there is.
-fn summary(title: &str, d: &Value, price: String, url: Option<&str>) -> Good {
+/// `whole` is that one, where the answer has it too.
+fn summary(
+    title: &str,
+    d: &Value,
+    price: String,
+    url: Option<&str>,
+    whole: Option<FetchResult>,
+) -> Good {
     let own = text(&d["name"]);
     let base = title
         .strip_prefix(own.as_str())
@@ -379,18 +403,26 @@ fn summary(title: &str, d: &Value, price: String, url: Option<&str>) -> Good {
         Kind::Rare
     };
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let mods = list(&d["mods"]);
     Good {
         name,
         base,
         kind,
         art: d["art"].as_str().map(str::to_owned),
-        notes: vec![price],
+        notes: std::iter::once(price)
+            .chain(bound::warning(
+                mods.iter()
+                    .filter(|m| m["kind"] == "rune")
+                    .filter_map(|m| m["text"].as_str()),
+            ))
+            .collect(),
         lines: list(&d["properties"])
             .iter()
             .map(text)
-            .chain(list(&d["mods"]).iter().map(|m| text(&m["text"])))
+            .chain(mods.iter().map(|m| text(&m["text"])))
             .collect(),
         click: url.map_or(Click::Nothing, |u| Click::Page(u.to_owned())),
+        listing: whole.map(Box::new),
     }
 }
 
@@ -434,6 +466,7 @@ fn owned(v: &Value, note: &str) -> Option<Good> {
         notes: vec![note.to_owned()],
         lines,
         click: Click::Items,
+        listing: None,
     })
 }
 
@@ -496,6 +529,7 @@ pub fn pasted(copied: &str) -> Option<Good> {
         notes: Vec::new(),
         lines,
         click: Click::Price(copied.to_owned()),
+        listing: None,
     })
 }
 
@@ -533,6 +567,7 @@ fn known(name: &str) -> Option<Good> {
                 ))
             }),
             base,
+            listing: None,
         });
     }
     let item = index.base(name)?;
@@ -546,6 +581,7 @@ fn known(name: &str) -> Option<Good> {
             notes: Vec::new(),
             lines: Vec::new(),
             click: Click::Nothing,
+            listing: None,
         });
     }
     let mut base = String::new();
@@ -568,7 +604,24 @@ fn known(name: &str) -> Option<Good> {
         click: Click::Price(format!(
             "Item Class: Stackable Currency\nRarity: Currency\n{name}\n--------\nStack Size: 1/20\n"
         )),
+        listing: None,
     })
+}
+
+/// The listings for sale an answer names, each once, in its order: shown
+/// under it as the items they are, with their "Travel to hideout" button.
+pub fn for_sale(text: &str, goods: &Goods) -> Vec<Good> {
+    let mut out: Vec<Good> = Vec::new();
+    for piece in linked(text, goods).into_iter().flat_map(|l| l.pieces) {
+        if let Piece::Item(name) = piece
+            && let Some(good) = goods.find(&name)
+            && good.listing.is_some()
+            && !out.iter().any(|g| g.listing == good.listing)
+        {
+            out.push(good);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -802,5 +855,38 @@ mod tests {
         assert_eq!(g.find("Andvarius").unwrap().click, Click::Items);
         let g = goods(&[json!([sol_bane(3.0)]), json!([sol_bane(5.0)])]);
         assert_eq!(g.find("Sol Bane").unwrap().notes, ["5 divine"]);
+    }
+
+    /// Each item for sale an answer names is shown once, and can be
+    /// travelled to; what isn't for sale is only a link.
+    #[test]
+    fn the_listings_an_answer_names_are_the_ones_shown_under_it() {
+        let mut found = sol_bane(3.0);
+        found["listing"]["fee"] = json!(9);
+        found["item"]["runeMods"] = json!(["Can have 1 additional Crafted Modifier"]);
+        let details = serde_json::from_value::<FetchResult>(found.clone())
+            .unwrap()
+            .item
+            .details();
+        let searched = json!({ "url": PAGE, "summary": { "listings": [{
+            "price": { "amount": 3.0, "currency": "divine" }, "details": details, WHOLE: found,
+        }]}});
+        for answer in [searched, json!([found])] {
+            let goods = goods(&[answer]);
+            let shown = for_sale(
+                "[[Sol Bane]] for 3 divine, not [[Andvarius]]. Sol Bane!",
+                &goods,
+            );
+            assert_eq!(shown.len(), 1, "{shown:?}");
+            let listing = shown[0].listing.as_deref().unwrap();
+            assert!(crate::hideout::can_travel(listing));
+            assert_eq!(
+                shown[0].notes,
+                [
+                    "3 divine",
+                    "Astrid's Creativity can never be taken out of it"
+                ]
+            );
+        }
     }
 }

@@ -36,6 +36,8 @@ pub struct Request {
     pub league: Option<String>,
     pub dry_run: bool,
     pub json: bool,
+    /// Each listing also as the trade site gave it, in the JSON.
+    pub whole: bool,
 }
 
 /// Reads `--query`: a file, or standard input for `-`.
@@ -61,6 +63,7 @@ pub fn run(req: Request) -> Result<()> {
         league,
         dry_run,
         json,
+        whole,
     } = req;
     // Read before anything is sent: a typo in a bound fails here, free.
     let stats: Vec<StatAsk> = stats
@@ -130,7 +133,14 @@ pub fn run(req: Request) -> Result<()> {
     }
     let quote = runtime.block_on(pricer.free_search(request, listings))?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&quote)?);
+        let mut out = serde_json::to_value(&quote)?;
+        if whole {
+            for (i, listing) in quote.summary.listings.iter().enumerate() {
+                out["summary"]["listings"][i][pricer_core::ask::goods::WHOLE] =
+                    serde_json::to_value(&listing.result)?;
+            }
+        }
+        println!("{}", serde_json::to_string_pretty(&out)?);
     } else {
         print!("{}", describe(&quote));
     }

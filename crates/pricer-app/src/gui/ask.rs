@@ -333,7 +333,9 @@ impl AskWindow {
             }),
             "chat": self.entries.iter().map(|e| match e {
                 Entry::You(t, items) => json!({ "you": t, "items": item_names(items) }),
-                Entry::Claude(t) => json!({ "claude": t, "links": links(t, &self.goods) }),
+                Entry::Claude(t) => json!({ "claude": t, "links": links(t, &self.goods),
+                    "coins": ask::coins::coins(t).into_iter().filter_map(|c| c.1).collect::<Vec<_>>(),
+                    "for_sale": goods::for_sale(t, &self.goods).iter().map(|g| &g.name).collect::<Vec<_>>() }),
                 Entry::Sources(pages) => json!({ "sources": pages }),
                 Entry::Tool(t, ok) => json!({ "tool": t, "ok": ok }),
                 Entry::Note { text, bad, link } => json!({ "note": text, "bad": bad, "link": link }),
@@ -776,7 +778,8 @@ async fn run(
     out: Out,
 ) {
     let done = async {
-        let claude = Claude::new(&key, &contact, &crate::ask::url())?;
+        let claude = Claude::new(&key, &contact, &crate::ask::url())?
+            .playing(crate::pob_copy::game_version(&player.tools.cache_dir));
         let mut chat = chat.lock().await;
         claude
             .answer(&mut chat, question.as_deref(), brain, &mut player, |e| {
@@ -960,6 +963,84 @@ fn welcome(ui: &mut Ui) -> Option<&'static str> {
     clicked
 }
 
+/// The most listings an answer shows as whole items: with more, each is its
+/// name and price, so that the answer itself isn't buried under them.
+const WHOLE_ITEMS: usize = 2;
+
+/// The items for sale an answer names, as the rest of the app shows a
+/// listing: what it is, its price, and "Travel to hideout" (Ches,
+/// 2026-12-27: "instead of that being like the one place where you have to
+/// go to the trade website"). Only the player's press travels: Claude has no
+/// tool for it, and names items, not buttons.
+fn for_sale(ui: &mut Ui, items: &[Good]) -> Option<Good> {
+    let mut open = None;
+    for good in items {
+        let Some(listing) = good.listing.as_deref() else {
+            continue;
+        };
+        ui.push_id(("for sale", &listing.id), |ui| {
+            egui::Frame::new()
+                .fill(Color32::from_black_alpha(70))
+                .stroke(egui::Stroke::new(
+                    1.0,
+                    colour(good.kind).gamma_multiply(0.5),
+                ))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        if item_link(ui, &good.name, good) {
+                            open = Some(good.clone());
+                        }
+                        if !good.base.is_empty() {
+                            ui.label(RichText::new(&good.base).color(MUTED));
+                        }
+                    });
+                    for note in &good.notes {
+                        ui.horizontal_wrapped(|ui| {
+                            with_coins(ui, note, |t| RichText::new(t).color(PRICE));
+                        });
+                    }
+                    if items.len() <= WHOLE_ITEMS {
+                        for line in good.lines.iter().take(TOOLTIP_LINES) {
+                            wrapped(ui, RichText::new(line).small().color(super::craft::MAGIC));
+                        }
+                    }
+                    // Not there on a listing the site can't send you to
+                    // (sold in person): its name opens it, as everywhere.
+                    super::travel::button(ui, listing, "Travel to hideout");
+                });
+        });
+        ui.add_space(4.0);
+    }
+    super::travel::note(
+        ui,
+        items
+            .iter()
+            .filter_map(|g| Some(g.listing.as_deref()?.id.as_str())),
+    );
+    open
+}
+
+/// `text`, drawn as `style` has it, with its orb after each currency it
+/// names.
+fn with_coins(ui: &mut Ui, text: &str, style: impl Fn(&str) -> RichText) {
+    use super::gem_icons::{art_texture, size_for};
+    for (words, coin) in ask::coins::coins(text) {
+        ui.label(style(words));
+        let art = coin.and_then(|name| pricer_core::items::index().base(name)?.art.as_deref());
+        if let Some(name) = coin
+            && let Some(picture) = art.and_then(|art| art_texture(ui.ctx(), art))
+        {
+            let size = size_for(ui, egui::TextStyle::Body);
+            ui.add_space(2.0);
+            ui.add(egui::Image::new(&picture).fit_to_exact_size(egui::vec2(size, size)))
+                .on_hover_text(name);
+        }
+    }
+}
+
 /// What was clicked in the chat.
 enum Pressed {
     Page(String),
@@ -995,7 +1076,10 @@ fn show_entry(ui: &mut Ui, entry: &Entry, goods: &Goods, i: usize) -> Option<Pre
         }
         Entry::Claude(text) => {
             open = ui
-                .push_id(i, |ui| answer(ui, text, goods))
+                .push_id(i, |ui| {
+                    let clicked = answer(ui, text, goods);
+                    for_sale(ui, &goods::for_sale(text, goods)).or(clicked)
+                })
                 .inner
                 .map(Pressed::Item);
         }
@@ -1157,7 +1241,7 @@ fn tooltip(ui: &mut Ui, good: &Good) {
         ui.label(RichText::new(&good.base).color(MUTED));
     }
     for note in &good.notes {
-        ui.label(RichText::new(note).color(PRICE));
+        ui.horizontal(|ui| with_coins(ui, note, |t| RichText::new(t).color(PRICE)));
     }
     if !good.lines.is_empty() {
         super::look::separator(ui);
@@ -1176,15 +1260,8 @@ fn tooltip(ui: &mut Ui, good: &Good) {
 
 fn pieces(ui: &mut Ui, piece: &Piece, heading: bool) {
     match piece {
-        Piece::Text(t) if heading => {
-            ui.label(RichText::new(t).strong());
-        }
-        Piece::Text(t) => {
-            ui.label(t);
-        }
-        Piece::Bold(t) => {
-            ui.label(RichText::new(t).strong());
-        }
+        Piece::Text(t) if !heading => with_coins(ui, t, |t| RichText::new(t)),
+        Piece::Text(t) | Piece::Bold(t) => with_coins(ui, t, |t| RichText::new(t).strong()),
         // Items are links and drawn by [`item`].
         Piece::Item(name) => {
             ui.label(RichText::new(name).strong());

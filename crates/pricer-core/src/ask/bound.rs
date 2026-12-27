@@ -96,6 +96,15 @@ fn rune_lines(map: &Map<String, Value>) -> Vec<String> {
     out
 }
 
+/// Said to the player of an item with these rune lines, if one is
+/// socket-bound: they may be about to buy it for its socket.
+pub fn warning<'a>(rune_lines: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut names: Vec<&str> = rune_lines.into_iter().filter_map(rune).collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| format!("{} can never be taken out of it", names.join(" and ")))
+}
+
 /// The socket-bound rune a line on an item is of. Only for a line that no
 /// rune which can be replaced gives as well.
 fn rune(line: &str) -> Option<&'static str> {

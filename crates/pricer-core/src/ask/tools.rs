@@ -629,6 +629,8 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
             }
             let mut run = Run::new("trade-search", 90)
                 .json()
+                // For the chat's "Travel to hideout" buttons.
+                .flag("whole")
                 // Instant buyouts: the player can buy from the listing.
                 .arg("status", "securable")
                 .arg("listings", 20)

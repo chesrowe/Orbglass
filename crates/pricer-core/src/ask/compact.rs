@@ -62,7 +62,9 @@ fn tidy(value: Value, rows: usize) -> Value {
         Value::Object(map) => Value::Object(
             map.into_iter()
                 .map(|(k, v)| (k, tidy(v, rows)))
-                .filter(|(_, v)| !empty(v))
+                // A listing whole is for the window; its summary beside it
+                // says what Claude needs.
+                .filter(|(k, v)| k != super::goods::WHOLE && !empty(v))
                 .collect::<Map<_, _>>(),
         ),
         other => other,

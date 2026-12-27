@@ -9,7 +9,8 @@
 //! command line. This module is the pure half: what the tools are
 //! ([`tools`]), what a call to one becomes ([`step`]), how an answer is cut
 //! down to size ([`compact`]), what is
-//! said beside a rune that can never be taken out ([`bound`]), which items it names ([`goods`]), what it
+//! said beside a rune that can never be taken out ([`bound`]), which items it names ([`goods`]) and which
+//! currencies ([`coins`]), what it
 //! all costs ([`cost`]) and what a bug report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
 //! `pricer-app`'s `ask` runs the commands.
 //!
@@ -29,6 +30,7 @@
 //! - Nothing here can reach the game, the POESESSID or GGG's sign-in.
 
 pub mod bound;
+pub mod coins;
 pub mod compact;
 pub mod cost;
 pub mod goods;
@@ -52,6 +54,19 @@ pub const INSTRUCTIONS: &str = concat!(
     "\n",
     include_str!("game-rules.md")
 );
+
+/// Said to Claude after [`INSTRUCTIONS`]: the version the game is at now
+/// (Ches, 2026-12-27: it must go by 1.0, on the web and from memory). The
+/// instructions name 1.0 themselves; this is what keeps them true once the
+/// game moves on, so it comes from the data the app works with, and it is a
+/// text of its own so that the long one stays the same bytes.
+pub fn game_now(version: &str) -> String {
+    format!(
+        "The game is at version {version} now (its small patches, such as \
+         {version}.1, aside): use that one in web searches, and go by nothing \
+         older without saying so."
+    )
+}
 
 /// The name Anthropic's web search goes by, in the API and in
 /// [`doing`]. It is no [`Tool`]: Anthropic runs it, nothing of it comes to
