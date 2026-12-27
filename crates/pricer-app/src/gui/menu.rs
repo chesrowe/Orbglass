@@ -18,7 +18,7 @@ pub struct Floating {
     /// egui's name for its window.
     pub id: &'static str,
     pub tip: &'static str,
-    /// The tip while it shows a count (favourites moved).
+    /// The tip while it shows a count (what is new, of any kind).
     pub tip_news: &'static str,
 }
 
@@ -27,7 +27,7 @@ pub const MENU_BUTTON: Floating = Floating {
     title: "Orbglass menu button",
     id: "menu-button",
     tip: "Market, Campaign, Trader, Settings... (drag to move)",
-    tip_news: "Market at a glance: favourites moved (drag to move)",
+    tip_news: "Something new: open the list to see what (drag to move)",
 };
 
 /// The button's size, in points: the game's menu button's shape.

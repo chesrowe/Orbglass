@@ -2164,6 +2164,65 @@ fn the_optimizer_leaves_socket_bound_runes_alone() {
     assert!(!bound("Greater Iron Rune"));
 }
 
+/// A slot with a single listing that's no better is told of as one, not as
+/// "none of the 1 listings" (the audit of 2026-12-26): most slots' searches
+/// answer with several, so nobody had seen it.
+#[test]
+#[ignore]
+fn a_slots_one_poor_listing_is_said_as_one() {
+    use pricer_core::optimize::OptimizeRequest;
+    use pricer_core::trade::FetchResult;
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("set POE2_PRICER_POB_DIR to a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    calc.load(&build).unwrap();
+    // Worse than the worn crossbow in every way: it has no modifier at all.
+    let bow: FetchResult = serde_json::from_value(json!({
+        "id": "bow",
+        "listing": {
+            "account": { "name": "seller" },
+            "price": { "amount": 1.0, "currency": "exalted", "type": "~price" },
+        },
+        "item": {
+            "name": "Poor bow", "typeLine": "Makeshift Crossbow",
+            "baseType": "Makeshift Crossbow", "rarity": "Rare", "ilvl": 1,
+            "identified": true,
+        },
+    }))
+    .unwrap();
+    let mut search = |_: &Value, _: Option<f64>| {
+        Ok(RareListings {
+            listings: vec![(bow.clone(), Some(1.0))],
+            url: "https://example.invalid/search".into(),
+        })
+    };
+    let ask = OptimizeRequest {
+        gems: false,
+        items: false,
+        anoints: false,
+        passives: false,
+        jewels: false,
+        socketables: false,
+        flasks: false,
+        rares: true,
+        ..OptimizeRequest::default()
+    };
+    let info = calc
+        .optimize_with(&ask, None, &mut |_| {}, Some(&mut search))
+        .unwrap();
+    println!("{:?}", info.notes);
+    assert!(
+        info.notes
+            .iter()
+            .any(|n| n.starts_with("Weapon 1: the one listing did no better")),
+        "{:?}",
+        info.notes
+    );
+}
+
 /// Jewels' "Limited to" reported with the tree's jewels, on PoB's own
 /// source, so the tree window's socket picker can grey one out past
 /// its limit (Ches, 2026-12-19): Timeless jewels share "Historic",

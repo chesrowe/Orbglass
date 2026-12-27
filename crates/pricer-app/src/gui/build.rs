@@ -67,6 +67,8 @@ pub struct BuildWindow {
     /// line to show: where it went, or why it didn't).
     asking_planner: Option<u64>,
     planner: Option<Result<String, String>>,
+    /// `planner` is of "Clear from in-game planner", not of a build sent.
+    clearing: bool,
     queue: Queue,
     /// The notes as typed, and as the build had them when typing began.
     draft: String,
@@ -99,6 +101,7 @@ impl BuildWindow {
             asking_code: None,
             asking_planner: None,
             planner: None,
+            clearing: false,
             queue: Queue::new(BUILD),
             draft: String::new(),
             held: String::new(),
@@ -191,6 +194,7 @@ impl BuildWindow {
         if self.asking_planner == Some(id) {
             self.asking_planner = None;
             self.planner = Some(planner_line(answer));
+            self.clearing = false;
             return;
         }
         if self.asking_code == Some(id) {
@@ -511,6 +515,7 @@ fn planner_section(ui: &mut Ui, b: &mut BuildWindow, planned: bool) {
             )
             .clicked()
         {
+            b.clearing = true;
             b.planner = Some(match crate::planner::remove_all(None) {
                 Ok(gone) if gone.is_empty() => {
                     Ok("Nothing of this app's was in the in-game planner.".to_owned())
@@ -532,7 +537,7 @@ fn planner_section(ui: &mut Ui, b: &mut BuildWindow, planned: bool) {
             ui.label(RichText::new(line).color(super::panel::RISING));
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Not sent: {e}"));
+            ui.colored_label(BAD, crate::planner::trouble(b.clearing, e));
         }
         None => {}
     }

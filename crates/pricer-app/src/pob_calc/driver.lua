@@ -10233,9 +10233,16 @@ function full_rage.optimize(req)
 					if tried > 0 and not gains[name] and not explained[name] then
 						explained[name] = true
 						local whys = {}
-						for why, n in pairs(refused or {}) do whys[#whys + 1] = string.format("%d would lower %s", n, why) end
+						-- One listing is said as one ("none of the 1
+						-- listings" read as a mistake).
+						local one = tried == 1
+						for why, n in pairs(refused or {}) do
+							whys[#whys + 1] = string.format("%s would lower %s", one and "it" or n, why)
+						end
 						table.sort(whys)
-						notes[#notes + 1] = string.format("%s: none of the %d listings did better%s.", name, tried,
+						local none = one and "the one listing did no better"
+							or string.format("none of the %d listings did better", tried)
+						notes[#notes + 1] = string.format("%s: %s%s.", name, none,
 							#whys > 0 and " (" .. table.concat(whys, ", ") .. ")" or "")
 					end
 				end

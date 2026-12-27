@@ -445,6 +445,8 @@ impl Craft {
     /// window's to say.
     pub fn open_item(&mut self, item: ParsedItem, price: Option<Price>) {
         self.problem = None;
+        // "Put in the build's plan" was said of the item here before.
+        self.put = None;
         self.prices.by_item.clear();
         if let Some(p) = price {
             self.prices

@@ -334,8 +334,10 @@ impl Market {
     /// Shows the Market window at tab `tab`, whatever way it was: closed, on
     /// another tab or in a search. For a button elsewhere that says "see it
     /// there" (a live alert, the waystone's Stash search, a flip's note).
-    pub fn bring_up(&mut self, tab: usize, _fold: &mut super::title_bar::Fold) {
+    pub fn bring_up(&mut self, tab: usize, fold: &mut super::title_bar::Fold) {
         self.open = true;
+        // Folded up, only its title bar would come to the front.
+        fold.open_out();
         self.show_tab(tab);
     }
 

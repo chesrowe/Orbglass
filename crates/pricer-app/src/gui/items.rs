@@ -314,6 +314,19 @@ impl Items {
         self.failed = answer.as_ref().err().cloned();
     }
 
+    /// The editor's item was sent to PoB: it closes.
+    fn saved(&mut self) {
+        self.editor = None;
+    }
+
+    /// The pasted item, to be worn in `slot`: its box empties for the next.
+    fn put_on(&mut self, slot: String) -> TraderAsk {
+        let item = self.pasted.trim().to_owned();
+        self.pasted.clear();
+        self.paste_slot = None;
+        TraderAsk::Edit(Change::Equip { slot, item })
+    }
+
     /// The edited item's text written again by PoB (after a socket changed,
     /// so the runes' lines match).
     fn rewrite(&mut self) {
@@ -938,12 +951,7 @@ fn list(
                     .on_hover_text("Path of Building reads the item and wears it there")
                     .clicked()
                 {
-                    edits.push(TraderAsk::Edit(Change::Equip {
-                        slot: slot.clone(),
-                        item: it.pasted.trim().to_owned(),
-                    }));
-                    it.pasted.clear();
-                    it.paste_slot = None;
+                    edits.push(it.put_on(slot.clone()));
                 }
             });
             if pricer_core::pob_items::worn_nowhere(&it.pasted) {
@@ -1250,6 +1258,7 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
     let picked = header.body_returned.flatten();
     let ed = it.editor.as_mut().expect("still editing");
     let key = text_key(ed.text.trim());
+    let mut save_it = false;
     let mut close = false;
     let mut hovered = false;
     ui.horizontal(|ui| {
@@ -1264,7 +1273,7 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
                 item: ed.text.trim().to_owned(),
                 slot: None,
             }));
-            close = true;
+            save_it = true;
         }
         if ui.button("Cancel").clicked() {
             close = true;
@@ -1287,6 +1296,9 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
     }
     if close {
         it.editor = None;
+    }
+    if save_it {
+        it.saved();
     }
     if socketed {
         it.rewrite();
@@ -1702,6 +1714,39 @@ fn mod_picker(ui: &mut Ui, ed: &mut Editor) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PoB refuses an item whose base line has a slip in it. The editor had
+    /// closed at Save, and all that was typed in it was gone with it.
+    #[test]
+    fn an_item_pob_refuses_comes_back_to_be_put_right() {
+        let mut w = Items::new();
+        w.editor = Some(editing(3, "Rarity: RARE\nHelmet\nHodo\nLots typed"));
+        w.saved();
+        w.editing = 1;
+        assert!(w.editor.is_none(), "closed while PoB reads it");
+        w.edit_answered(&Err("couldn't read the item".into()));
+        let back = w.editor.as_ref().expect("the editor is back");
+        assert!(back.text.ends_with("Lots typed"));
+        assert!(w.failed.is_some());
+
+        // The same for one pasted; not over what is pasted since.
+        w.editor = None;
+        w.pasted = "Rarity: RARE\nA ring".into();
+        w.paste_slot = Some("Ring 2".into());
+        w.put_on("Ring 2".into());
+        w.editing = 1;
+        w.edit_answered(&Err("couldn't read the item".into()));
+        assert_eq!(w.pasted, "Rarity: RARE\nA ring");
+        assert_eq!(w.paste_slot.as_deref(), Some("Ring 2"));
+
+        // Taken: nothing comes back at a later, other edit's failure.
+        w.put_on("Ring 2".into());
+        w.editing = 1;
+        w.edit_answered(&Ok(TraderAnswer::ItemText(String::new())));
+        w.editing = 1;
+        w.edit_answered(&Err("something else".into()));
+        assert_eq!(w.pasted, "");
+    }
 
     /// A tooltip still being worked out when the build changes is of the
     /// build before. Another build's items have the same numbers, so it
