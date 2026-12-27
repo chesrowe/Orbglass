@@ -3631,9 +3631,11 @@ impl Optimizer {
     /// The quick result's changes may go in the build's plan: something is
     /// ticked, and the build is as it was when the search looked at it. One
     /// rule for both buttons that put them in. `busy`: a search runs, or the
-    /// build is another one by now.
+    /// build is another one by now. A long search's find in the plan bars it
+    /// too: these changes were worked out on the build without the find, so
+    /// on top of it they would make a build neither search looked at.
     fn can_put_in(&self, busy: bool, kept: usize) -> bool {
-        !busy && !self.put_in && self.editing == 0 && kept > 0
+        !busy && !self.long.in_plan() && !self.put_in && self.editing == 0 && kept > 0
     }
 
     /// "Send to in-game planner" can be pressed: what it sends is in the
