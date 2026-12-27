@@ -567,6 +567,30 @@ impl App {
         }
         ask::window(ctx, &mut self.ask, &mut self.ask_window.fold);
         self.ask_window.follow_fold(ask::WINDOW_TITLE);
+        // Where it was left, as the others: it came up wherever Windows put
+        // it (Ches, 2026-12-27).
+        let config = self.config();
+        let saved = [
+            config.ask_window_x,
+            config.ask_window_y,
+            config.ask_window_width,
+            config.ask_window_height,
+        ];
+        let open = self.ask.open;
+        let kept = self
+            .ask_window
+            .keep(open, ask::WINDOW_TITLE, saved, None, (0, 0));
+        if let Some([x, y, w, h]) = kept {
+            self.change_config("where the Ask Claude window is", |c| {
+                c.ask_window_x = x;
+                c.ask_window_y = y;
+                c.ask_window_width = w;
+                c.ask_window_height = h;
+            });
+        }
+        if self.ask_window.busy() {
+            ctx.request_repaint();
+        }
         if !self.ask_iconed
             && let Some(window) = win::find(ask::WINDOW_TITLE)
         {
@@ -1664,7 +1688,6 @@ impl App {
         if self.market.open
             && let Some(used) = market::window(
                 ctx,
-                (saved[0], saved[1]),
                 &mut self.market,
                 &mut self.icons,
                 &mut self.market_window.fold,

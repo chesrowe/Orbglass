@@ -75,6 +75,8 @@
 //!                                     // for the Market's, "Character (PoB)" for the
 //!                                     // character's stats lifted out
 //!   {"close_real_window": "My character"},  // that real window's close button
+//!   {"fold_real_window": "My character"},   // its arrow: folds it, or opens it out
+//!   {"move_real_window": {"window": "My character", "to": [40, 500]}},  // dragged there
 //!   {"window_shot": {"tab": "Items", "to": "items.png"}},  // that window as drawn (no screen needed)
 //!   {"tree": "widgets.json"},         // every labelled or clickable widget: role, label, value, bounds
 //!                                     // (`.txt`: one line a widget, easier to read)
@@ -328,6 +330,13 @@ pub enum Step {
     Window(String),
     /// The close button of one of those windows, by the window's name.
     CloseRealWindow(String),
+    /// The arrow of one of them: folds it to its bar, or opens it out.
+    FoldRealWindow(String),
+    /// One of them dragged to a place on the run's screen.
+    MoveRealWindow {
+        window: String,
+        to: [i32; 2],
+    },
     /// A picture of the window that tab is in, as it is on the screen.
     WindowShot {
         tab: String,
@@ -1970,6 +1979,20 @@ impl Harness {
                     self.fail(app, ctx, format!("no window has a tab {tab:?}"));
                 }
             }
+            Step::FoldRealWindow(name) => {
+                if app.fold_real_window(&name) {
+                    self.next(&name);
+                } else {
+                    self.fail(app, ctx, format!("no window {name:?} is up"));
+                }
+            }
+            Step::MoveRealWindow { window, to } => {
+                if app.move_real_window(&window, to) {
+                    self.next(&window);
+                } else {
+                    self.fail(app, ctx, format!("no window {window:?} is up"));
+                }
+            }
             Step::CloseRealWindow(name) => {
                 if app.close_real_window(&name) {
                     self.next(&name);
@@ -2759,6 +2782,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     state["update_waits_for"] = app.update_waits_for().into();
     // The app's real windows that are up (after a `window` step).
     state["windows"] = app.windows_up().into();
+    // ... and where, on the run's screen: [x, y, width, height] in pixels.
+    state["window_places"] = app.window_places().into();
     state
 }
 

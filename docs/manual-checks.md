@@ -265,6 +265,11 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       that is gone opens on the nearest one. It also opens at the size it
       was last resized to (`market_window_width`/`_height`). Minimizing or
       maximizing it doesn't change where it opens or its size.
+- [ ] Fold two windows and stack their bars low on the screen. Open each
+      out and fold it again, then close and open each: the bars are where
+      they were left. (Harness, `window_fold_place`, for one window.)
+- [ ] Ask Claude opens where it was last left, also after a restart
+      (`ask_window_x`/`_y`).
 - [ ] The menu button is the game's HUD menu button
       (`ingame/hud/4k/menu*`) inside its ornate gold surround (cut from
       `pbrtextures/hud/kbm/hud_l_front_albedo` at 822, 221, 122x68, the

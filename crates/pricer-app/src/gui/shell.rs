@@ -881,6 +881,47 @@ impl App {
         true
     }
 
+    /// The arrow of the real window named `name`, for a harness run: folds
+    /// it or opens it out. Whether that window is up.
+    pub(super) fn fold_real_window(&mut self, name: &str) -> bool {
+        let mut up = self.kept_windows.iter_mut();
+        let Some((_, kept)) = up.find(|(e, _)| e.label() == name) else {
+            return false;
+        };
+        kept.placed.fold.toggle();
+        true
+    }
+
+    /// The real window named `name` moved to `at` on the run's screen, as a
+    /// drag leaves it, for a harness run. Whether that window is up.
+    pub(super) fn move_real_window(&mut self, name: &str, at: [i32; 2]) -> bool {
+        let up = self.kept_windows.iter().find(|(e, _)| e.label() == name);
+        let window = up.and_then(|(_, kept)| kept.placed.window);
+        let Some((window, (w, h))) = window.and_then(|w| Some((w, win::window_size(w)?))) else {
+            return false;
+        };
+        win::place(window, self.stage.0 + at[0], self.stage.1 + at[1], w, h);
+        true
+    }
+
+    /// Where the real windows are on the run's screen (x, y) and how big,
+    /// by name, for a harness run's state.
+    pub(super) fn window_places(&self) -> serde_json::Map<String, serde_json::Value> {
+        let place = |kept: &Kept| {
+            let window = kept.placed.window?;
+            let ((x, y), (w, h)) = (win::window_at(window)?, win::window_size(window)?);
+            Some(serde_json::json!([
+                x - self.stage.0,
+                y - self.stage.1,
+                w,
+                h
+            ]))
+        };
+        let up = self.kept_windows.iter();
+        up.filter_map(|(e, kept)| Some((e.label().to_owned(), place(kept)?)))
+            .collect()
+    }
+
     /// The real windows drawn here that are up, by name, for a harness
     /// run's state: one too many can be seen there, not in the panel.
     pub(super) fn windows_up(&self) -> Vec<&'static str> {

@@ -2608,6 +2608,7 @@ key (`alert_move_pct: invalid type …`).
 | `recap_hotkey` | `"F8"` | The key that takes that picture, held only while the note asks for it; empty = only the note's button |
 | `omen_reminders` | `true` | Remind on screen when no Omen of Amelioration is ticked as active, and after a death that used one up or had none (the Road to 100's "Remind me on screen") |
 | `sheet_window_x`, `sheet_window_y`, `sheet_window_width`, `sheet_window_height` | `580`, `120`, `0`, `0` | The same for the Character window |
+| `ask_window_x`, `ask_window_y`, `ask_window_width`, `ask_window_height` | `600`, `140`, `0`, `0` | The same for Ask Claude |
 | `calcs_window_x`, `calcs_window_y`, `calcs_window_width`, `calcs_window_height` | `620`, `100`, `0`, `0` | The same for the Calcs window |
 | `rotation_window_x`, `rotation_window_y`, `rotation_window_width`, `rotation_window_height` | `640`, `120`, `0`, `0` | The same for the Skill rotation window |
 | `pob_config_window_x`, `pob_config_window_y`, `pob_config_window_width`, `pob_config_window_height` | `660`, `80`, `0`, `0` | The same for the Configuration window |
