@@ -751,7 +751,7 @@ pub fn generate(s: &Settings, p: &Prices, known: &Known, written_at: &str) -> (S
 
     // ---- 6. valuable unique bases ------------------------------------------
     if !valuable_uniques.is_empty() {
-        b.section("VALUABLE UNIQUES (by the dearest unique their base can be)");
+        b.section("VALUABLE UNIQUES (by the most expensive unique their base can be)");
         b.rule(
             "Show",
             &["Rarity Unique".into()],

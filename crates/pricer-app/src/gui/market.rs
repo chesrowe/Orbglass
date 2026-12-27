@@ -1523,7 +1523,7 @@ fn rewards_header(ui: &mut Ui, quote: &MarketQuote, rewards: &runeshape::Status,
             "A reward of several (\"3x Chaos Orb\") is priced whole. A gem is what the \
              cheapest instant buyout asks, at any gem level, \
              looked up again while you use this tab once three hours \
-             old, the dearest first. Random uniques and random \
+             old, the most expensive first. Random uniques and random \
              currency aren't listed: they have no one price.",
         );
     if !rewards.unavailable.is_empty() {
@@ -1694,7 +1694,7 @@ fn board_grid(
                         )
                         .on_hover_text(
                             "Looked up on the trade site then. While this tab is in use, \
-                             old prices are looked up again, the dearest first.",
+                             old prices are looked up again, the most expensive first.",
                         );
                     }
                     _ => {

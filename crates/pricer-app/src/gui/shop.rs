@@ -730,7 +730,7 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) {
                     text = format!("{left} still to price, once your own price checks leave room.");
                 }
                 ui.label(RichText::new(text).color(MUTED)).on_hover_text(
-                    "While this tab is open, dearest first. The trade site allows only so many \
+                    "While this tab is open, most expensive first. The trade site allows only so many \
                      searches, and your own price checks go first",
                 );
             }
