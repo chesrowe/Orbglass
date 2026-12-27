@@ -1981,3 +1981,48 @@ async fn an_own_listing_isn_t_priced_by_itself() {
     assert!((worth.fast - 40.0).abs() < 1e-6, "{worth:?}");
     assert!(url.unwrap().ends_with("Q1"));
 }
+
+/// A shop is many items: each takes no more than two fetches, however few
+/// sellers they show, where a check of the user's own goes on.
+#[tokio::test]
+async fn an_own_listing_takes_two_fetches_at_most() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    let ids: Vec<String> = (0..60).map(|i| format!("i{i}")).collect();
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(json(
+            serde_json::json!({"id": "Q1", "total": 60, "result": ids}).to_string(),
+        ))
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    let listing = |seller: &str| {
+        serde_json::json!({
+            "id": "x",
+            "listing": {
+                "account": { "name": seller },
+                "price": { "amount": 40.0, "currency": "exalted" },
+                "fee": 9,
+            },
+            "item": {
+                "name": "Dread Loop", "typeLine": "Ruby Ring", "baseType": "Ruby Ring",
+                "rarity": "Rare", "ilvl": 80,
+                "explicitMods": ["+80 to maximum Life", "+30% to Fire Resistance"],
+            },
+        })
+    };
+    // Every page is one seller's.
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/"))
+        .respond_with(json(
+            serde_json::json!({ "result": vec![listing("B#2"); 10] }).to_string(),
+        ))
+        .expect(2)
+        .mount(&sites.trade)
+        .await;
+    let pricer = sites.pricer_with(|c| c.league = "Standard".into());
+    let own: pricer_core::trade::FetchResult = serde_json::from_value(listing("Me#1")).unwrap();
+    let (worth, _) = pricer.shop_worth(&own).await.unwrap();
+    assert!(worth.is_some());
+}

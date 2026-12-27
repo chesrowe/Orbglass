@@ -1427,7 +1427,12 @@ impl App {
                     .charts
                     .came(&ask, result.map(|q| *q), std::time::Instant::now());
             }
-            ToUi::ShopPriced { id, result } => {
+            ToUi::ShopPriced {
+                id,
+                requests,
+                result,
+            } => {
+                self.market.shop.spent(requests);
                 self.market
                     .shop
                     .priced(&id, result, std::time::SystemTime::now());

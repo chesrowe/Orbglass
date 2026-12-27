@@ -556,7 +556,8 @@ version: marks saved before it had no currency).
 ### My shop
 
 The Market window's **My shop** tab lists everything you have for sale on
-the trade site, the ones worth changing first:
+instant buyout, the ones worth changing first. A public tab priced for
+whispers is left out.
 
 - **Too cheap, too dear, or sitting too long** (up three days or more and
   still above what buys fast), each with a price to ask instead. The price
@@ -578,9 +579,10 @@ search is a public one, so it needs no password or session, and works while
 you're offline. An item just put up can take a few minutes to show.
 
 It is slow on purpose, as it shares the trade site's limits with your price
-checks: only while the tab is open, the shop is read at most every 15
-minutes by itself, and one item is priced each half minute, the dearest
-first, each good for 12 hours.
+checks, which go first. Only while the tab is open, the shop is read at most
+every 15 minutes by itself, and about one item a minute is priced, the
+dearest first, each good for 12 hours: 20 items take about 20 minutes. If the
+trade site blocks the app even so, it carries on more slowly.
 
 ### Flips
 

@@ -43,6 +43,13 @@ pub const MAX_LISTINGS: usize = 10 * FETCH_BATCH;
 /// Fetching stops once the listings come from this many sellers (the panel
 /// shows one row a seller).
 pub const TARGET_SELLERS: usize = 10;
+/// For an item of the user's own shop, fetching stops at this many (six
+/// others are what an estimate needs for its best confidence, and the user
+/// may be the seventh) or after [`OWN_FETCHES`]. A shop is many items, and
+/// nobody reads their listings: at a check's ten fetches each, nineteen
+/// items used up a user's limits (2026-12-27).
+const OWN_TARGET_SELLERS: usize = 7;
+const OWN_FETCHES: usize = 2;
 /// An instant-buyout search finding fewer than this is widened to
 /// `available` (instant buyout and in person).
 pub const MIN_SECURABLE: u64 = 5;
@@ -840,14 +847,19 @@ impl Pricer {
             }
         }
 
-        let ids = &found.result[..found.result.len().min(MAX_LISTINGS)];
+        let (target, most) = if own.is_some() {
+            (OWN_TARGET_SELLERS, OWN_FETCHES * FETCH_BATCH)
+        } else {
+            (TARGET_SELLERS, MAX_LISTINGS)
+        };
+        let ids = &found.result[..found.result.len().min(most)];
         let mut batches = ids.chunks(FETCH_BATCH);
         let mut results = match batches.next() {
             Some(first) => self.trade.fetch(&found.id, first).await?,
             None => self.trade.fetch(&found.id, &[]).await?,
         };
         for batch in batches {
-            if sellers(&results) >= TARGET_SELLERS {
+            if sellers(&results) >= target {
                 break;
             }
             match self.trade.fetch(&found.id, batch).await {
