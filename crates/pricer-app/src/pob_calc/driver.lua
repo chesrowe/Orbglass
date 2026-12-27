@@ -567,6 +567,17 @@ function LoadModule(name, ...)
 		patch_Item(common.classes.Item)
 	elseif name == "Classes/ItemsTab.lua" and common.classes.ItemsTab then
 		patch_ItemsTab(common.classes.ItemsTab)
+	elseif name:find("^Data/Bases/") and type(r[1]) == "function" then
+		-- Kinds of base the game doesn't have yet are taken out as PoB reads
+		-- them, before anything (the optimizer, the Trader, the lists of
+		-- bases) can offer one.
+		local add = r[1]
+		r[1] = function(bases, ...)
+			add(bases, ...)
+			for id, base in pairs(bases) do
+				if (POE2_PRICER_NOT_IN_GAME or {})[base.type] then bases[id] = nil end
+			end
+		end
 	elseif name == "Classes/PassiveSpec.lua" and common.classes.PassiveSpec then
 		patch_PassiveSpec(common.classes.PassiveSpec)
 	elseif name == "Data/SkillStatMap.lua" and type(r[1]) == "function" then
@@ -1743,6 +1754,7 @@ function hands.kinds(b, slot)
 	local out = setmetatable({}, { __jsontype = "array" })
 	if not slot.slotName:match("^Weapon %d") or slot.parentSlot then return out end
 	for _, kind in ipairs(hands.order) do
+		-- (No blank: a kind the game doesn't have, LoadModule took its bases.)
 		local blank = hands.blanks(kind, 100)[1]
 		if blank and b.itemsTab:IsItemValidForSlot(blank, slot.slotName) then out[#out + 1] = kind end
 	end
@@ -5643,6 +5655,13 @@ end
 -- "The number of Kalguuran Support Gems you can use is limited by your
 -- character level" (the game's words): from these levels on, one more each.
 gem_rules.KALGUURAN_LEVELS = { 1, 17, 33, 45, 65, 80 }
+function gem_rules.kalguuran_most(b)
+	local most = 0
+	for _, level in ipairs(gem_rules.KALGUURAN_LEVELS) do
+		if (tonumber(b.characterLevel) or 100) >= level then most = most + 1 end
+	end
+	return most
+end
 -- Whether a support gives the character something for as long as a persistent
 -- skill is on (Clarity, Vitality...). The game takes one copy of each such
 -- gem, whatever skills it could go in. PoB has no mark for them: they are told
@@ -5669,10 +5688,7 @@ function gem_rules.allowed(b, gemData, leaving)
 	if not kalguuran[gemData.name] then return true end
 	local out = leaving and leaving.gemData
 	if out and leaving.enabled and kalguuran[out.name] then return true end
-	local most, used = 0, 0
-	for _, level in ipairs(gem_rules.KALGUURAN_LEVELS) do
-		if (tonumber(b.characterLevel) or 100) >= level then most = most + 1 end
-	end
+	local most, used = gem_rules.kalguuran_most(b), 0
 	for _, group in ipairs(b.skillsTab.socketGroupList or {}) do
 		if group.enabled ~= false then
 			for _, gem in ipairs(group.gemList or {}) do
@@ -5681,6 +5697,51 @@ function gem_rules.allowed(b, gemData, leaving)
 		end
 	end
 	return used < most
+end
+
+-- How many copies of one Lineage support the build may have, each in a skill
+-- of its own: one, and what its items add (Solus Ipse).
+function gem_rules.lineage_most(b)
+	local db = (b.calcsTab.mainEnv or {}).modDB
+	return math.max(1, db and tonumber(db:Sum("BASE", nil, "MaxLineageCount")) or 1)
+end
+-- What the build's gems have that the game doesn't allow and PoB doesn't
+-- warn of, a line each.
+function gem_rules.forbidden(b)
+	local lines = setmetatable({}, { __jsontype = "array" })
+	local kalguuran, used, copies = POE2_PRICER_KALGUURAN_SUPPORTS or {}, 0, {}
+	for _, group in ipairs(b.skillsTab.socketGroupList or {}) do
+		local skill, of = nil, {}
+		for _, gem in ipairs(group.enabled ~= false and group.gemList or {}) do
+			local gd = gem.enabled and gem.gemData
+			if gd and gd.grantedEffect and gd.grantedEffect.support then
+				if kalguuran[gd.name] then used = used + 1 end
+				if gem_rules.helps_you(gd) then
+					copies[gd.name] = (copies[gd.name] or 0) + 1
+					if copies[gd.name] == 2 then
+						lines[#lines + 1] = gd.name .. " is on two skills, and only one can have it"
+					end
+				end
+				-- Once a pair, however many Categories the two share.
+				local beside = {}
+				for c in pairs(gem_rules.categories(gd)) do
+					if of[c] then beside[of[c]] = true end
+					of[c] = of[c] or gd.name
+				end
+				for other in pairs(beside) do
+					lines[#lines + 1] = string.format("%s and %s can't both support %s", other, gd.name, skill or "one skill")
+				end
+			elseif gd then
+				skill = skill or gd.name
+			end
+		end
+	end
+	local most = gem_rules.kalguuran_most(b)
+	if used > most then
+		lines[#lines + 1] = string.format("%d Kalguuran supports, and your level allows %d", used, most)
+	end
+	table.sort(lines)
+	return lines
 end
 
 -- The skill gem planner: the main skill's socket group, what each of its
@@ -5758,8 +5819,9 @@ function ops.gems(req)
 		end
 	end
 	-- Lineage supports the build's other groups have: in 1.0 a Lineage
-	-- support goes in one skill only (other supports can be in several).
-	local elsewhere = {}
+	-- support goes in one skill only (other supports can be in several),
+	-- unless an item allows more copies.
+	local elsewhere, copies, most_copies = {}, {}, gem_rules.lineage_most(b)
 	for g, other in ipairs(b.skillsTab.socketGroupList or {}) do
 		if g ~= at.group and other.enabled ~= false then
 			local name = other.displayLabel or other.label
@@ -5768,7 +5830,10 @@ function ops.gems(req)
 				if gem.enabled and gd and gd.grantedEffect and gd.grantedEffect.support
 					and gd.grantedEffect.isLineage then
 					local first = other.gemList[1] and other.gemList[1].gemData
-					elsewhere[gd.name] = (first and first.name) or name or ("group " .. g)
+					copies[gd.name] = (copies[gd.name] or 0) + 1
+					if copies[gd.name] >= most_copies then
+						elsewhere[gd.name] = (first and first.name) or name or ("group " .. g)
+					end
 				end
 			end
 		end
@@ -6188,7 +6253,7 @@ function ops.checkup(req)
 				fact.type = item.type
 				fact.two_handed = tags.twohand and true or false
 				fact.gear = (item.base and (item.base.weapon or item.base.armour)) and true or false
-				fact.corrupted = (item.corrupted or item.mirrored) and true or false
+				fact.corrupted = (item.corrupted or item.mirrored or item.sanctified) and true or false
 				fact.quality = tonumber(item.quality) or 0
 				if takes_runes then
 					fact.sockets = tonumber(item.itemSocketCount) or 0
@@ -6391,6 +6456,7 @@ function ops.checkup(req)
 		ascendancy_used = tonumber(ascendancy_used) or 0,
 		set_points = { sets[1], sets[2] },
 		warnings = warnings,
+		forbidden = gem_rules.forbidden(b),
 		edits = edit_state(),
 	}
 	-- Whether any of the weapons worn can use each skill. Last: PoB works
@@ -8703,13 +8769,14 @@ function full_rage.optimize(req)
 	function W.gem_candidates(g)
 		local gi = g.at
 		local actives = g.group.displaySkillList or {}
-		local elsewhere = {}
+		local elsewhere, copies, most_copies = {}, {}, 1 + W.lineage_room()
 		for g, other in ipairs(b.skillsTab.socketGroupList or {}) do
 			if g ~= gi and other.enabled ~= false then
 				for _, gem in ipairs(other.gemList or {}) do
 					local gd = gem.gemData
 					if gem.enabled and gd and gd.grantedEffect and gd.grantedEffect.isLineage then
-						elsewhere[gd.name] = true
+						copies[gd.name] = (copies[gd.name] or 0) + 1
+						elsewhere[gd.name] = copies[gd.name] >= most_copies or nil
 					end
 				end
 			end

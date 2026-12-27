@@ -14,6 +14,19 @@ use crate::trade::art_path;
 /// Base types that only add rune sockets to another; they look the same.
 const BASE_PREFIXES: [&str; 2] = ["Runemastered ", "Runeforged "];
 
+/// Kinds of gear the data has and the game doesn't, by EE2's category (and
+/// PoB's base type, the same words). The lists are read out of the game's
+/// files, which hold things long before a player can find one. Ches,
+/// 2026-12-27: no flail has ever dropped by level 92, "so anything that says
+/// anything about a flail anywhere, just take that out for now".
+///
+/// The one place to change when the game adds them: the item list, the
+/// optimizer's kinds ([`crate::optimize::weapon_kinds`]) and PoB's bases in
+/// the helper all leave out what is named here. Reading a copied item goes by
+/// its `Item Class:` line and still knows them (`category`), so if one does
+/// drop, it can be priced.
+pub const NOT_IN_GAME: &[&str] = &["Flail"];
+
 /// Which list an item name belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Namespace {
@@ -208,10 +221,17 @@ impl ItemIndex {
                     "GEM" => Namespace::Gem,
                     _ => Namespace::Other,
                 };
+                let category = raw.craftable.map(|c| c.category);
+                if category
+                    .as_deref()
+                    .is_some_and(|c| NOT_IN_GAME.contains(&c))
+                {
+                    return None;
+                }
                 Some(ItemInfo {
                     name: raw.name?,
                     namespace,
-                    category: raw.craftable.map(|c| c.category),
+                    category,
                     unique_base: raw.unique.map(|u| u.base),
                     art: raw.icon.as_deref().and_then(art_path),
                     runeforged: raw.tags.iter().any(|t| t == "runeforged"),
@@ -388,6 +408,19 @@ mod tests {
         assert_eq!(gem_art("Viper Strike").as_deref(), Some(viper));
         assert_eq!(gem_art("Brutality I").as_deref(), Some(ee2));
         assert_eq!(gem_art("No Such Gem"), None);
+    }
+
+    /// What the game doesn't have is no base to offer or look for, and a
+    /// copied one can still be priced by its class.
+    #[test]
+    fn a_kind_the_game_doesnt_have_is_left_out() {
+        assert!(index().base("Splintered Flail").is_none());
+        assert!(index().base("Hardwood Spear").is_some());
+        assert!(crate::optimize::weapon_kinds().all(|k| !NOT_IN_GAME.contains(&k)));
+        assert!(crate::optimize::weapon_kinds().any(|k| k == "Spear"));
+        let text = "Item Class: Flails\nRarity: Rare\nDoom Lash\nSplintered Flail\n";
+        let item = crate::parse(text).unwrap();
+        assert_eq!(crate::category::trade_category(&item), Some("weapon.flail"));
     }
 
     #[test]

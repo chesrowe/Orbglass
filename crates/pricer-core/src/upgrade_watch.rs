@@ -533,7 +533,9 @@ pub struct Break {
 
 /// What `after` breaks that `before` had: attributes for the gems and gear,
 /// Spirit, the elemental resistances' caps, movement speed (as multipliers,
-/// where known) and skills that can't be used any more.
+/// where known), skills that can't be used any more, and what the game
+/// doesn't let one have at all (two of a "Limited to: 1", two supports of a
+/// Category on a skill).
 ///
 /// Apart from [`refused`] since the optimizer's next buys (`next_buys`) hold
 /// each buy to the same rules: one place says what a player mustn't lose.
@@ -606,7 +608,28 @@ pub fn breaks(
             add(g.name.clone(), format!("{} can't be used with it", g.name));
         }
     }
+    // Between two buys a build can have both the new thing and the old one
+    // it can't be beside, which PoB works out as if it could.
+    for line in not_allowed(after) {
+        if !not_allowed(before).any(|had| had == line) {
+            add(
+                line.to_owned(),
+                format!("the game doesn't allow it: {line}"),
+            );
+        }
+    }
     out
+}
+
+/// What a build has that the game doesn't let one have: the helper's own
+/// finds, and those of PoB's warnings that are about a limit (its count of
+/// skill gems aside, which is often off: `checkup`'s `warnings`).
+fn not_allowed(facts: &Facts) -> impl Iterator<Item = &str> {
+    let limits = facts.warnings.iter().filter(|w| {
+        w.starts_with("You are exceeding ")
+            || (w.starts_with("You have too many ") && w.contains("lineage support"))
+    });
+    facts.forbidden.iter().chain(limits).map(String::as_str)
 }
 
 /// Why an item that scored well isn't an upgrade: what wearing it breaks,
@@ -678,6 +701,26 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// Something the game doesn't allow breaks a build as much as a gap in
+    /// its resistances: only what wasn't there before, and none of PoB's
+    /// warnings that are no such thing.
+    #[test]
+    fn what_the_game_doesnt_allow_breaks_a_build() {
+        let before = Facts::default();
+        let mut after = Facts {
+            warnings: vec!["Not enough Mana".into()],
+            ..Facts::default()
+        };
+        assert!(breaks(&before, &after, None, None).is_empty());
+        after.forbidden = vec!["Two of a kind on Spark".into()];
+        after.warnings = vec![
+            "You are exceeding augment limit with: Idol of Oak".into(),
+            "You are exceeding jewel limit with the jewel Megalomaniac".into(),
+        ];
+        assert_eq!(breaks(&before, &after, None, None).len(), 3);
+        assert!(breaks(&after, &after, None, None).is_empty());
+    }
 
     fn watch(slots: &[&str]) -> Watch {
         Watch {

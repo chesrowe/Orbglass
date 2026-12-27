@@ -1213,7 +1213,9 @@ and lists what's wrong, worst first:
   gems and items it switches off, and the cheapest way out: often one
   attribute passive set to another attribute), a resistance well under its
   cap, a skill none of your weapons can use, a gear slot with nothing in it,
-  a skill you can't pay for.
+  a skill you can't pay for, and anything in
+  a plan that the game doesn't allow (two supports of one category on a
+  skill, more Kalguuran supports than your level has).
 - **Worth fixing:** passive or ascendancy points not spent, support gems
   that do nothing, empty support, rune, jewel, charm and flask slots (a
   support socket on a skill that reserves Spirit only if you have some

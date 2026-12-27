@@ -27,14 +27,14 @@ fn beside(main: &str) -> Vec<String> {
 }
 
 /// "Claws can be Dual Wielded with another Claw, but cannot be combined with
-/// other equipped items in the off hand"; "Flails cannot be Dual Wielded",
-/// nor can Spears; "you cannot Dual Wield two Sceptres".
+/// other equipped items in the off hand"; "Spears cannot be Dual Wielded";
+/// "you cannot Dual Wield two Sceptres". Nothing beside anything is a flail:
+/// the game has none yet (`pricer_core::items::NOT_IN_GAME`).
 #[test]
 #[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
 fn only_hands_the_game_allows_are_offered() {
     let held = ["Shield", "Buckler", "Focus", "Sceptre"];
     assert_eq!(beside("Crude Claw"), ["Claw"]);
-    assert_eq!(beside("Splintered Flail"), held);
     assert_eq!(beside("Hardwood Spear"), held);
     let dagger = beside("Glass Shank");
     assert!(dagger.iter().any(|k| k == "Dagger") && dagger.iter().any(|k| k == "One Hand Sword"));
@@ -42,6 +42,22 @@ fn only_hands_the_game_allows_are_offered() {
         assert!(!dagger.iter().any(|k| k == not), "{not} beside a dagger");
     }
     assert_eq!(beside("Rattling Sceptre"), ["Shield", "Buckler", "Focus"]);
+}
+
+/// The game has no flails yet (Ches, 2026-12-27), though PoB's data has 13:
+/// none is a base PoB lists, makes or can put in a hand.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn pob_offers_no_base_the_game_doesnt_have() {
+    let mut p = Player::new(|x| x);
+    for kind in pricer_core::items::NOT_IN_GAME {
+        let db = p.calc.item_db("base", "", Some(kind)).unwrap();
+        assert!(db.items.is_empty(), "{:?}", db.items);
+        assert!(!db.types.iter().any(|t| t == kind), "{:?}", db.types);
+    }
+    // The rest is all there.
+    let spears = p.calc.item_db("base", "", Some("Spear")).unwrap();
+    assert!(spears.items.len() > 20, "{}", spears.items.len());
 }
 
 /// The categories of every support there is for a skill, by name.
@@ -198,4 +214,72 @@ fn a_made_up_rare_has_the_modifiers_its_base_allows() {
         roomier > 0,
         "none uses the room of a Penumbra or Tenebrous Ring"
     );
+}
+
+/// Half way through a list of buys a build can have what neither its start
+/// nor its end does: the new support is in, and the one of its Category it
+/// can't be beside isn't out yet. PoB works such a build out all the same,
+/// so the facts have to say so ("Next five buys" goes by them).
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_build_the_game_doesnt_allow_is_told() {
+    let mut p = Player::new(|x| x.replacen("level=\"90\"", "level=\"30\"", 1));
+    let told = |p: &mut Player| p.calc.checkup(None).unwrap().forbidden;
+    p.uses("Spark", &["Multishot I", "Scouring Flame"]);
+    p.uses("Herald of Ash", &["Clarity I"]);
+    p.uses("Herald of Ice", &["Clarity II"]);
+    p.uses("Rolling Slam", &["Fist Of Kalguur"]);
+    assert_eq!(told(&mut p), Vec::<String>::new());
+    p.uses("Fireball", &["Multishot I", "Burst Nova"]);
+    let one = told(&mut p);
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert!(one[0].contains("Fireball") && one[0].contains("Burst Nova"));
+    p.uses("Boneshatter", &["Runic Infusion"]);
+    p.uses("Herald of Thunder", &["Clarity I"]);
+    let three = told(&mut p);
+    assert_eq!(three.len(), 3, "{three:?}");
+}
+
+/// "You can Socket 2 additional copies of each Lineage Support Gem, in
+/// different Skills" (Solus Ipse): a second and a third may be had then.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn an_item_can_allow_more_copies_of_a_lineage_support() {
+    let mut p = Player::new(|x| x);
+    let free = |p: &mut Player, at| {
+        let info = p.calc.gems(Some(at), None).unwrap();
+        let augury = info.candidates.iter().find(|c| c.name == "Uhtred's Augury");
+        augury.expect("a support for it").used_by.is_none()
+    };
+    p.uses("Fireball", &["Uhtred's Augury"]);
+    let spark = p.uses("Spark", &[]);
+    assert!(!free(&mut p, spark), "one is all there is");
+    p.wears(
+        "Helmet",
+        "Rarity: RARE\nTest Crown\nGrand Visage\nImplicits: 0\n\
+         You can Socket an additional copy of each Lineage Support Gem, in different Skills\n",
+    );
+    assert!(free(&mut p, spark), "the crown allows another");
+    p.uses("Arc", &["Uhtred's Augury"]);
+    assert!(!free(&mut p, spark), "and no third");
+}
+
+/// "Most methods of item crafting and modification cannot be used on
+/// Sanctified items": no Artificer's Orb or quality is asked for on one.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_sanctified_item_isnt_worked_on() {
+    let mut p = Player::new(|x| x);
+    let done = |p: &mut Player, last: &str| {
+        let text = format!(
+            "Rarity: RARE\nTest Crown\nGrand Visage\nImplicits: 0\n+30 to maximum Life\n{last}"
+        );
+        p.wears("Helmet", &text);
+        let facts = p.calc.checkup(None).unwrap();
+        let helmet = facts.slots.iter().find(|s| s.slot == "Helmet").unwrap();
+        helmet.corrupted
+    };
+    assert!(!done(&mut p, ""));
+    assert!(done(&mut p, "Corrupted\n"));
+    assert!(done(&mut p, "Sanctified\n"));
 }

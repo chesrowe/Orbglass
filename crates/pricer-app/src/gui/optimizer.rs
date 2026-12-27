@@ -54,7 +54,7 @@ use pricer_core::build_compare::Side;
 use pricer_core::long_search::LongState;
 use pricer_core::optimize::{
     ANY_KIND, BALANCE_START, Ending, Group, Move, OptimizeInfo, OptimizeRequest, ROTATION_GOAL,
-    RareSource, UniquePrices, WEAPON_KINDS,
+    RareSource, UniquePrices, weapon_kinds,
 };
 use pricer_core::pob_items::ItemsInfo;
 use pricer_core::rotation::{FightLength, Rotation};
@@ -2690,13 +2690,13 @@ fn kinds_editor(ui: &mut Ui, o: &mut Optimizer, slot: &str) {
     });
     if mode == Mode::Only {
         ui.horizontal_wrapped(|ui| {
-            for kind in WEAPON_KINDS {
-                let mut on = ticked.contains(*kind);
-                if ui.checkbox(&mut on, *kind).changed() {
+            for kind in weapon_kinds() {
+                let mut on = ticked.contains(kind);
+                if ui.checkbox(&mut on, kind).changed() {
                     if on {
-                        ticked.insert((*kind).to_owned());
+                        ticked.insert(kind.to_owned());
                     } else {
-                        ticked.remove(*kind);
+                        ticked.remove(kind);
                     }
                 }
             }
