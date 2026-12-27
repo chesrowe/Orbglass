@@ -1488,6 +1488,11 @@ fn question_box(ui: &mut Ui, w: &mut AskWindow, height: f32) -> egui::Response {
             // egui's usual one hides until pointed at, and nothing else says
             // that there's more.
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            // The bar's room is kept free before it shows. Else the text
+            // would wrap anew when it comes, sometimes to a line more, after
+            // the box had scrolled to where its end was: the line being
+            // typed was out of sight.
+            let width = ui.available_width() - ui.spacing().scroll.allocated_width();
             area.show(ui, |ui| {
                 if let Some(good) = pasted_items(ui, w) {
                     w.pressed(good);
@@ -1507,7 +1512,7 @@ fn question_box(ui: &mut Ui, w: &mut AskWindow, height: f32) -> egui::Response {
                             egui::Key::Enter,
                         ))
                         .desired_rows(2)
-                        .desired_width(f32::INFINITY),
+                        .desired_width(width),
                 )
             })
         })
