@@ -85,6 +85,33 @@ pub fn resized(
     ((x, y), (w, h))
 }
 
+/// A window put somewhere else than it was left, so that all of it is on
+/// the screen: a bar left low on it opens out up the screen. It is still
+/// wanted where it was left until the user moves it, so folding it again,
+/// or closing and opening it, puts it back there. (Without this every such
+/// round moved the bar, and bars stacked neatly ended up over one another:
+/// Ches, 2026-12-27.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Moved {
+    wanted: (i32, i32),
+    put: (i32, i32),
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Moved {
+    /// A window wanted at `wanted` and put at `put`; none where it fitted.
+    pub fn new(wanted: (i32, i32), put: (i32, i32)) -> Option<Self> {
+        (wanted != put).then_some(Self { wanted, put })
+    }
+
+    /// Where a window that is at `now` is wanted: where it was left while it
+    /// is still where it was put, else (the user moved it) where it is.
+    pub fn wanted(moved: Option<Self>, now: (i32, i32)) -> (i32, i32) {
+        moved.filter(|m| m.put == now).map_or(now, |m| m.wanted)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,5 +196,19 @@ mod tests {
             resized(at, size, e(true, false, true, false), (500, 500), min),
             ((400, 400), (300, 200))
         );
+    }
+
+    /// Folded again it goes back where it was left, however often; moved by
+    /// the user meanwhile, it stays where they put it.
+    #[test]
+    fn a_window_moved_to_fit_goes_back_where_it_was_left() {
+        let (bar, open) = ((100, 1900), (100, 1080));
+        let moved = Moved::new(bar, open);
+        assert_eq!(Moved::wanted(moved, open), bar);
+        // The user dragged it.
+        assert_eq!(Moved::wanted(moved, (300, 400)), (300, 400));
+        // It fitted where it was: nothing to go back from.
+        assert_eq!(Moved::new(bar, bar), None);
+        assert_eq!(Moved::wanted(None, bar), bar);
     }
 }

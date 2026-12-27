@@ -96,6 +96,8 @@ pub(super) struct Placed {
     pub(super) fold: title_bar::Fold,
     /// Just put at its saved place: that place and size, held until then.
     pub(super) settling: Option<([i32; 4], Instant)>,
+    /// Put elsewhere than it was left, to fit on the screen.
+    pub(super) moved: Option<crate::screen::Moved>,
 }
 
 /// How long a window just opened is held to its saved size. Opened on a
@@ -137,7 +139,9 @@ impl Placed {
         self.settling = None;
         // A bar left at the screen's bottom opens out up the screen, and
         // one taken to a smaller monitor no bigger than that: it would
-        // spill onto the next one, the game's perhaps.
+        // spill onto the next one, the game's perhaps. Folded again it goes
+        // back to where it was, unless it was moved meanwhile.
+        let at = crate::screen::Moved::wanted(self.moved, at);
         let (to, (x, y)) = match win::work_area_of(window) {
             Some(area) => {
                 let to = (
@@ -148,6 +152,7 @@ impl Placed {
             }
             None => (to, at),
         };
+        self.moved = crate::screen::Moved::new(at, (x, y));
         win::place(window, x, y, to.0, to.1);
     }
 
@@ -157,7 +162,8 @@ impl Placed {
     /// to save, once the mouse button is let go (so a drag is saved once,
     /// and not while it is minimized or maximized). `saved` is x, y,
     /// width, height in pixels; a width or height of 0 keeps the window's
-    /// own size. `min` is the least size a resize leaves, in pixels.
+    /// own size. One moved up to fit the screen is saved where it was left.
+    /// `min` is the least size a resize leaves, in pixels.
     pub(super) fn keep(
         &mut self,
         open: bool,
@@ -190,6 +196,7 @@ impl Placed {
                 }
                 None => (x, y),
             };
+            self.moved = crate::screen::Moved::new((x, y), at);
             win::place(window, at.0, at.1, size.0, size.1);
             self.settling = Some(([at.0, at.1, size.0, size.1], Instant::now() + SETTLE));
             return None;
@@ -220,12 +227,17 @@ impl Placed {
             Some((whole, _)) => Some(whole),
             None => win::window_size(window),
         };
-        if let (Some((x, y)), Some((w, h))) = (win::window_at(window), size)
-            && [x, y, w, h] != saved
+        if let (Some(at), Some((w, h))) = (win::window_at(window), size)
             && win::is_restored(window)
             && !win::primary_button_down()
         {
-            return Some([x, y, w, h]);
+            // Where it is wanted, not where it had to go to fit.
+            let (x, y) = crate::screen::Moved::wanted(self.moved, at);
+            if (x, y) == at {
+                // The user moved it: it is wanted there from now on.
+                self.moved = None;
+            }
+            return Some([x, y, w, h]).filter(|place| *place != saved);
         }
         None
     }

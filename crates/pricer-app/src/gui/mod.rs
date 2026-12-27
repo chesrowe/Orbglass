@@ -510,6 +510,9 @@ struct App {
     /// A harness run that asked for the app's real windows, not their
     /// screens in the panel ([`App::in_panel`]).
     real_windows: bool,
+    /// Where that run's real windows were last left, by title
+    /// ([`App::for_run`]).
+    run_left: std::collections::HashMap<&'static str, [i32; 2]>,
     /// A window whose picture a script wants, and where it goes.
     window_shot: Option<(menu::Entry, shell::WindowShot)>,
     /// How far a scripted run moves the panel's window from where it is
@@ -686,6 +689,7 @@ impl App {
             harness: None,
             stage,
             real_windows: false,
+            run_left: std::collections::HashMap::new(),
             window_shot: None,
             market: market::Market::new(shop, stash, flips),
             gem_scan,
@@ -3220,10 +3224,12 @@ impl App {
     /// Opens the Market's window where it was last left and saves where
     /// it is moved to and how big it is made ([`Placed::keep`]).
     fn keep_market_place(&mut self, saved: [i32; 4]) {
+        let saved = self.for_run(market::WINDOW_TITLE, saved);
         if let Some(place) =
             self.market_window
                 .keep(self.market.open, market::WINDOW_TITLE, saved, None, (0, 0))
         {
+            self.note_run_place(market::WINDOW_TITLE, place);
             self.save_market_window_place(place);
         }
     }

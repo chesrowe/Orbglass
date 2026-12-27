@@ -747,16 +747,14 @@ impl App {
             ctx.request_repaint();
         }
         kept.placed.follow_fold(look.title);
-        let mut saved = match look.place {
+        let saved = match look.place {
             Place::Config(of) => of(&mut self.config()).map(|v| *v),
             Place::Run([x, y]) => *self.run_places.entry(at).or_insert([x, y, 0, 0]),
         };
-        if self.harness.is_some() {
-            // On the run's own screen, not in the user's way.
-            [saved[0], saved[1]] = [self.stage.0 + 40, self.stage.1 + 40];
-        }
+        let saved = self.for_run(look.title, saved);
         let min = points_to_pixels(ctx, look.min);
         if let Some(place) = kept.placed.keep(true, look.title, saved, hold, min) {
+            self.note_run_place(look.title, place);
             match look.place {
                 Place::Config(of) => self.change_config("where a window is", |c| {
                     for (now, to) in of(c).into_iter().zip(place) {
@@ -852,6 +850,12 @@ impl App {
             self.market.open = true;
             return true;
         }
+        // Nor has this one tabs of the usual kind.
+        if name == menu::Entry::Ask.label() {
+            self.real_windows = true;
+            self.ask.open = true;
+            return true;
+        }
         // No tab but beside them: its own window is what is meant.
         if name == menu::Entry::Sheet.label() {
             self.real_windows = true;
@@ -871,6 +875,15 @@ impl App {
     /// real window named `name` (as [`App::windows_up`] has it) asks for.
     /// Whether that window is up.
     pub(super) fn close_real_window(&mut self, name: &str) -> bool {
+        // The two that draw themselves.
+        for (entry, open) in [
+            (menu::Entry::Market, &mut self.market.open),
+            (menu::Entry::Ask, &mut self.ask.open),
+        ] {
+            if entry.label() == name {
+                return std::mem::take(open);
+            }
+        }
         let Some(at) = self
             .kept_windows
             .keys()
@@ -883,6 +896,81 @@ impl App {
         let entry = self.shown_tab(at).unwrap_or(at);
         self.window_asks.push((entry, Act::Close));
         true
+    }
+
+    /// Every real window that is up, by name, and where it is kept: the
+    /// ones drawn here and the two that draw themselves.
+    fn real_windows_up(&self) -> impl Iterator<Item = (&'static str, &Placed)> {
+        let own = [
+            (menu::Entry::Market, &self.market_window),
+            (menu::Entry::Ask, &self.ask_window),
+        ];
+        let kept = self.kept_windows.iter().map(|(e, k)| (*e, &k.placed));
+        kept.chain(own)
+            .filter(|(_, placed)| placed.window.is_some())
+            .map(|(e, placed)| (e.label(), placed))
+    }
+
+    /// The arrow of the real window named `name`, for a harness run: folds
+    /// it or opens it out. Whether that window is up.
+    pub(super) fn fold_real_window(&mut self, name: &str) -> bool {
+        if !self.real_windows_up().any(|(n, _)| n == name) {
+            return false;
+        }
+        let own = [
+            (menu::Entry::Market, &mut self.market_window),
+            (menu::Entry::Ask, &mut self.ask_window),
+        ];
+        let kept = self.kept_windows.iter_mut();
+        let mut all = kept.map(|(e, k)| (*e, &mut k.placed)).chain(own);
+        let found = all.find(|(e, _)| e.label() == name);
+        found.map(|(_, placed)| placed.fold.toggle()).is_some()
+    }
+
+    /// The real window named `name` moved to `at` on the run's screen, as a
+    /// drag leaves it, for a harness run. Whether that window is up.
+    pub(super) fn move_real_window(&mut self, name: &str, at: [i32; 2]) -> bool {
+        let up = self.real_windows_up().find(|(n, _)| *n == name);
+        let window = up.and_then(|(_, placed)| placed.window);
+        let Some((window, (w, h))) = window.and_then(|w| Some((w, win::window_size(w)?))) else {
+            return false;
+        };
+        win::place(window, self.stage.0 + at[0], self.stage.1 + at[1], w, h);
+        true
+    }
+
+    /// Where the real windows are on the run's screen (x, y) and how big,
+    /// by name, for a harness run's state.
+    pub(super) fn window_places(&self) -> serde_json::Map<String, serde_json::Value> {
+        let stage = self.stage;
+        let place = |placed: &Placed| {
+            let window = placed.window?;
+            let ((x, y), (w, h)) = (win::window_at(window)?, win::window_size(window)?);
+            Some(serde_json::json!([x - stage.0, y - stage.1, w, h]))
+        };
+        self.real_windows_up()
+            .filter_map(|(name, placed)| Some((name.to_owned(), place(placed)?)))
+            .collect()
+    }
+
+    /// Where a window (titled `title`) was left, `saved` as x, y, width,
+    /// height: in a harness run on that run's own screen, not in the user's
+    /// way, and after that where the run itself left it, so that closing and
+    /// opening one is tried as it is for the user.
+    pub(super) fn for_run(&self, title: &'static str, saved: [i32; 4]) -> [i32; 4] {
+        if self.harness.is_none() {
+            return saved;
+        }
+        let first = [self.stage.0 + 40, self.stage.1 + 40];
+        let [x, y] = self.run_left.get(title).copied().unwrap_or(first);
+        [x, y, saved[2], saved[3]]
+    }
+
+    /// Notes where a harness run left a window, for [`App::for_run`].
+    pub(super) fn note_run_place(&mut self, title: &'static str, [x, y, ..]: [i32; 4]) {
+        if self.harness.is_some() {
+            self.run_left.insert(title, [x, y]);
+        }
     }
 
     /// The real windows drawn here that are up, by name, for a harness
