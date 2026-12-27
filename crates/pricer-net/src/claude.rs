@@ -6,6 +6,13 @@
 //! so on until Claude has its answer. The loop is written out rather than
 //! left to a helper because some tools wait for the player's yes.
 //!
+//! Web search is the one tool the app doesn't run: Anthropic does, inside a
+//! request, on the player's key like the rest. It shows in a reply as a
+//! search and its results, which have to go back unchanged with every later
+//! request. It can leave a reply unfinished in two ways, both carried on by
+//! sending it back: a long one is paused, and one asked for together with a
+//! tool of the app's waits for that tool's answer.
+//!
 //! The API key is the player's own (Ches, 2026-12-26: each person uses
 //! theirs, and never does it go in the repository, a log or a bug report).
 //! It lives in [`Key`], which can't be printed, and in the SDK's client; it
@@ -21,12 +28,13 @@ use std::time::Duration;
 use anthropic::Client;
 use anthropic::error::ApiErrorKind;
 use anthropic::types::beta::messages::{
-    BetaCacheControl, BetaContentBlock, BetaEffortLevel, BetaFallbacksParam,
-    BetaIterationsUsageItem, BetaMessage, BetaMessageParam, BetaMessageStreamEvent,
-    BetaOutputConfig, BetaStopReason, BetaTextBlockParam, BetaTool, BetaToolInputSchema,
-    BetaToolUnion, MessageCreateParams, MessageCreateSystem,
+    BetaAllowedCaller, BetaCacheControl, BetaContentBlock, BetaContentBlockStartEventContentBlock,
+    BetaEffortLevel, BetaFallbacksParam, BetaIterationsUsageItem, BetaMessage, BetaMessageParam,
+    BetaMessageStreamEvent, BetaOutputConfig, BetaStopReason, BetaTextBlockParam, BetaTextCitation,
+    BetaTool, BetaToolInputSchema, BetaToolUnion, BetaWebSearchTool20260318,
+    BetaWebSearchToolResultBlockContent, MessageCreateParams, MessageCreateSystem,
 };
-use pricer_core::ask::cost::{Brain, Usage};
+use pricer_core::ask::cost::{Brain, Usage, WEB_SEARCH};
 use pricer_core::ask::{self, Step};
 
 /// The API's own address; `POE2_PRICER_CLAUDE_URL` points tests elsewhere.
@@ -110,6 +118,9 @@ pub enum ClaudeError {
         "This is taking a lot of steps. Press Try again to let Claude carry on, or ask something smaller."
     )]
     ManySteps,
+    /// Never shown: [`Claude::answer`] goes on without the web.
+    #[error("Web search is turned off for your Anthropic account.")]
+    NoWeb,
     #[error("Anthropic answered with an error: {0}")]
     Other(String),
 }
@@ -125,6 +136,8 @@ pub enum Event {
     Tool(String),
     /// The tool is done; whether it worked.
     ToolDone { tool: String, ok: bool },
+    /// A web page the words just said rest on.
+    Source { title: String, url: String },
     /// What the chat has cost so far, in dollars.
     Spent(f64),
 }
@@ -141,6 +154,12 @@ pub struct Chat {
     messages: Vec<BetaMessageParam>,
     /// Where the question being answered starts in `messages`.
     question: usize,
+    /// The last message is a reply the API paused: it goes on from there.
+    paused: bool,
+    /// Where the reply is whose web search has no result yet, if one is.
+    searching: Option<usize>,
+    /// The player's account has web search turned off.
+    no_web: bool,
     /// Dollars, all questions together.
     pub spent: f64,
     /// Tokens Claude last had to read.
@@ -152,12 +171,24 @@ impl Chat {
     /// or something failed): [`Claude::answer`] with no new question goes
     /// on from there.
     pub fn unanswered(&self) -> bool {
-        matches!(self.messages.last(), Some(BetaMessageParam::User(_)))
+        self.paused || matches!(self.messages.last(), Some(BetaMessageParam::User(_)))
     }
 
     /// A new chat would cost noticeably less per question.
     pub fn long(&self) -> bool {
         self.read > ask::cost::LONG_CHAT
+    }
+
+    /// A new question. One stopped in the middle of a web search leaves a
+    /// search without a result, and the API refuses anything said after
+    /// that: the reply with it goes, the rest stays.
+    fn asked(&mut self, question: &str) {
+        if let Some(at) = self.searching.take() {
+            self.messages.truncate(at);
+        }
+        self.paused = false;
+        self.question = self.messages.len();
+        self.messages.push(BetaMessageParam::user(question));
     }
 }
 
@@ -199,16 +230,26 @@ impl Claude {
         mut tell: impl FnMut(Event),
     ) -> Result<(), ClaudeError> {
         if let Some(q) = question {
-            chat.question = chat.messages.len();
-            chat.messages.push(BetaMessageParam::user(q));
+            chat.asked(q);
         }
         for _ in 0..MOST_STEPS {
-            let reply = self.request(chat, brain, &mut tell).await?;
+            let reply = match self.request(chat, brain, &mut tell).await {
+                // An organisation can turn web search off, and then every
+                // request that offers it is refused whole.
+                Err(ClaudeError::NoWeb) if !chat.no_web => {
+                    tracing::info!("web search is off for this Anthropic account");
+                    chat.no_web = true;
+                    continue;
+                }
+                reply => reply?,
+            };
             match reply.stop_reason {
                 Some(BetaStopReason::Refusal) => {
                     // Kept, the refused question would have every later one
                     // refused too.
                     chat.messages.truncate(chat.question);
+                    chat.paused = false;
+                    chat.searching = None;
                     return Err(ClaudeError::Refused);
                 }
                 Some(BetaStopReason::MaxTokens) => return Err(ClaudeError::CutOff),
@@ -220,6 +261,7 @@ impl Claude {
             }
             // Only this reason promises that every tool call is whole.
             let calls = reply.stop_reason == Some(BetaStopReason::ToolUse);
+            let paused = reply.stop_reason == Some(BetaStopReason::PauseTurn);
             let reply = sendable(reply);
             let mut results = Vec::new();
             for block in &reply.content {
@@ -248,7 +290,15 @@ impl Claude {
             if reply.content.is_empty() {
                 return Err(ClaudeError::Busy);
             }
+            for (title, url) in sources(&reply) {
+                tell(Event::Source { title, url });
+            }
+            chat.searching = unfinished_search(&reply).then_some(chat.messages.len());
+            chat.paused = paused;
             chat.messages.push(reply.into());
+            if paused {
+                continue;
+            }
             if results.is_empty() {
                 return Ok(());
             }
@@ -267,7 +317,7 @@ impl Claude {
             .client
             .beta()
             .messages()
-            .create_stream(params(&chat.messages, brain))
+            .create_stream(params(&chat.messages, brain, !chat.no_web))
             .accumulate()
             .await
             .map_err(|e| in_words(&e.into()))?;
@@ -279,6 +329,30 @@ impl Claude {
             if let BetaMessageStreamEvent::MessageStart(start) = &event {
                 chat.spent = before + dollars(&start.message);
                 tell(Event::Spent(chat.spent));
+            }
+            if let BetaMessageStreamEvent::ContentBlockStart(start) = &event {
+                match &start.content_block {
+                    BetaContentBlockStartEventContentBlock::ServerToolUse(_) => {
+                        // What it says next is under the search, not in the
+                        // words before it.
+                        speaking = false;
+                        tell(Event::Tool(ask::WEB_SEARCH.into()));
+                    }
+                    BetaContentBlockStartEventContentBlock::WebSearchToolResult(r) => {
+                        let ok =
+                            matches!(r.content, BetaWebSearchToolResultBlockContent::Results(_));
+                        if ok {
+                            chat.spent += WEB_SEARCH;
+                            tell(Event::Spent(chat.spent));
+                        }
+                        speaking = false;
+                        tell(Event::ToolDone {
+                            tool: ask::WEB_SEARCH.into(),
+                            ok,
+                        });
+                    }
+                    _ => {}
+                }
             }
             if let Some(text) = event.text_delta()
                 && !text.is_empty()
@@ -310,8 +384,8 @@ fn said(text: String) -> String {
     }
 }
 
-fn params(messages: &[BetaMessageParam], brain: Brain) -> MessageCreateParams {
-    let tools: Vec<BetaToolUnion> = ask::tools()
+fn params(messages: &[BetaMessageParam], brain: Brain, web: bool) -> MessageCreateParams {
+    let mut tools: Vec<BetaToolUnion> = ask::tools()
         .into_iter()
         .map(|t| {
             BetaTool::new(t.name, BetaToolInputSchema::from_raw(t.schema))
@@ -319,6 +393,19 @@ fn params(messages: &[BetaMessageParam], brain: Brain) -> MessageCreateParams {
                 .into()
         })
         .collect();
+    if web {
+        tools.push(
+            BetaWebSearchTool20260318::new()
+                .max_uses(i64::from(ask::MOST_SEARCHES))
+                // Straight to Claude, not through a program it writes to
+                // sift the results first (the default): that needs a
+                // machine of Anthropic's kept through the whole chat, and
+                // a search or two on a game is little to sift. It also lets
+                // the window show each search and the pages it found.
+                .allowed_callers(vec![BetaAllowedCaller::Direct])
+                .into(),
+        );
+    }
     let mut params =
         MessageCreateParams::new(brain.model(), messages.iter().cloned(), MOST_WRITTEN)
             // Marked for the cache here: the tools and instructions come
@@ -339,12 +426,13 @@ fn params(messages: &[BetaMessageParam], brain: Brain) -> MessageCreateParams {
 
 /// A reply as it may be sent back. The API refuses empty text, and where
 /// another model took over (a `fallback` block), the first one's thinking
-/// and tool calls, which nobody answered.
+/// and tool calls, which nobody answered, and a web search it was stopped in.
 fn sendable(mut reply: BetaMessage) -> BetaMessage {
     let taken_over = reply
         .content
         .iter()
         .rposition(|b| matches!(b, BetaContentBlock::Fallback(_)));
+    let found = results(&reply);
     let mut at = 0;
     reply.content.retain(|block| {
         let abandoned = taken_over.is_some_and(|t| at < t);
@@ -354,10 +442,52 @@ fn sendable(mut reply: BetaMessage) -> BetaMessage {
             BetaContentBlock::Thinking(_)
             | BetaContentBlock::RedactedThinking(_)
             | BetaContentBlock::ToolUse(_) => !abandoned,
+            BetaContentBlock::ServerToolUse(s) => !abandoned || found.contains(&s.id),
             _ => true,
         }
     });
     reply
+}
+
+/// The searches of a reply that have their result.
+fn results(reply: &BetaMessage) -> Vec<String> {
+    let result = |b: &BetaContentBlock| match b {
+        BetaContentBlock::WebSearchToolResult(r) => Some(r.tool_use_id.clone()),
+        _ => None,
+    };
+    reply.content.iter().filter_map(result).collect()
+}
+
+/// Whether a reply ends on a web search that is still to be made.
+fn unfinished_search(reply: &BetaMessage) -> bool {
+    let found = results(reply);
+    reply
+        .content
+        .iter()
+        .any(|b| matches!(b, BetaContentBlock::ServerToolUse(s) if !found.contains(&s.id)))
+}
+
+/// The web pages a reply's words rest on, each once: their title and
+/// address. Anthropic asks that they be shown with the words. Only what a
+/// browser opens as a page: the address is a stranger's.
+fn sources(reply: &BetaMessage) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for block in &reply.content {
+        let BetaContentBlock::Text(text) = block else {
+            continue;
+        };
+        for citation in text.citations.iter().flatten() {
+            let BetaTextCitation::WebSearchResultLocation(page) = citation else {
+                continue;
+            };
+            let web = page.url.starts_with("https://") || page.url.starts_with("http://");
+            if web && !out.iter().any(|(_, url)| *url == page.url) {
+                let title = page.title.clone().unwrap_or_default();
+                out.push((title, page.url.clone()));
+            }
+        }
+    }
+    out
 }
 
 fn count(n: i64) -> u64 {
@@ -403,7 +533,13 @@ fn usages(reply: &BetaMessage) -> Vec<Usage> {
 }
 
 fn dollars(reply: &BetaMessage) -> f64 {
-    usages(reply).iter().map(Usage::dollars).sum()
+    let read: f64 = usages(reply).iter().map(Usage::dollars).sum();
+    let searches = reply
+        .usage
+        .server_tool_use
+        .as_ref()
+        .map_or(0, |s| count(s.web_search_requests));
+    read + searches as f64 * WEB_SEARCH
 }
 
 fn in_words(e: &anthropic::Error) -> ClaudeError {
@@ -420,6 +556,8 @@ fn in_words(e: &anthropic::Error) -> ClaudeError {
         ApiErrorKind::PaymentRequired => ClaudeError::NoCredit,
         // How the API has long said it, and still may.
         ApiErrorKind::BadRequest if says("credit balance") => ClaudeError::NoCredit,
+        // "Web search is not enabled for this organization."
+        ApiErrorKind::BadRequest if says("web search") && says("not enabled") => ClaudeError::NoWeb,
         ApiErrorKind::BadRequest if says("prompt is too long") => ClaudeError::TooLong,
         ApiErrorKind::ContentTooLarge => ClaudeError::TooLong,
         ApiErrorKind::PermissionDenied | ApiErrorKind::NotFound => ClaudeError::NotAllowed,
@@ -492,12 +630,21 @@ mod tests {
             if let Some(delta) = delta {
                 event(json!({ "type": "content_block_delta", "index": i, "delta": delta }));
             }
+            for page in block["citations"].as_array().into_iter().flatten() {
+                let delta = json!({ "type": "citations_delta", "citation": page });
+                event(json!({ "type": "content_block_delta", "index": i, "delta": delta }));
+            }
             event(json!({ "type": "content_block_stop", "index": i }));
         }
+        let searches = content
+            .iter()
+            .filter(|b| b["type"] == "web_search_tool_result" && b["content"].is_array())
+            .count();
         event(json!({
             "type": "message_delta",
             "delta": { "stop_reason": stop, "stop_sequence": null },
-            "usage": { "output_tokens": 10_000 },
+            "usage": { "output_tokens": 10_000,
+                       "server_tool_use": { "web_search_requests": searches, "web_fetch_requests": 0 } },
         }));
         event(json!({ "type": "message_stop" }));
         out
@@ -600,7 +747,10 @@ mod tests {
         let first = &asked[0];
         assert_eq!(first["model"], "claude-opus-5-6");
         assert_eq!(first["fallbacks"], "default");
-        assert_eq!(first["tools"].as_array().unwrap().len(), ask::tools().len());
+        // The app's own, and Anthropic's web search after them.
+        let tools = first["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), ask::tools().len() + 1);
+        assert_eq!(tools.last().unwrap()["name"], ask::WEB_SEARCH);
         assert_eq!(first["system"][0]["text"], ask::INSTRUCTIONS);
         let said = asked[1]["messages"].as_array().unwrap();
         assert_eq!(said.len(), 3);
@@ -902,5 +1052,206 @@ mod tests {
             .await;
         assert_eq!(got, Err(ClaudeError::ManySteps));
         assert!(chat.unanswered(), "Try again goes on from there");
+    }
+
+    fn search(id: &str) -> Value {
+        json!({ "type": "server_tool_use", "id": id, "name": "web_search",
+                "input": { "query": "poe2 patch notes" } })
+    }
+
+    fn page(url: &str) -> Value {
+        json!({ "type": "web_search_result", "url": url, "title": "Patch notes",
+                "encrypted_content": "sealed", "page_age": null })
+    }
+
+    fn found(id: &str) -> Value {
+        json!({ "type": "web_search_tool_result", "tool_use_id": id,
+                "content": [page("https://example.com/a")] })
+    }
+
+    fn citing(words: &str, url: &str) -> Value {
+        json!({ "type": "text", "text": words, "citations": [{
+            "type": "web_search_result_location", "url": url, "title": "Patch notes",
+            "encrypted_index": "sealed too", "cited_text": "x" }] })
+    }
+
+    async fn asks(claude: &Claude, chat: &mut Chat, q: Option<&str>) -> (Fake, Vec<Event>) {
+        let (mut hands, mut told) = (Fake::default(), Vec::new());
+        claude
+            .answer(chat, q, Brain::Best, &mut hands, |e| told.push(e))
+            .await
+            .unwrap();
+        (hands, told)
+    }
+
+    #[tokio::test]
+    async fn a_web_search_shows_costs_and_goes_back_whole() {
+        let (server, claude) = stand_in(vec![
+            streamed(
+                &[
+                    text("Let me look."),
+                    search("s1"),
+                    found("s1"),
+                    citing("Whirling is stronger.", "https://example.com/a"),
+                    citing(" So are bows.", "https://example.com/a"),
+                    citing(" And more.", "javascript:alert(1)"),
+                ],
+                "end_turn",
+            ),
+            streamed(&[text("Sure.")], "end_turn"),
+        ])
+        .await;
+        let mut chat = Chat::default();
+        let (hands, told) = asks(&claude, &mut chat, Some("What changed?")).await;
+        assert!(hands.0.is_empty(), "nothing for the app to run or ask");
+        let shown: Vec<_> = told
+            .iter()
+            .filter(|e| !matches!(e, Event::Spent(_)))
+            .cloned()
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                Event::Reply,
+                Event::Text("Let me look.".into()),
+                Event::Tool(ask::WEB_SEARCH.into()),
+                Event::ToolDone {
+                    tool: ask::WEB_SEARCH.into(),
+                    ok: true
+                },
+                Event::Reply,
+                Event::Text("Whirling is stronger.".into()),
+                Event::Text(" So are bows.".into()),
+                Event::Text(" And more.".into()),
+                // Each page once, and only what is one.
+                Event::Source {
+                    title: "Patch notes".into(),
+                    url: "https://example.com/a".into()
+                },
+            ]
+        );
+        let want = 0.4 + 0.2 + WEB_SEARCH;
+        assert!((chat.spent - want).abs() < 1e-9, "{}", chat.spent);
+        assert_eq!(told.last(), Some(&shown[8]), "the cost is told before");
+        asks(&claude, &mut chat, Some("Thanks")).await;
+        let asked = sent(&server).await;
+        let tool = asked[0]["tools"].as_array().unwrap().last().unwrap();
+        assert_eq!(tool["type"], "web_search_20260318");
+        assert_eq!(tool["max_uses"], ask::MOST_SEARCHES);
+        assert_eq!(tool["allowed_callers"], json!(["direct"]));
+        // The API refuses a search whose sealed parts are missing.
+        let back = &asked[1]["messages"][1]["content"];
+        assert_eq!(back[1]["id"], "s1");
+        assert_eq!(back[2]["content"][0]["encrypted_content"], "sealed");
+        assert_eq!(back[3]["citations"][0]["encrypted_index"], "sealed too");
+    }
+
+    #[tokio::test]
+    async fn a_paused_reply_goes_on() {
+        let (server, claude) = stand_in(vec![
+            streamed(&[search("s1"), found("s1"), search("s2")], "pause_turn"),
+            refused(529, "overloaded_error", "Overloaded"),
+            streamed(&[found("s2"), text("Done.")], "end_turn"),
+        ])
+        .await;
+        let mut chat = Chat::default();
+        let busy = claude
+            .answer(
+                &mut chat,
+                Some("x"),
+                Brain::Best,
+                &mut Fake::default(),
+                |_| {},
+            )
+            .await;
+        assert_eq!(busy, Err(ClaudeError::Busy));
+        assert!(chat.unanswered(), "Try again goes on from there");
+        asks(&claude, &mut chat, None).await;
+        assert!(!chat.unanswered());
+        let said = sent(&server).await[2]["messages"].clone();
+        assert_eq!(said.as_array().unwrap().len(), 2);
+        assert_eq!(said[1]["content"][2]["id"], "s2");
+    }
+
+    /// A search asked for together with a tool of the app's waits for that
+    /// tool's answer, which has to come alone; stopped there, nothing more
+    /// can be said until the search is out of the way.
+    #[tokio::test]
+    async fn a_search_never_made_is_dropped_with_a_new_question() {
+        let both = || {
+            streamed(
+                &[search("s1"), call("t1", "check_up", json!({}))],
+                "tool_use",
+            )
+        };
+        let (server, claude) = stand_in(vec![
+            both(),
+            streamed(&[found("s1"), text("Ok.")], "end_turn"),
+            both(),
+            refused(529, "overloaded_error", "Overloaded"),
+            streamed(&[text("Fine.")], "end_turn"),
+        ])
+        .await;
+        let mut chat = Chat::default();
+        let (hands, told) = asks(&claude, &mut chat, Some("one")).await;
+        assert_eq!(hands.0.len(), 1);
+        assert!(told.contains(&Event::ToolDone {
+            tool: ask::WEB_SEARCH.into(),
+            ok: true
+        }));
+        let busy = claude
+            .answer(
+                &mut chat,
+                Some("two"),
+                Brain::Best,
+                &mut Fake::default(),
+                |_| {},
+            )
+            .await;
+        assert_eq!(busy, Err(ClaudeError::Busy));
+        asks(&claude, &mut chat, Some("three")).await;
+        let asked = sent(&server).await;
+        let alone = &asked[1]["messages"][2]["content"];
+        assert!(alone.as_array().unwrap().len() == 1 && alone[0]["type"] == "tool_result");
+        let said = asked[4]["messages"].as_array().unwrap();
+        // The first question's search is whole and stays; the second's goes.
+        assert_eq!(said.len(), 6);
+        assert_eq!(said[1]["content"][0]["id"], "s1");
+        assert!(said[4].to_string().contains("two") && said[5].to_string().contains("three"));
+    }
+
+    #[tokio::test]
+    async fn an_account_without_web_search_is_answered_without_it() {
+        let off = "Web search is not enabled for this organization.";
+        let (server, claude) = stand_in(vec![
+            refused(400, "invalid_request_error", off),
+            streamed(&[text("Hi.")], "end_turn"),
+            streamed(&[text("Hi again.")], "end_turn"),
+        ])
+        .await;
+        let mut chat = Chat::default();
+        asks(&claude, &mut chat, Some("one")).await;
+        asks(&claude, &mut chat, Some("two")).await;
+        let asked = sent(&server).await;
+        let web = |i: usize| asked[i]["tools"].to_string().contains(ask::WEB_SEARCH);
+        assert!(web(0) && !web(1) && !web(2));
+    }
+
+    #[tokio::test]
+    async fn a_failed_search_is_told_and_not_charged() {
+        let failed = json!({ "type": "web_search_tool_result", "tool_use_id": "s1",
+            "content": { "type": "web_search_tool_result_error", "error_code": "unavailable" } });
+        let (_server, claude) = stand_in(vec![streamed(
+            &[search("s1"), failed, text("I couldn't look.")],
+            "end_turn",
+        )])
+        .await;
+        let mut chat = Chat::default();
+        let (_, told) = asks(&claude, &mut chat, Some("x")).await;
+        assert!(told.contains(&Event::ToolDone {
+            tool: ask::WEB_SEARCH.into(),
+            ok: false
+        }));
+        assert!((chat.spent - 0.6).abs() < 1e-9, "{}", chat.spent);
     }
 }

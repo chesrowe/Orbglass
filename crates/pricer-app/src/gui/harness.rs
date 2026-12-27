@@ -66,6 +66,7 @@
 //!   {"move_to": [40, 60]}, {"click_at": [40, 60]},
 //!   {"scroll": [0, -120]},            // the wheel, where the pointer is (negative: down)
 //!   {"type": "divine"}, {"key": "Enter"}, {"key": "ctrl+a"},
+//!   {"paste": "two\nlines"},          // as Ctrl+V would (never the PC's clipboard)
 //!   {"shot": "panel.png"},            // the window's rendered frame
 //!   {"window": "Items"},              // from now on the app's real windows, on the run's
 //!                                     // screen, with this tab up (not in the panel: to
@@ -322,6 +323,9 @@ pub enum Step {
     ClickAt([f32; 2]),
     Scroll([f32; 2]),
     Type(String),
+    /// Text pasted with Ctrl+V, line ends and all: egui is handed it whole,
+    /// not as typing. The PC's clipboard isn't touched.
+    Paste(String),
     Key(String),
     Shot(PathBuf),
     /// The app's real windows from now on, not their screens in the panel,
@@ -584,7 +588,14 @@ impl StateCheck {
         if let Some(want) = &self.equals
             && found != Some(want)
         {
-            return Err(format!("{} is {}, not {want}", self.path, shown()));
+            // A number that is off says little without those beside it.
+            let beside = self
+                .path
+                .rsplit_once('/')
+                .and_then(|(parent, _)| state.pointer(parent))
+                .filter(|_| found.is_some_and(serde_json::Value::is_number))
+                .map_or(String::new(), |v| format!(", in {}", short_json(v)));
+            return Err(format!("{} is {}, not {want}{beside}", self.path, shown()));
         }
         if let Some(want) = &self.contains {
             let text = match found {
@@ -1950,9 +1961,13 @@ impl Harness {
                     }
                 }
             }
-            Step::Type(text) => {
+            step @ (Step::Type(_) | Step::Paste(_)) => {
                 if self.phase == 0 {
-                    self.queue.push_back(vec![egui::Event::Text(text)]);
+                    self.queue.push_back(vec![match step {
+                        Step::Paste(text) => egui::Event::Paste(text),
+                        Step::Type(text) => egui::Event::Text(text),
+                        _ => unreachable!("matched just above"),
+                    }]);
                     self.phase = 1;
                     self.frames = 0;
                 } else if self.frames > AFTER_INPUT_FRAMES {

@@ -2218,10 +2218,23 @@ numbers are the app's: Path of Building's for damage and survival, the trade
 site's and poe.ninja's for prices. The chat shows which one it is using. It can
 still be wrong about what they mean.
 
+- **Items it names are links.** Point at one to see it: its price, its mods, and
+  for an upgrade how much better it is for you. A click opens an upgrade's own
+  listing on the trade site, or the search an item was found in; checks the price
+  of a unique, a rune or a currency; or shows an item you wear on the Items tab.
+- **It can search the web**, for patch notes, guides and news the app doesn't
+  have. The pages an answer rests on are listed under it, as links. Prices and
+  damage still come from the app's tools.
+- **Enter sends, Shift+Enter starts a new line.** The box grows as you type or
+  paste, then scrolls: the mouse wheel over it, or its bar.
+- **An item you paste shrinks to its name**, in its color. Point at it to see the
+  item, click it to check its price. The x beside it, or Backspace in an empty
+  box, takes it out. Claude still gets the item's whole text.
 - **You need a key from Anthropic**, and pay them for what you use. The window
   has the link: make an account, add a little credit, create a key, paste it.
   A question usually costs a few cents, up to about 25 cents for one that takes
-  a lot of looking up. The chat's cost so far is always shown (Anthropic's bill
+  a lot of looking up. Each web search adds a cent, plus what reading the results
+  costs (four searches a question at most). The chat's cost so far is always shown (Anthropic's bill
   is what counts). A long chat costs more per question: **New chat** starts over.
 - **Two models**: the best one, and a cheaper one for about half as much.
 - **It asks before it changes anything.** A change to your build is shown with
@@ -2236,7 +2249,7 @@ still be wrong about what they mean.
 **What goes where:** your key is stored encrypted on your PC (`claude.dat`
 beside the cache folder, readable only by your Windows user) and is sent only to
 Anthropic. Your questions, and what the tools say about your character while
-answering them, go to Anthropic too. Chats aren't kept when the app closes.
+answering them, go to Anthropic too, which also makes the web searches. Chats aren't kept when the app closes.
 **Key..., Forget my key** deletes the key.
 
 For agents: `poe2-pricer ask "question"`, with the key in `ANTHROPIC_API_KEY`;

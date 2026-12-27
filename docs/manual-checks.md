@@ -2224,7 +2224,7 @@ Its list is a tab of Progress, beside the Road to 100.
 
 ### Ask Claude
 
-The harness scripts `ask` and `ask_changes` run the window against a stand-in
+The harness scripts `ask`, `ask_changes`, `ask_links` and `ask_listing` run the window against a stand-in
 Claude. What needs a person, and a real key (it costs money):
 
 - [ ] The key page opens in the browser, and a new key pasted into the window
@@ -2233,9 +2233,15 @@ Claude. What needs a person, and a real key (it costs money):
       with skills' icons in the text, and the cost shown is close to what
       Anthropic's usage page says.
 - [ ] Ask for a better ring for 5 divine: it searches the trade site and the
-      prices it names are on it.
+      prices it names are on it. The items it names are links with their
+      pictures, and a click on one opens that listing.
+- [ ] "What changed for poison in the last patch?": it searches the web, lists
+      the pages it used, and the cost goes up by a cent or a few a search.
 - [ ] Ask it to change a support gem: the box shows the change and its effect;
       after Yes the Skills tab of My character shows it as planned.
+- [ ] Copy an item in the game (Ctrl+Alt+C) and paste it into the question: it
+      becomes its name, and Claude's answer is about that item. A long text
+      pasted there scrolls in its box, with the wheel too.
 - [ ] Typing in the window over the game, Enter to send, and clicking back into
       the game all work.
 - [ ] The bug report service, once set up (`relay/README.md`): a report arrives

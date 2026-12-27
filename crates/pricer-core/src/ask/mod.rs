@@ -8,12 +8,16 @@
 //! one of the app's own commands, the same ones agents use from the
 //! command line. This module is the pure half: what the tools are
 //! ([`tools`]), what a call to one becomes ([`step`]), how an answer is cut
-//! down to size ([`compact`]), what it all costs ([`cost`]) and what a bug
-//! report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
+//! down to size ([`compact`]), which items it names ([`goods`]), what it
+//! all costs ([`cost`]) and what a bug report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
 //! `pricer-app`'s `ask` runs the commands.
 //!
+//! One tool isn't the app's: Anthropic's own web search ([`WEB_SEARCH`]),
+//! which runs on their side.
+//!
 //! Three rules hold here, in code and not only in the prompt, because what
-//! Claude reads (an item's text, a listing) is written by other people:
+//! Claude reads (an item's text, a listing, a web page) is written by other
+//! people:
 //!
 //! - Claude names a tool and its values, never a command line: each value
 //!   is checked and put after its own flag ([`step`]), so none can become
@@ -25,6 +29,7 @@
 
 pub mod compact;
 pub mod cost;
+pub mod goods;
 pub mod report;
 mod tools;
 
@@ -35,6 +40,16 @@ pub use tools::{Proposal, Run, Step, Tool, doing, step, tools};
 /// caching) and charges a tenth or less for it, so nothing that varies
 /// (the date, the character, the app's version) may be put in here.
 pub const INSTRUCTIONS: &str = include_str!("instructions.md");
+
+/// The name Anthropic's web search goes by, in the API and in
+/// [`doing`]. It is no [`Tool`]: Anthropic runs it, nothing of it comes to
+/// [`step`], and so nothing a page says can come out as a [`Proposal`]
+/// without Claude making one, which waits for the player like any other.
+pub const WEB_SEARCH: &str = "web_search";
+
+/// The most web searches for one question. Each costs the player a cent and
+/// what Claude reads of it about as much again; the API holds Claude to it.
+pub const MOST_SEARCHES: u32 = 4;
 
 /// What the chat offers before anything is asked. Someone who has never
 /// typed to an AI needs to see what sort of thing works.
@@ -54,6 +69,8 @@ pub enum Piece {
     Bold(String),
     /// A skill, gem or debuff by its name in the game.
     Named(String),
+    /// An item the app can show ([`goods::Goods::find`]): a link.
+    Item(String),
 }
 
 /// A line of an answer, as the window lays it out.
@@ -68,6 +85,7 @@ pub struct Line {
 /// understood (bullets, bold, names); a heading is taken too, as models
 /// write them out of habit. Everything else shows as it was written. A
 /// marker still open (the answer is still arriving) stays plain text.
+/// [`goods::linked`] is this with the items as links.
 pub fn lines(text: &str) -> Vec<Line> {
     text.lines()
         .map(|raw| {

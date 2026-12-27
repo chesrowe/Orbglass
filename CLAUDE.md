@@ -83,7 +83,10 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    config, a log, a test, a fixture or a bug report, sent only to
    Anthropic, and never handed to the tools' processes. Claude gets only
    the tools in `ask/tools.rs`; one that would change a build or a
-   rotation, or send a report, waits for the player's press. No GitHub
+   rotation, or send a report, waits for the player's press. The one tool
+   that isn't the app's is Anthropic's own web search (Ches, 2026-12-27):
+   it runs on their side, and nothing a page says can stand for that
+   press. No GitHub
    token is ever in the app: reports go through `relay/`.
 8. **Per price check:** at most three searches (the first; again as
    `available` if instant buyout finds fewer than 5; again without the
@@ -173,7 +176,9 @@ crates/
     ask/                               "Ask Claude": instructions.md (what Claude is told; frozen,
                                        so it stays cached), tools.rs (each tool -> the app's own
                                        command, or a Proposal to put to the player), compact.rs (its
-                                       answer made short), cost.rs, report.rs (bug reports, what's
+                                       answer made short), goods.rs (the items an answer names, as
+                                       links: from the tools' answers and the game's list, never
+                                       an address of Claude's), cost.rs, report.rs (bug reports, what's
                                        taken out of them)
     links.rs                           poe2db and wiki links
     debuffs.rs                         enemy debuffs and the game's symbol for each (drawn

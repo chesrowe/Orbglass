@@ -1,0 +1,32 @@
+{
+  "about": "An upgrade \"Ask Claude\" found for the character is a link to that very listing: pointing at it shows what it is worth to this character, and a click looks its page up on the trade site and opens it. What the character wears is a link to the Items tab.",
+  "needs": ["pob"],
+  "steps": [
+    "ask",
+    {"click": {"role": "PasswordInput", "nth": 0}},
+    {"type": "sk-ant-mock-000000000000000"},
+    {"key": "Enter"},
+    {"expect_state": {"path": "/ask/key", "equals": true}},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use find_item_upgrades {\"slot\":\"Ring 1\"} then say Buy the Mock Loop 1 ring."},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": true}},
+    {"expect_state": {"path": "/ask/chat/3/links", "equals": ["Mock Loop 1"]}},
+    {"hover": {"role": "Link", "label": "Mock Loop 1", "exact": true}},
+    {"expect_text": "against what you wear"},
+    {"expect_text": "Click to open this listing"},
+    {"shot": "ask-listing.png"},
+    {"click": {"role": "Link", "label": "Mock Loop 1", "exact": true}},
+    {"expect_opened": "trade2/search/poe2/"},
+    {"expect_state": {"path": "/ask/opening", "equals": null}},
+    {"click": "New chat"},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use character {} then say Keep your Grim Grasp."},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/3/links", "equals": ["Grim Grasp"]}},
+    {"click": {"role": "Link", "label": "Grim Grasp", "exact": true}},
+    {"expect_state": {"path": "/panel/content/kind", "equals": "items"}}
+  ]
+}

@@ -148,6 +148,8 @@ const PANEL_ROOM: f32 = 4000.0;
 /// The name the build optimizer's "Open on trade site" goes by, where the
 /// Trader's go by their slot: the listing's page comes back to it.
 const OPTIMIZER_LISTING: &str = "(build optimizer)";
+/// And the one an item named in Ask Claude's answer goes by.
+const ASK_LISTING: &str = "(ask claude)";
 /// Where the idle panel waits.
 const IDLE_POS: i32 = -32_000;
 
@@ -1447,6 +1449,9 @@ impl App {
                 Ok(url) => self.market_use(market::MarketUse::Open(url)),
                 Err(e) => self.optimizer.open_failed = Some(e),
             },
+            ToUi::TraderListingPage { slot, result } if slot == ASK_LISTING => {
+                self.ask.listing_opened(result);
+            }
             ToUi::TraderListingPage { slot, result } => {
                 if let Some(url) = self.trader.listing_page(&slot, result) {
                     self.market_use(market::MarketUse::Open(url));

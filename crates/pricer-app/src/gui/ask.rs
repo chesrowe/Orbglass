@@ -17,6 +17,13 @@
 //! threads ([`run`]), which speaks to the window through a channel. What
 //! only the app can do (change the plan, open a page) is left in
 //! [`AskWindow::take_dos`].
+//!
+//! The items an answer names are links (Ches, 2026-12-27): pointing at one
+//! shows it, and a click opens its listing, checks its price or shows it
+//! among the character's. Which names are items, and where each leads, is
+//! `pricer_core::ask::goods`'s to say, from what the tools found; Claude
+//! gives no addresses. The pages a web search rests on are listed under the
+//! answer, each with the site's own name, as their titles are strangers'.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,9 +31,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::ask::cost::{Brain, dollars_text};
+use pricer_core::ask::goods::{self, Click, Good, Goods, Kind, linked};
 use pricer_core::ask::report::{LONGEST_BODY, LONGEST_TITLE, redact};
 use pricer_core::ask::{self, Piece, Proposal, STARTERS, Step};
 use pricer_core::pob::Change;
+use pricer_core::trade::FetchResult;
 use pricer_net::claude::{Chat, Claude, ClaudeError, Event, Hands, Key};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -75,16 +84,26 @@ pub enum Do {
     /// Add the rotation in this code to the build's own.
     Rotation(String),
     Open(String),
+    /// Open this listing's own page, which has to be looked up first; how
+    /// that went comes back through [`AskWindow::listing_opened`].
+    Listing(Box<FetchResult>),
+    /// Check this item text's price.
+    Price(String),
+    /// Show the character's items.
+    Items,
     Copy(String),
     Cheaper(bool),
 }
 
 /// A line of the chat.
 enum Entry {
-    You(String),
+    /// A question: what was typed, and the items pasted with it.
+    You(String, Vec<Good>),
     Claude(String),
     /// A tool used: `None` while it runs, then whether it worked.
     Tool(String, Option<bool>),
+    /// The web pages the answer above rests on: title and address.
+    Sources(Vec<(String, String)>),
     /// How a proposal ended, or what went wrong.
     Note {
         text: String,
@@ -131,6 +150,8 @@ struct Applying {
 /// From the task to the window.
 enum Said {
     Event(Event),
+    /// The items in a tool's answer.
+    Found(Vec<Good>),
     Asked(Asked),
     ReportSent(Result<String, String>),
     Done(Result<(), ClaudeError>),
@@ -165,6 +186,10 @@ pub struct AskWindow {
     brain: Brain,
 
     entries: Vec<Entry>,
+    /// The items this chat's tools found: what its answers link to.
+    goods: Goods,
+    /// The item whose listing is being looked up to be opened.
+    opening: Option<String>,
     /// The conversation as Claude has it, shared with the task: it stays
     /// when a question is stopped.
     chat: Arc<tokio::sync::Mutex<Chat>>,
@@ -173,6 +198,9 @@ pub struct AskWindow {
     /// The last question has no answer yet and can be tried again.
     can_retry: bool,
     typed: String,
+    /// The items pasted into the question, shown as their names.
+    pasted: Vec<Good>,
+    question: Question,
     running: Option<Running>,
     asked: Option<Asked>,
     applying: Option<Applying>,
@@ -209,11 +237,15 @@ impl AskWindow {
             names: Vec::new(),
             brain: Brain::Best,
             entries: Vec::new(),
+            goods: Goods::default(),
+            opening: None,
             chat: Arc::default(),
             spent: 0.0,
             long: false,
             can_retry: false,
             typed: String::new(),
+            pasted: Vec::new(),
+            question: Question::default(),
             running: None,
             asked: None,
             applying: None,
@@ -266,6 +298,7 @@ impl AskWindow {
     pub fn settled(&self) -> bool {
         self.applying.is_none()
             && !self.sending()
+            && self.opening.is_none()
             && (self.running.is_none() || self.asked.is_some())
             && self.dos.is_empty()
     }
@@ -278,14 +311,24 @@ impl AskWindow {
             "running": self.running.is_some(),
             "spent": self.spent,
             "can_retry": self.can_retry,
+            "opening": self.opening,
+            "question": {
+                "items": item_names(&self.pasted),
+                "scrolls": self.question.more() > 1.0,
+                // How much is out of sight above and below, in points. The
+                // numbers, so that a failed check says how far off it was.
+                "above": self.question.down.round(),
+                "below": (self.question.more() - self.question.down).max(0.0).round(),
+            },
             "card": self.asked.as_ref().map(|a| match &a.card {
                 Card::Build { preview, .. } => json!({ "kind": "build", "lines": preview.lines, "effects": preview.effects }),
                 Card::Rotation { name, .. } => json!({ "kind": "rotation", "name": name }),
                 Card::Report { title, body, note, .. } => json!({ "kind": "report", "title": title, "body": body, "note": note }),
             }),
             "chat": self.entries.iter().map(|e| match e {
-                Entry::You(t) => json!({ "you": t }),
-                Entry::Claude(t) => json!({ "claude": t }),
+                Entry::You(t, items) => json!({ "you": t, "items": item_names(items) }),
+                Entry::Claude(t) => json!({ "claude": t, "links": links(t, &self.goods) }),
+                Entry::Sources(pages) => json!({ "sources": pages }),
                 Entry::Tool(t, ok) => json!({ "tool": t, "ok": ok }),
                 Entry::Note { text, bad, link } => json!({ "note": text, "bad": bad, "link": link }),
             }).collect::<Vec<_>>(),
@@ -301,14 +344,19 @@ impl AskWindow {
     }
 
     /// Asks `question`, or with `None` lets Claude go on with the last.
-    fn ask(&mut self, question: Option<String>, ctx: &egui::Context) {
+    fn ask(&mut self, question: Option<(String, Vec<Good>)>, ctx: &egui::Context) {
         let Some(key) = self.key.clone() else { return };
         if self.running.is_some() {
             return;
         }
-        if let Some(q) = &question {
-            self.entries.push(Entry::You(q.clone()));
-        }
+        let question = question.map(|(typed, items)| {
+            let copied: Vec<&str> = items.iter().filter_map(copied).collect();
+            let whole = goods::with_items(&typed, &copied);
+            // Claude's answer is likely to name them.
+            self.goods.add(items.clone());
+            self.entries.push(Entry::You(typed, items));
+            whole
+        });
         self.can_retry = false;
         let (tell, said) = channel();
         let out = Out {
@@ -345,13 +393,19 @@ impl AskWindow {
         }
         self.asked = None;
         self.applying = None;
+        self.end_tools();
+        self.can_retry = true;
+        self.note("Stopped.", false);
+    }
+
+    /// No tool is running any more: one still shown so (a web search that
+    /// was to follow another tool) never came to anything.
+    fn end_tools(&mut self) {
         for e in &mut self.entries {
             if let Entry::Tool(_, ok @ None) = e {
                 *ok = Some(false);
             }
         }
-        self.can_retry = true;
-        self.note("Stopped.", false);
     }
 
     fn new_chat(&mut self) {
@@ -362,6 +416,7 @@ impl AskWindow {
         // stop may still hold it.
         self.chat = Arc::default();
         self.entries.clear();
+        self.goods = Goods::default();
         self.asked = None;
         self.applying = None;
         self.spent = 0.0;
@@ -382,21 +437,34 @@ impl AskWindow {
                     }
                 }
                 Said::Event(Event::Tool(t)) => self.entries.push(Entry::Tool(t, None)),
-                Said::Event(Event::ToolDone { ok, .. }) => {
+                // By its name: a web search can wait while others run.
+                Said::Event(Event::ToolDone { tool, ok }) => {
                     if let Some(Entry::Tool(_, done)) = self
                         .entries
                         .iter_mut()
                         .rev()
-                        .find(|e| matches!(e, Entry::Tool(_, None)))
+                        .find(|e| matches!(e, Entry::Tool(t, None) if *t == tool))
                     {
                         *done = Some(ok);
                     }
                 }
+                Said::Event(Event::Source { title, url }) => {
+                    if !matches!(self.entries.last(), Some(Entry::Sources(_))) {
+                        self.entries.push(Entry::Sources(Vec::new()));
+                    }
+                    if let Some(Entry::Sources(pages)) = self.entries.last_mut()
+                        && !pages.iter().any(|(_, u)| *u == url)
+                    {
+                        pages.push((title, url));
+                    }
+                }
                 Said::Event(Event::Spent(dollars)) => self.spent = dollars,
+                Said::Found(goods) => self.goods.add(goods),
                 Said::Asked(asked) => self.asked = Some(asked),
                 Said::ReportSent(sent) => self.report_sent(sent),
                 Said::Done(done) => {
                     self.running = None;
+                    self.end_tools();
                     self.focus = true;
                     if let Ok(chat) = self.chat.try_lock() {
                         self.long = chat.long();
@@ -413,6 +481,32 @@ impl AskWindow {
                     }
                 }
             }
+        }
+    }
+
+    /// The player clicked an item's name.
+    fn pressed(&mut self, good: Good) {
+        match good.click {
+            Click::Listing(result) => {
+                // One lookup at a time: each is a search on the trade site.
+                if self.opening.is_none() {
+                    self.opening = Some(good.name);
+                    self.dos.push(Do::Listing(result));
+                }
+            }
+            Click::Page(url) => self.dos.push(Do::Open(url)),
+            Click::Items => self.dos.push(Do::Items),
+            Click::Price(text) => self.dos.push(Do::Price(text)),
+            Click::Nothing => {}
+        }
+    }
+
+    /// The page of the listing clicked, or why there is none.
+    pub fn listing_opened(&mut self, page: Result<String, String>) {
+        let name = self.opening.take().unwrap_or_default();
+        match page {
+            Ok(url) => self.dos.push(Do::Open(url)),
+            Err(e) => self.note(format!("{name} couldn't be opened: {e}"), true),
         }
     }
 
@@ -630,7 +724,13 @@ struct Player {
 impl Hands for Player {
     async fn take(&mut self, step: Step) -> Result<String, String> {
         let card = match step {
-            Step::Run(run) => return self.tools.run(&run).await,
+            Step::Run(run) => {
+                let (answer, goods) = self.tools.run_and_learn(&run).await?;
+                // Before Claude has the answer, so that its first words
+                // about an item are a link already.
+                self.out.say(Said::Found(goods));
+                return Ok(answer);
+            }
             // Tried first: the player isn't asked about what can't be done.
             Step::Ask(Proposal::Build { why, changes }) => Card::Build {
                 preview: self.tools.preview(&changes).await?,
@@ -736,10 +836,17 @@ pub fn contents(ui: &mut Ui, w: &mut AskWindow, height: f32) {
             if w.entries.is_empty() {
                 starter = welcome(ui);
             }
+            let mut press = None;
             for (i, entry) in w.entries.iter().enumerate() {
-                if let Some(url) = show_entry(ui, entry, i) {
-                    w.dos.push(Do::Open(url));
-                }
+                press = show_entry(ui, entry, &w.goods, i).or(press);
+            }
+            match press {
+                Some(Pressed::Page(url)) => w.dos.push(Do::Open(url)),
+                Some(Pressed::Item(good)) => w.pressed(good),
+                None => {}
+            }
+            if let Some(name) = &w.opening {
+                spinning(ui, &format!("Finding {name} on the trade site..."));
             }
             card(ui, w);
             waiting(ui, w);
@@ -747,14 +854,14 @@ pub fn contents(ui: &mut Ui, w: &mut AskWindow, height: f32) {
     let bottom = ui
         .scope(|ui| {
             super::look::separator(ui);
-            footer(ui, w);
+            footer(ui, w, height);
         })
         .response
         .rect
         .height();
     w.footer = bottom + ui.spacing().item_spacing.y;
     if let Some(q) = starter {
-        w.ask(Some(q.to_owned()), &ui.ctx().clone());
+        w.ask(Some((q.to_owned(), Vec::new())), &ui.ctx().clone());
     }
 }
 
@@ -770,7 +877,7 @@ fn key_screen(ui: &mut Ui, w: &mut AskWindow) {
     ui.add_space(8.0);
     wrapped(
         ui,
-        "It needs a key of your own from Anthropic, who make Claude. You pay them for what you use: usually a few cents to 25 cents a question. The cost so far is always shown.",
+        "It needs a key of your own from Anthropic, who make Claude. You pay them for what you use: usually a few cents to 25 cents a question, and about a cent more each time it searches the web. The cost so far is always shown.",
     );
     ui.add_space(12.0);
     ui.label(RichText::new("1. Get a key").strong());
@@ -845,11 +952,17 @@ fn welcome(ui: &mut Ui) -> Option<&'static str> {
     clicked
 }
 
+/// What was clicked in the chat.
+enum Pressed {
+    Page(String),
+    Item(Good),
+}
+
 /// One line of the chat; the link clicked in it.
-fn show_entry(ui: &mut Ui, entry: &Entry, i: usize) -> Option<String> {
+fn show_entry(ui: &mut Ui, entry: &Entry, goods: &Goods, i: usize) -> Option<Pressed> {
     let mut open = None;
     match entry {
-        Entry::You(text) => {
+        Entry::You(text, items) => {
             ui.add_space(8.0);
             egui::Frame::new()
                 .fill(Color32::from_white_alpha(14))
@@ -857,21 +970,48 @@ fn show_entry(ui: &mut Ui, entry: &Entry, i: usize) -> Option<String> {
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    wrapped(ui, RichText::new(text).strong());
+                    if !text.is_empty() {
+                        wrapped(ui, RichText::new(text).strong());
+                    }
+                    if !items.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for good in items {
+                                if item_link(ui, &good.name, good) {
+                                    open = Some(Pressed::Item(good.clone()));
+                                }
+                            }
+                        });
+                    }
                 });
             ui.add_space(4.0);
         }
         Entry::Claude(text) => {
-            ui.push_id(i, |ui| answer(ui, text));
+            open = ui
+                .push_id(i, |ui| answer(ui, text, goods))
+                .inner
+                .map(Pressed::Item);
+        }
+        Entry::Sources(pages) => {
+            ui.label(RichText::new("From the web:").small().color(MUTED));
+            for (title, url) in pages {
+                let site = site(url);
+                let title: String = title.chars().take(80).collect();
+                let words = if title.trim().is_empty() {
+                    site.to_owned()
+                } else {
+                    format!("{} ({site})", title.trim())
+                };
+                let link = egui::Link::new(RichText::new(words).small());
+                if ui.add(link).on_hover_text(url).clicked() {
+                    open = Some(Pressed::Page(url.clone()));
+                }
+            }
         }
         Entry::Tool(tool, ok) => {
             ui.horizontal(|ui| {
                 let doing = ask::doing(tool);
                 match ok {
-                    None => {
-                        ui.add(egui::Spinner::new().size(12.0));
-                        ui.label(RichText::new(format!("{doing}...")).small().color(MUTED));
-                    }
+                    None => spinning(ui, &format!("{doing}...")),
                     Some(true) => {
                         ui.label(RichText::new(doing).small().color(MUTED));
                     }
@@ -891,17 +1031,45 @@ fn show_entry(ui: &mut Ui, entry: &Entry, i: usize) -> Option<String> {
             if let Some(url) = link
                 && ui.link("See it on the page").on_hover_text(url).clicked()
             {
-                open = Some(url.clone());
+                open = Some(Pressed::Page(url.clone()));
             }
         }
     }
     open
 }
 
-/// An answer's text: lists, bold words, and each skill and debuff with its
-/// picture.
-fn answer(ui: &mut Ui, text: &str) {
-    for line in ask::lines(text) {
+/// Whose page an address is: the only part of a link nobody can dress up.
+fn site(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split(['/', '?', '#', '\\']).next().unwrap_or(rest);
+    let host = host.rsplit('@').next().unwrap_or(host);
+    host.strip_prefix("www.").unwrap_or(host)
+}
+
+fn spinning(ui: &mut Ui, words: &str) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(12.0));
+        ui.label(RichText::new(words).small().color(MUTED));
+    });
+}
+
+/// The items an answer links, for the harness.
+fn links(text: &str, goods: &Goods) -> Vec<String> {
+    linked(text, goods)
+        .into_iter()
+        .flat_map(|l| l.pieces)
+        .filter_map(|p| match p {
+            Piece::Item(name) => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An answer's text: lists, bold words, each skill and debuff with its
+/// picture, and each item as a link; the item clicked.
+fn answer(ui: &mut Ui, text: &str, goods: &Goods) -> Option<Good> {
+    let mut clicked = None;
+    for line in linked(text, goods) {
         if line.pieces.is_empty() {
             ui.add_space(6.0);
             continue;
@@ -912,9 +1080,89 @@ fn answer(ui: &mut Ui, text: &str) {
                 ui.label("  •  ");
             }
             for piece in &line.pieces {
-                pieces(ui, piece, line.heading);
+                if let Piece::Item(name) = piece {
+                    clicked = item(ui, name, goods).or(clicked.take());
+                } else {
+                    pieces(ui, piece, line.heading);
+                }
             }
         });
+    }
+    clicked
+}
+
+fn colour(kind: Kind) -> Color32 {
+    match kind {
+        Kind::Unique => super::trader::UNIQUE,
+        Kind::Rare => super::trader::RARE,
+        Kind::Magic => super::craft::MAGIC,
+        Kind::Normal => Color32::from_gray(210),
+        // The game's own for currency's names.
+        Kind::Stack => Color32::from_rgb(170, 158, 130),
+    }
+}
+
+/// An item's name in an answer: its picture, the name in its rarity's
+/// colour, the tooltip; the item, when clicked.
+fn item(ui: &mut Ui, name: &str, goods: &Goods) -> Option<Good> {
+    let Some(good) = goods.find(name) else {
+        ui.label(RichText::new(name).strong());
+        return None;
+    };
+    item_link(ui, name, &good).then_some(good)
+}
+
+/// `good` as a link that says `name`; whether it was clicked.
+fn item_link(ui: &mut Ui, name: &str, good: &Good) -> bool {
+    use super::gem_icons::{art_texture, size_for};
+    if let Some(picture) = good.art.as_deref().and_then(|a| art_texture(ui.ctx(), a)) {
+        let size = size_for(ui, egui::TextStyle::Body);
+        ui.add(egui::Image::new(&picture).fit_to_exact_size(egui::vec2(size, size)));
+        ui.add_space(2.0);
+    }
+    let words = RichText::new(name).strong().color(colour(good.kind));
+    let response = if good.click == Click::Nothing {
+        ui.label(words)
+    } else {
+        // Underlined always, not only when pointed at: a coloured name
+        // alone doesn't say that it can be clicked.
+        ui.add(egui::Link::new(words.underline()))
+    };
+    let clicked = response.clicked();
+    response.on_hover_ui(|ui| tooltip(ui, good));
+    clicked
+}
+
+/// The most lines of a tooltip: a rune says what it does in every kind of
+/// item.
+const TOOLTIP_LINES: usize = 24;
+
+fn tooltip(ui: &mut Ui, good: &Good) {
+    ui.set_max_width(420.0);
+    if let Some(art) = good.art.as_deref()
+        && let Some(picture) = super::gem_icons::art_texture(ui.ctx(), art)
+    {
+        ui.add(egui::Image::new(&picture).max_size(egui::vec2(64.0, 96.0)));
+    }
+    ui.label(RichText::new(&good.name).strong().color(colour(good.kind)));
+    if !good.base.is_empty() {
+        ui.label(RichText::new(&good.base).color(MUTED));
+    }
+    for note in &good.notes {
+        ui.label(RichText::new(note).color(PRICE));
+    }
+    if !good.lines.is_empty() {
+        super::look::separator(ui);
+        for line in good.lines.iter().take(TOOLTIP_LINES) {
+            ui.label(RichText::new(line).color(super::craft::MAGIC));
+        }
+        if good.lines.len() > TOOLTIP_LINES {
+            ui.label(RichText::new("...").color(MUTED));
+        }
+    }
+    if let Some(words) = good.click.words() {
+        super::look::separator(ui);
+        ui.label(RichText::new(words).small().color(MUTED));
     }
 }
 
@@ -928,6 +1176,10 @@ fn pieces(ui: &mut Ui, piece: &Piece, heading: bool) {
         }
         Piece::Bold(t) => {
             ui.label(RichText::new(t).strong());
+        }
+        // Items are links and drawn by [`item`].
+        Piece::Item(name) => {
+            ui.label(RichText::new(name).strong());
         }
         Piece::Named(name) => {
             use super::gem_icons::{paint_debuff, paint_skill, size_for, skill_texture};
@@ -1005,7 +1257,7 @@ fn build_card(ui: &mut Ui, why: &str, preview: &Preview) -> Option<Press> {
     wrapped(ui, why);
     ui.add_space(4.0);
     for line in &preview.lines {
-        answer(ui, &format!("- {line}"));
+        answer(ui, &format!("- {line}"), &Goods::default());
     }
     ui.add_space(4.0);
     if preview.effects.is_empty() {
@@ -1039,7 +1291,8 @@ fn rotation_card(ui: &mut Ui, why: &str, name: &str, steps: &[String]) -> Option
         } else {
             format!(" ({})", settings.replace('+', ", "))
         };
-        answer(ui, &format!("{}. [[{}]]{more}", i + 1, skill.trim()));
+        let line = format!("{}. [[{}]]{more}", i + 1, skill.trim());
+        answer(ui, &line, &Goods::default());
     }
     wrapped(
         ui,
@@ -1112,33 +1365,184 @@ fn waiting(ui: &mut Ui, w: &AskWindow) {
             _ => "Thinking...",
         }
     };
-    ui.horizontal(|ui| {
-        ui.add(egui::Spinner::new().size(12.0));
-        ui.label(RichText::new(words).small().color(MUTED));
+    spinning(ui, words);
+}
+
+/// The text of a pasted item, as the game copied it.
+fn copied(good: &Good) -> Option<&str> {
+    match &good.click {
+        Click::Price(text) => Some(text),
+        _ => None,
+    }
+}
+
+fn item_names(items: &[Good]) -> Vec<&str> {
+    items.iter().map(|g| g.name.as_str()).collect()
+}
+
+/// Items pasted into the question's box, taken out of what egui is about to
+/// type into it: each becomes its name (Ches, 2026-12-27). Backspace in an
+/// empty box takes the last one out again, whole, as it would a letter.
+fn take_pasted(ui: &Ui, w: &mut AskWindow) {
+    let empty = w.typed.is_empty();
+    ui.input_mut(|i| {
+        i.events.retain(|e| match e {
+            egui::Event::Paste(text) => match goods::pasted(text) {
+                Some(good) => {
+                    w.pasted.push(good);
+                    false
+                }
+                None => true,
+            },
+            egui::Event::Key {
+                key: egui::Key::Backspace,
+                pressed: true,
+                ..
+            } if empty => w.pasted.pop().is_none(),
+            _ => true,
+        });
     });
 }
 
-fn footer(ui: &mut Ui, w: &mut AskWindow) {
+/// The pasted items above the words, each with an x to take it out; the one
+/// clicked.
+fn pasted_items(ui: &mut Ui, w: &mut AskWindow) -> Option<Good> {
+    let mut clicked = None;
+    let mut out = None;
+    if !w.pasted.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for (i, good) in w.pasted.iter().enumerate() {
+                if item_link(ui, &good.name, good) {
+                    clicked = Some(good.clone());
+                }
+                if ui
+                    .small_button("x")
+                    .on_hover_text("Take it out of the question")
+                    .clicked()
+                {
+                    out = Some(i);
+                }
+                ui.add_space(6.0);
+            }
+        });
+    }
+    if let Some(i) = out {
+        w.pasted.remove(i);
+        w.focus = true;
+    }
+    clicked
+}
+
+/// How the question's box is scrolled, for the harness.
+#[derive(Default)]
+struct Question {
+    /// How far down its text is scrolled.
+    down: f32,
+    /// How much of the text shows, and how tall all of it is.
+    shown: f32,
+    whole: f32,
+}
+
+impl Question {
+    /// How much of the text is out of sight.
+    fn more(&self) -> f32 {
+        self.whole - self.shown
+    }
+}
+
+/// The most lines of a question shown at once; a longer one scrolls.
+const QUESTION_LINES: f32 = 8.0;
+
+/// Where a question is typed. It grows with what's typed up to
+/// `QUESTION_LINES`, or a third of the window's `height` in a small one, then
+/// scrolls inside itself (the wheel, or its bar): a pasted item is often
+/// longer than the window, and would push the chat and the buttons out of it.
+fn question_box(ui: &mut Ui, w: &mut AskWindow, height: f32) -> egui::Response {
+    let id = egui::Id::unique("ask claude's question");
+    let line = ui.text_style_height(&egui::TextStyle::Body);
+    let tallest = (line * QUESTION_LINES).min(height / 3.0).max(line * 2.0);
+    // The frame goes round the scrolling part and is drawn here: the text
+    // box's own would scroll away with its text.
+    let focused = ui.memory(|m| m.has_focus(id));
+    if focused {
+        take_pasted(ui, w);
+    }
+    let visuals = ui.visuals();
+    let frame = egui::Frame::new()
+        .fill(visuals.text_edit_bg_color())
+        .stroke(if focused {
+            visuals.selection.stroke
+        } else {
+            visuals.widgets.inactive.bg_stroke
+        })
+        .corner_radius(visuals.widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin::symmetric(4, 2));
+    let out = frame
+        .show(ui, |ui| {
+            let area = egui::ScrollArea::vertical()
+                .id_salt("ask question")
+                .max_height(tallest)
+                // The room below the chat is what it was last frame: without
+                // this the box could never grow past it.
+                .min_scrolled_height(tallest)
+                .auto_shrink([false, true])
+                // Straight to the cursor and to the end, without egui's
+                // glide: on Windows it stopped partway after a long paste,
+                // and what was being typed stayed out of sight.
+                .animated(false)
+                .stick_to_bottom(true);
+            // A solid bar, there whenever the question is longer than the box:
+            // egui's usual one hides until pointed at, and nothing else says
+            // that there's more.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            // The bar's room is kept free before it shows. Else the text
+            // would wrap anew when it comes, sometimes to a line more, after
+            // the box had scrolled to where its end was: the line being
+            // typed was out of sight.
+            let width = ui.available_width() - ui.spacing().scroll.allocated_width();
+            area.show(ui, |ui| {
+                if let Some(good) = pasted_items(ui, w) {
+                    w.pressed(good);
+                }
+                ui.add(
+                    egui::TextEdit::multiline(&mut w.typed)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .margin(egui::Margin::ZERO)
+                        .hint_text(if w.pasted.is_empty() {
+                            "Ask a question, or paste an item"
+                        } else {
+                            "Ask about it"
+                        })
+                        .return_key(egui::KeyboardShortcut::new(
+                            egui::Modifiers::SHIFT,
+                            egui::Key::Enter,
+                        ))
+                        .desired_rows(2)
+                        .desired_width(width),
+                )
+            })
+        })
+        .inner;
+    w.question = Question {
+        down: out.state.clamped_offset().y,
+        shown: out.inner_rect.height(),
+        whole: out.content_size.y,
+    };
+    out.inner
+}
+
+fn footer(ui: &mut Ui, w: &mut AskWindow, height: f32) {
     let ctx = ui.ctx().clone();
     let busy = w.running.is_some();
     // Enter sends and Shift+Enter starts a line, as in every other chat.
-    let boxed = ui.add(
-        egui::TextEdit::multiline(&mut w.typed)
-            .id(egui::Id::unique("ask claude's question"))
-            .hint_text("Ask a question, or paste an item")
-            .return_key(egui::KeyboardShortcut::new(
-                egui::Modifiers::SHIFT,
-                egui::Key::Enter,
-            ))
-            .desired_rows(2)
-            .desired_width(f32::INFINITY),
-    );
+    let boxed = question_box(ui, w, height);
     if std::mem::take(&mut w.focus) {
         boxed.request_focus();
     }
     let entered =
         boxed.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
-    let can = !busy && !w.typed.trim().is_empty();
+    let can = !busy && !(w.typed.trim().is_empty() && w.pasted.is_empty());
     ui.horizontal(|ui| {
         if busy {
             if ui.button("Stop").clicked() {
@@ -1146,7 +1550,8 @@ fn footer(ui: &mut Ui, w: &mut AskWindow) {
             }
         } else if ui.add_enabled(can, egui::Button::new("Ask")).clicked() || (entered && can) {
             let q = std::mem::take(&mut w.typed).trim().to_owned();
-            w.ask(Some(q), &ctx);
+            let items = std::mem::take(&mut w.pasted);
+            w.ask(Some((q, items)), &ctx);
             w.focus = true;
         }
         if w.can_retry && !busy && ui.button("Try again").clicked() {
@@ -1165,7 +1570,7 @@ fn footer(ui: &mut Ui, w: &mut AskWindow) {
                 .small()
                 .color(MUTED),
         )
-        .on_hover_text("What this chat has cost so far, by Anthropic's price list. Your bill on their page is what counts.");
+        .on_hover_text("What this chat has cost so far, web searches included, by Anthropic's price list. Your bill on their page is what counts.");
     });
     if w.long {
         wrapped(
@@ -1232,6 +1637,17 @@ mod tests {
         assert!(!w.state().to_string().contains("sk-ant"));
         w.forget_key();
         assert!(w.key.is_none() && !key_file(&cache).exists());
+    }
+
+    #[test]
+    fn a_web_pages_site_is_the_one_a_browser_goes_to() {
+        for (url, want) in [
+            ("https://www.pathofexile.com/forum?x=1", "pathofexile.com"),
+            ("https://poe2db.tw", "poe2db.tw"),
+            ("https://pathofexile.com@evil.example/a", "evil.example"),
+        ] {
+            assert_eq!(site(url), want);
+        }
     }
 
     /// Audit (2026-12-26): a key that couldn't be written was used, with the

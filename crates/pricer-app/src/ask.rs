@@ -14,6 +14,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use pricer_core::ask::compact::compact;
 use pricer_core::ask::cost::{Brain, dollars_text};
+#[cfg_attr(not(windows), allow(unused_imports))]
+use pricer_core::ask::goods::{Good, Goods};
 use pricer_core::ask::report::redact;
 use pricer_core::ask::{Proposal, Run, Step, doing};
 use pricer_core::pob::Change;
@@ -51,6 +53,14 @@ impl Tools {
     /// what went wrong. Dropping the future stops the command.
     pub async fn run(&self, run: &Run) -> Result<String, String> {
         self.raw(run).await.map(|out| redact(&compact(&out), &[]))
+    }
+
+    /// [`Tools::run`], and the items in the answer, for the chat's links:
+    /// taken from the whole of it, as what Claude gets is cut short.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub async fn run_and_learn(&self, run: &Run) -> Result<(String, Vec<Good>), String> {
+        let out = self.raw(run).await?;
+        Ok((redact(&compact(&out), &[]), Goods::learn(&out)))
     }
 
     /// [`Tools::run`], whole and as it is: for the app's own use (a
@@ -281,6 +291,7 @@ pub fn run(req: Request) -> Result<()> {
         .build()?;
     let mut chat = Chat::default();
     let mut answer = String::new();
+    let mut sources = String::new();
     let done = runtime.block_on(claude.answer(
         &mut chat,
         Some(&req.question),
@@ -290,11 +301,12 @@ pub fn run(req: Request) -> Result<()> {
             Event::Reply if !answer.is_empty() => answer.push_str("\n\n"),
             Event::Text(t) => answer.push_str(&t),
             Event::Tool(t) => eprintln!("{} ({t})", doing(&t)),
+            Event::Source { title, url } => sources.push_str(&format!("\nSource: {title} {url}")),
             Event::ToolDone { tool, ok: false } => eprintln!("  {tool} failed"),
             _ => {}
         },
     ));
-    println!("{answer}");
+    println!("{answer}{sources}");
     eprintln!("cost: {}", dollars_text(chat.spent));
     done?;
     Ok(())

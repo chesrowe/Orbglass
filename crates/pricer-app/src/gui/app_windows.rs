@@ -551,6 +551,11 @@ impl App {
                     }
                 }
                 ask::Do::Open(url) => self.market_use(market::MarketUse::Open(url)),
+                ask::Do::Listing(listing) => self
+                    .worker
+                    .trader_listing_page(super::ASK_LISTING.to_owned(), listing),
+                ask::Do::Price(text) => self.price_text(text),
+                ask::Do::Items => self.show_entry(menu::Entry::Items),
                 ask::Do::Copy(text) => {
                     if let Err(e) = self.copy_out(text) {
                         tracing::warn!(error = %e, "the bug report wasn't copied");

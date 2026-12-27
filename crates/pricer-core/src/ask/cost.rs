@@ -81,6 +81,11 @@ const OLDER_OPUS: Prices = Prices {
 /// price.
 const CACHE_WRITE: f64 = 1.25;
 
+/// One web search, on top of what Claude reads of it: Anthropic's price is
+/// $10 for 1,000 (their web search page, read 2026-12-27). One that fails
+/// isn't charged.
+pub const WEB_SEARCH: f64 = 0.01;
+
 /// What one model took for one answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Usage {
