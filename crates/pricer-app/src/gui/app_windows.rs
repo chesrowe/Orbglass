@@ -197,6 +197,7 @@ impl App {
         }
         let config = self.config();
         self.upgrades.use_settings(&config);
+        self.upgrades.signed_in(self.importer.sign_ins);
         self.upgrades.take_answer();
         // Finding the build in use lists a folder: every few seconds is
         // enough, and not at all while nobody wants it.
@@ -418,7 +419,8 @@ impl App {
             // panel the note was in, which so mustn't close first.
             self.market.open = false;
             self.menu_pick(menu::Entry::Market);
-            self.market.show_tab(market::FLIPS);
+            self.market
+                .bring_up(market::FLIPS, &mut self.market_window.fold);
         } else if in_panel {
             self.open = None;
         }
@@ -649,8 +651,12 @@ impl App {
             self.follow_build(mark, |a| (&mut a.sheet, &mut a.sheet_build));
         }
         self.send_asks(|a| (&mut a.sheet, &mut a.sheet_build));
-        // A preview or harness run shows it in the panel.
-        if !self.sheet.open || self.in_panel() {
+        // A preview or harness run shows it in the panel. `open` alone isn't
+        // enough: it is also open beside My character's tabs, where
+        // `sheet_side` draws it. A window of its own came up besides then,
+        // and its close button put back what was never taken out, so it
+        // stayed (Ches, 2026-12-27).
+        if !self.sheet.open || !self.sheet_out || self.in_panel() {
             return;
         }
         self.draw_window(ctx, menu::Entry::Sheet, None, |app, ui| {
@@ -765,6 +771,8 @@ impl App {
         // and an open Trader kept its old slots until the build was saved:
         // found by the harness, 2026-12-23.)
         self.trader.build_changed(false);
+        // And PoB's numbers beside the item being crafted.
+        self.craft.pob.build_changed();
     }
 
     /// The Configuration window, while open (in the panel for a harness
@@ -1463,7 +1471,17 @@ impl App {
         if let Some(skill) = self.craft.pob.picked_skill.take() {
             self.change_config("the PoB skill", |c| c.pob_skill = skill.clone());
         }
-        // Path of Building's numbers for the item as crafted, after each orb.
+        if self.craft.open {
+            let build = self.pob.current(&crate::pob::place()).is_some();
+            let skill = self.config().pob_skill.clone();
+            let about = match self.pob.path() {
+                Some(path) if build => Some((path.to_owned(), self.pob.saved(), skill)),
+                _ => None,
+            };
+            self.craft.pob.look_at(about);
+        }
+        // Path of Building's numbers for the item as crafted, after each orb
+        // and each change of the build.
         if let Some((id, item)) = self.craft.wants_pob() {
             let config = self.config();
             let build = self.pob.current(&crate::pob::place()).is_some();
@@ -1718,7 +1736,10 @@ impl App {
         }
         match self.market.shop.next_ask(std::time::SystemTime::now()) {
             Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league),
-            Some(shop::Ask::Price(listing)) => self.worker.price_shop_item(listing),
+            Some(shop::Ask::Price(listing)) => {
+                let pressed = self.market.shop.pressed();
+                self.worker.price_shop_item(listing, pressed);
+            }
             None => {}
         }
         if let Some(wake) = self.market.shop.wake() {

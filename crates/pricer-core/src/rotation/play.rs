@@ -13,6 +13,8 @@ pub(super) struct Mark {
     pub(super) kinds: BTreeMap<String, f64>,
     /// Whole uses, but a fight's marks are averaged ([`Mark::average`]).
     pub(super) uses: Vec<f64>,
+    /// How often each step landed, and landed with the enemy Poisoned.
+    pub(super) landed: Vec<f64>,
     pub(super) poisoned: Vec<f64>,
     pub(super) waited: f64,
     /// Enemies killed so far, with the share of its life each one still
@@ -45,6 +47,7 @@ impl Mark {
             ailments: each(|m| &m.ailments),
             kinds,
             uses: each(|m| &m.uses),
+            landed: each(|m| &m.landed),
             poisoned: each(|m| &m.poisoned),
             waited: marks.iter().map(|m| m.waited).sum::<f64>() / n,
             killed: marks.iter().map(|m| m.killed).sum::<f64>() / n,
@@ -170,6 +173,12 @@ pub(super) struct Play<'a> {
     pub(super) hits: Vec<f64>,
     pub(super) pack_hits: Vec<f64>,
     pub(super) uses: Vec<u32>,
+    /// How often each step landed: once a use, but a storm hits many times
+    /// for its one use. What is told of a use on average (the enemies
+    /// reached, the share of them Poisoned) is over these, not over the
+    /// uses: a storm would reach more enemies than there are.
+    pub(super) landed: Vec<u32>,
+    /// Those of them that found the main target Poisoned.
     pub(super) poisoned_uses: Vec<u32>,
     /// The enemies each step's uses reached, summed over the play-out.
     pub(super) reached: Vec<f64>,
@@ -296,6 +305,7 @@ impl<'a> Play<'a> {
             hits: vec![0.0; steps.len()],
             pack_hits: vec![0.0; steps.len()],
             uses: vec![0; steps.len()],
+            landed: vec![0; steps.len()],
             poisoned_uses: vec![0; steps.len()],
             reached: vec![0.0; steps.len()],
             opened: vec![0.0; steps.len()],
@@ -1076,6 +1086,7 @@ impl<'a> Play<'a> {
             .entry(key)
             .or_insert_with(|| (0, settings.clone()))
             .0 += 1;
+        self.landed[i] += 1;
         if poisoned {
             self.poisoned_uses[i] += 1;
         }
@@ -1233,6 +1244,7 @@ impl<'a> Play<'a> {
             ailments,
             kinds,
             uses: self.uses.iter().map(|&n| f64::from(n)).collect(),
+            landed: self.landed.iter().map(|&n| f64::from(n)).collect(),
             poisoned: self.poisoned_uses.iter().map(|&n| f64::from(n)).collect(),
             waited: self.waited,
             killed: self.killed as f64
@@ -1574,6 +1586,7 @@ pub(super) fn simulate_enemies(
         ailments: a1,
         kinds: k1,
         uses: u1,
+        landed: l1,
         poisoned: p1,
         waited: w1,
         killed: kill1,
@@ -1585,6 +1598,7 @@ pub(super) fn simulate_enemies(
         ailments: a0,
         kinds: k0,
         uses: u0,
+        landed: l0,
         poisoned: p0,
         waited: w0,
         killed: kill0,
@@ -1614,8 +1628,9 @@ pub(super) fn simulate_enemies(
     }
     for (i, (step, answer)) in steps.iter().zip(numbers).enumerate() {
         let used = u1[i] - u0[i];
-        let share = if used > 0.0 {
-            (p1[i] - p0[i]) / used
+        let landed = l1[i] - l0[i];
+        let share = if landed > 0.0 {
+            (p1[i] - p0[i]) / landed
         } else {
             0.0
         };
@@ -1681,7 +1696,7 @@ pub(super) fn simulate_enemies(
             uses_per_cycle: used / measured,
             pack_dps: (ph1[i] - ph0[i] + pa1[i] - pa0[i]) / span,
             conditions,
-            reached: play.reached[i] / play.uses[i].max(1) as f64,
+            reached: play.reached[i] / f64::from(play.landed[i].max(1)),
             radius: most.radius,
         };
         result.hit_dps += r.hit_dps;

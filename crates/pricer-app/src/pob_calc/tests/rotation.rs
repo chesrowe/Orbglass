@@ -1028,6 +1028,38 @@ fn a_copy_of_pobs_source_counts_poisons_on_the_enemy() {
     assert!(best > 1.3 * before, "{best} vs {before}");
 }
 
+/// Support gems for a rotation on a pack are ranked by what the whole pack
+/// takes, as the rotation itself is told: they went by its first enemy.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn gems_for_a_pack_are_ranked_by_the_whole_pack() {
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&find(&dir).unwrap(), cache.path()).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let b = calc.load(&build).unwrap().clone();
+    let main = b.skill_named("Fragmentation Rounds");
+    let mut info = calc.gems(main, None).unwrap();
+    let mut rotation = audit_rotation(&["Fragmentation Rounds"]);
+    rotation.pack = 5;
+    // Each hit reaches all of them.
+    rotation.steps[0].targets = 0;
+    let r = calc
+        .work_rotation_with(&b, &rotation, main, None)
+        .unwrap()
+        .result
+        .unwrap();
+    assert!(r.pack_dps > 1.5 * r.dps, "{} of {}", r.dps, r.pack_dps);
+    calc.rotate_gems(&mut info, main, &b, &rotation);
+    let base = info.stat_base[pricer_core::gems::ROTATION_DPS];
+    assert!(
+        (base - r.pack_dps).abs() <= 1e-6 * r.pack_dps,
+        "{base}, not {}",
+        r.pack_dps
+    );
+}
+
 /// Gems whose whole worth is Impales or Plague, which PoB doesn't have
 /// and only the rotation plays out, are worked out over it whatever
 /// they promise: the Impale support, third best for a rotation (+26%),

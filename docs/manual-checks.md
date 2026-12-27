@@ -27,7 +27,7 @@ since 2026-12-26 (CI's Windows `test` job), so it needn't be run by hand.
 ## Setup (once)
 
 1. Install Rust (1.94.1 or newer) from <https://rustup.rs>, with the MSVC build tools it offers.
-2. `git clone https://github.com/chesrowe/Poe2-price-checker` and `cd` into it.
+2. `git clone https://github.com/chesrowe/Orbglass` and `cd` into it.
 3. `cargo run --release -p pricer-app -- config` writes the default config and
    prints its path (`%APPDATA%\poe2-pricer\config.toml`). Set `contact_email`
    in it: it goes in every request's User-Agent, as both sites ask.
@@ -1059,7 +1059,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       anywhere else) closes the list; dragging the button moves it (and
       closes the list), and it comes back there after a restart.
       Unticking "Show the menu button" in Settings hides it. The red dot
-      (favourites moved) shows on the button and on the Market row.
+      (something new: favourites moved, flips, upgrades, live listings, a
+      patch report) shows on the button and on the row it belongs to.
       Partly automated: the list's rows and what they open
       (`scripts/harness/menu_button.json`, in the panel); the button over
       the game (stand-in game test).
@@ -1226,6 +1227,9 @@ Its list is a tab of Progress, beside the Road to 100.
 
 ### Character window (PoB's sidebar)
 
+- [ ] (Harness, `sheet_window`) With the stats beside My character's tabs
+      there is no second window of them; the arrow opens one, and closing it
+      puts them back beside the tabs.
 - [ ] With the game open and Next passives ranking by a skill rotation
       (the passive tree window says it is working), open the Character
       window: its numbers come within a few seconds. A second
@@ -1259,12 +1263,14 @@ Its list is a tab of Progress, beside the Road to 100.
       made-up shop's three items come up judged, an item that left is asked
       about, and a reading that failed takes nothing for gone.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every
-      item you have for sale and nobody else's.
+      item you have for sale on instant buyout, nobody else's, and nothing
+      from a tab priced for whispers.
 - [ ] Each item's picture, price and tab are right; "Compare" opens a
       search with things like it.
 - [ ] Sell or take out an item, wait a few minutes, "Read again": the
       tab asks whether it sold.
-- [ ] Price checks made while it works through the shop still answer.
+- [ ] With 20 items or more: price checks made while it works through the
+      shop still answer, and the trade site doesn't block the app.
 
 ### Stash search (a Market tab)
 
@@ -2223,6 +2229,9 @@ Claude. What needs a person, and a real key (it costs money):
       the pages it used, and the cost goes up by a cent or a few a search.
 - [ ] Ask it to change a support gem: the box shows the change and its effect;
       after Yes the Skills tab of My character shows it as planned.
+- [ ] Copy an item in the game (Ctrl+Alt+C) and paste it into the question: it
+      becomes its name, and Claude's answer is about that item. A long text
+      pasted there scrolls in its box, with the wheel too.
 - [ ] Typing in the window over the game, Enter to send, and clicking back into
       the game all work.
 - [ ] The bug report service, once set up (`relay/README.md`): a report arrives
@@ -2329,9 +2338,11 @@ that names are covered; it never touches the PC's clipboard. By hand:
 - [ ] (Harness, `phone_page`) Off until turned on in the Settings, which say
       it needs Tailscale and link its download page; "Add a phone" shows a
       square and a code; the shop is read and priced with the Market closed.
-- [ ] With real Tailscale on the PC and the phone: step 1 turns from "Get
+- [x] With real Tailscale on the PC and the phone: step 1 turns from "Get
       Tailscale" to signed in by itself, the phone's camera opens the page
       from the square and is signed in, on mobile data too.
+      (2026-12-26: Ches says the page works on their phone, with real
+      Tailscale; mobile data wasn't mentioned.)
 - [ ] After a restart of the PC, and after an update of the app, the page
       opens on the phone again with nothing pressed.
 - [ ] Pause, Resume, Stop and Continue on the phone do what they say to a

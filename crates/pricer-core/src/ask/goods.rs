@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::{Line, Piece};
+use crate::item::Rarity;
 use crate::items::{self, Namespace};
 use crate::price::amount_text;
 use crate::trade::FetchResult;
@@ -436,6 +437,81 @@ fn owned(v: &Value, note: &str) -> Option<Good> {
     })
 }
 
+/// An item the player pasted into the question, as the game copied it: shown
+/// as its name, so that thirty lines of it don't bury the question. `None`
+/// for anything else, which stays the words it is.
+///
+/// Only a paste that is one item and nothing more: with words round it, or a
+/// second item after it, folding it up would hide what was written.
+pub fn pasted(copied: &str) -> Option<Good> {
+    let starts = |l: &&str| l.starts_with("Item Class:") || l.starts_with("Rarity:");
+    let first = copied.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let rarities = copied
+        .lines()
+        .filter(|l| l.trim_start().starts_with("Rarity:"));
+    if !starts(&first) || rarities.count() != 1 {
+        return None;
+    }
+    let item = crate::parse::parse(copied).ok()?;
+    let kind = match item.rarity {
+        Rarity::Unique => Kind::Unique,
+        Rarity::Rare => Kind::Rare,
+        Rarity::Magic => Kind::Magic,
+        Rarity::Normal | Rarity::Quest => Kind::Normal,
+        Rarity::Gem | Rarity::Currency | Rarity::DivinationCard => Kind::Stack,
+        Rarity::Other(_) => return None,
+    };
+    let (name, base) = names(
+        item.name.trim().to_owned(),
+        item.base_type.clone().unwrap_or_default(),
+    );
+    if name.is_empty() {
+        return None;
+    }
+    let index = items::index();
+    let art = index
+        .find(&name)
+        .chain(index.find(&base))
+        .find_map(|i| i.art.clone());
+    // The part under the names holds its damage or defences, when it has any.
+    let properties = copied
+        .split("--------")
+        .nth(1)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("Requires") && !l.starts_with("Item Level"));
+    let mods = item.mods.iter().flat_map(|m| &m.lines).map(|l| &*l.text);
+    let mut lines: Vec<String> = properties.chain(mods).map(str::to_owned).collect();
+    if item.mods.is_empty() {
+        // A rune's copy says what it does in prose; the game's list has it
+        // a line for each kind of item.
+        lines.extend(known(&name).into_iter().flat_map(|g| g.lines));
+    }
+    Some(Good {
+        name,
+        base,
+        kind,
+        art,
+        notes: Vec::new(),
+        lines,
+        click: Click::Price(copied.to_owned()),
+    })
+}
+
+/// The question as Claude gets it: what was typed, then the whole text of
+/// each item pasted with it. Only the window folds an item up to its name.
+pub fn with_items(typed: &str, copied: &[&str]) -> String {
+    let mut out = typed.trim().to_owned();
+    for text in copied {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(text.trim());
+    }
+    out
+}
+
 /// An item of the game's list by its exact name: a unique, anything sold by
 /// the stack (currency, a rune, an omen), or a base type.
 fn known(name: &str) -> Option<Good> {
@@ -523,6 +599,55 @@ mod tests {
 
     fn item(name: &str) -> Piece {
         Piece::Item(name.into())
+    }
+
+    #[test]
+    fn a_pasted_item_is_its_name_and_claude_gets_all_of_it() {
+        let bow = include_str!("../../../../fixtures/items/ee2_rare_item.txt");
+        let good = pasted(bow).unwrap();
+        assert_eq!(
+            (good.name.as_str(), good.base.as_str(), good.kind),
+            ("Oblivion Strike", "Rider Bow", Kind::Rare)
+        );
+        for line in [
+            "Attacks per Second: 1.20",
+            "Adds 5 to 82 Lightning Damage",
+            "+57 to Accuracy Rating",
+        ] {
+            assert!(good.lines.iter().any(|l| l == line), "{:?}", good.lines);
+        }
+        assert_eq!(good.click, Click::Price(bow.into()));
+        assert_eq!(
+            with_items(" Is this good? ", &[bow, "two"]),
+            format!("Is this good?\n\n{}\n\ntwo", bow.trim())
+        );
+        assert_eq!(with_items("", &["two"]), "two");
+        // An answer that names it links it too.
+        let mut goods = Goods::default();
+        goods.add(vec![good]);
+        assert_eq!(
+            linked("Keep Oblivion Strike", &goods)[0].pieces[1],
+            item("Oblivion Strike")
+        );
+        // Windows' line ends, and a unique.
+        let unique = include_str!("../../../../fixtures/items/ee2_unique_item.txt");
+        let good = pasted(&unique.replace('\n', "\r\n")).unwrap();
+        assert_eq!(good.kind, Kind::Unique);
+        assert!(good.art.is_some());
+    }
+
+    #[test]
+    fn only_a_paste_that_is_one_item_is_folded_up() {
+        let bow = include_str!("../../../../fixtures/items/ee2_rare_item.txt");
+        for words in [
+            "",
+            "Is this bow good?",
+            "Rarity: what does it do?",
+            &format!("Which is better?\n{bow}"),
+            &format!("{bow}\n{bow}"),
+        ] {
+            assert_eq!(pasted(words), None, "{words}");
+        }
     }
 
     #[test]

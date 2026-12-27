@@ -66,13 +66,16 @@
 //!   {"move_to": [40, 60]}, {"click_at": [40, 60]},
 //!   {"scroll": [0, -120]},            // the wheel, where the pointer is (negative: down)
 //!   {"type": "divine"}, {"key": "Enter"}, {"key": "ctrl+a"},
+//!   {"paste": "two\nlines"},          // as Ctrl+V would (never the PC's clipboard)
 //!   {"shot": "panel.png"},            // the window's rendered frame
 //!   {"window": "Items"},              // from now on the app's real windows, on the run's
 //!                                     // screen, with this tab up (not in the panel: to
 //!                                     // look at, the other steps don't reach it; `wait
 //!                                     // ready` is about the panel, so wait for these with
 //!                                     // `wait_ms` or `expect_state`). "Market at a glance"
-//!                                     // for the Market's
+//!                                     // for the Market's, "Character (PoB)" for the
+//!                                     // character's stats lifted out
+//!   {"close_real_window": "My character"},  // that real window's close button
 //!   {"window_shot": {"tab": "Items", "to": "items.png"}},  // that window as drawn (no screen needed)
 //!   {"tree": "widgets.json"},         // every labelled or clickable widget: role, label, value, bounds
 //!                                     // (`.txt`: one line a widget, easier to read)
@@ -318,12 +321,17 @@ pub enum Step {
     ClickAt([f32; 2]),
     Scroll([f32; 2]),
     Type(String),
+    /// Text pasted with Ctrl+V, line ends and all: egui is handed it whole,
+    /// not as typing. The PC's clipboard isn't touched.
+    Paste(String),
     Key(String),
     Shot(PathBuf),
     /// The app's real windows from now on, not their screens in the panel,
     /// with this tab up. The widgets the other steps read and click are
     /// still the panel's: this is to look at a window, frame and all.
     Window(String),
+    /// The close button of one of those windows, by the window's name.
+    CloseRealWindow(String),
     /// A picture of the window that tab is in, as it is on the screen.
     WindowShot {
         tab: String,
@@ -1926,9 +1934,13 @@ impl Harness {
                     }
                 }
             }
-            Step::Type(text) => {
+            step @ (Step::Type(_) | Step::Paste(_)) => {
                 if self.phase == 0 {
-                    self.queue.push_back(vec![egui::Event::Text(text)]);
+                    self.queue.push_back(vec![match step {
+                        Step::Paste(text) => egui::Event::Paste(text),
+                        Step::Type(text) => egui::Event::Text(text),
+                        _ => unreachable!("matched just above"),
+                    }]);
                     self.phase = 1;
                     self.frames = 0;
                 } else if self.frames > AFTER_INPUT_FRAMES {
@@ -1964,6 +1976,13 @@ impl Harness {
                     self.next(&tab);
                 } else {
                     self.fail(app, ctx, format!("no window has a tab {tab:?}"));
+                }
+            }
+            Step::CloseRealWindow(name) => {
+                if app.close_real_window(&name) {
+                    self.next(&name);
+                } else {
+                    self.fail(app, ctx, format!("no window {name:?} is up"));
                 }
             }
             Step::WindowShot { tab, to } => {
@@ -2746,6 +2765,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     // What an installed update would wait for before it restarts the app.
     // Put in afterwards: `json!` takes only so many lines in one go.
     state["update_waits_for"] = app.update_waits_for().into();
+    // The app's real windows that are up (after a `window` step).
+    state["windows"] = app.windows_up().into();
     state
 }
 

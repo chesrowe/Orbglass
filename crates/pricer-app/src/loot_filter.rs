@@ -329,6 +329,14 @@ pub fn run(
     Ok(())
 }
 
+/// How long ago `at` was, as the window's status says it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn how_long_ago(at: SystemTime, now: SystemTime) -> String {
+    // A clock put back since says nothing about the age: taken as new.
+    let age = now.duration_since(at).unwrap_or_default();
+    pricer_core::history::ago(age.as_secs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,5 +382,16 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("contact_email"), "{err}");
         assert!(!dir.path().join("x.filter").exists());
+    }
+
+    /// Right after a write the status once read "Written ... (now ago)", and
+    /// " ago" alone once the PC's clock had been put back.
+    #[test]
+    fn a_filter_just_written_says_just_now() {
+        let at = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+        let after = |secs| how_long_ago(at, at + std::time::Duration::from_secs(secs));
+        assert_eq!(after(5), "just now");
+        assert_eq!(after(3 * 60), "3 min ago");
+        assert_eq!(how_long_ago(at, SystemTime::UNIX_EPOCH), "just now");
     }
 }

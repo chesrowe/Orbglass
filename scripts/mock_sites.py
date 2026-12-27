@@ -307,13 +307,17 @@ VARIED = [
 # The account whose shop the "My shop" window reads, and what it has for
 # sale to begin with: (which of the recorded items, hours up, price,
 # currency). The first asks far less than the made-up listings do, the
-# second far more. `control`'s `shop` says which of them are there.
+# second far more. The last (IN_PERSON) is in a tab priced for whispers: only
+# a search that isn't kept to instant buyout finds it.
+# `control`'s `shop` says which of them are there.
 SHOP_ACCOUNT = "Me#1234"
 SHOP = [
     (0, 2, 1, "exalted"),
     (1, 5, 40, "divine"),
     (0, 100, 24, "exalted"),
+    (1, 30, 7, "divine"),
 ]
+IN_PERSON = 3
 
 
 # The flip finder's rings: (price in exalted, mods with their tiers). The
@@ -722,6 +726,8 @@ class Mock:
                     "%Y-%m-%dT%H:%M:%SZ")
                 sold["price"] = {"type": "~price", "amount": amount, "currency": currency}
                 sold["account"]["name"] = SHOP_ACCOUNT
+                if int(id_[1:]) == IN_PERSON:
+                    del sold["fee"]
                 out.append({"id": id_, "listing": sold,
                             "item": dict(copy.deepcopy(items[which]), id=id_)})
                 continue
@@ -858,10 +864,10 @@ class Mock:
                     return
                 if p.startswith("/poe2/api/economy/"):
                     return self.ninja(p)
-                if p.endswith("/repos/chesrowe/Poe2-price-checker/releases/latest"):
+                if p.endswith("/repos/chesrowe/Orbglass/releases/latest"):
                     latest = json.loads((ROOT / "github" / "releases.json").read_bytes())[0]
                     return self.send(json.dumps(latest).encode(), trade=False)
-                if p.endswith("/repos/chesrowe/Poe2-price-checker/releases"):
+                if p.endswith("/repos/chesrowe/Orbglass/releases"):
                     return self.send((ROOT / "github" / "releases.json").read_bytes(),
                                      trade=False)
                 if p.endswith("/repos/kadircelebi/poe2-filtre-data/releases/tags/data"):
@@ -1059,8 +1065,11 @@ class Mock:
                     return self.whisper(body)
                 collapse = False
                 seller = None
+                instant = False
                 try:
-                    filters = json.loads(body)["query"].get("filters", {})
+                    query = json.loads(body)["query"]
+                    instant = query.get("status", {}).get("option") == "securable"
+                    filters = query.get("filters", {})
                     trade = filters.get("trade_filters", {}).get("filters", {})
                     mock.priced_in = trade.get("price", {}).get("option")
                     collapse = trade.get("collapse", {}).get("option") == "true"
@@ -1068,7 +1077,7 @@ class Mock:
                 except (ValueError, KeyError, AttributeError):
                     mock.priced_in = None
                 if seller == SHOP_ACCOUNT:
-                    ids = [f"S{i}" for i in mock.shop]
+                    ids = [f"S{i}" for i in mock.shop if not (instant and i == IN_PERSON)]
                     return self.send({"id": "mock-shop", "result": ids, "total": len(ids)})
                 if seller:
                     # "Travel to Hideout" finding one listing again: the

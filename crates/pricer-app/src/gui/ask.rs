@@ -31,7 +31,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::ask::cost::{Brain, dollars_text};
-use pricer_core::ask::goods::{Click, Good, Goods, Kind, linked};
+use pricer_core::ask::goods::{self, Click, Good, Goods, Kind, linked};
 use pricer_core::ask::report::{LONGEST_BODY, LONGEST_TITLE, redact};
 use pricer_core::ask::{self, Piece, Proposal, STARTERS, Step};
 use pricer_core::pob::Change;
@@ -97,7 +97,8 @@ pub enum Do {
 
 /// A line of the chat.
 enum Entry {
-    You(String),
+    /// A question: what was typed, and the items pasted with it.
+    You(String, Vec<Good>),
     Claude(String),
     /// A tool used: `None` while it runs, then whether it worked.
     Tool(String, Option<bool>),
@@ -197,6 +198,9 @@ pub struct AskWindow {
     /// The last question has no answer yet and can be tried again.
     can_retry: bool,
     typed: String,
+    /// The items pasted into the question, shown as their names.
+    pasted: Vec<Good>,
+    question: Question,
     running: Option<Running>,
     asked: Option<Asked>,
     applying: Option<Applying>,
@@ -240,6 +244,8 @@ impl AskWindow {
             long: false,
             can_retry: false,
             typed: String::new(),
+            pasted: Vec::new(),
+            question: Question::default(),
             running: None,
             asked: None,
             applying: None,
@@ -306,13 +312,19 @@ impl AskWindow {
             "spent": self.spent,
             "can_retry": self.can_retry,
             "opening": self.opening,
+            "question": {
+                "items": item_names(&self.pasted),
+                "scrolls": self.question.more() > 1.0,
+                "at_top": self.question.down < 1.0,
+                "at_end": self.question.down > self.question.more() - 1.0,
+            },
             "card": self.asked.as_ref().map(|a| match &a.card {
                 Card::Build { preview, .. } => json!({ "kind": "build", "lines": preview.lines, "effects": preview.effects }),
                 Card::Rotation { name, .. } => json!({ "kind": "rotation", "name": name }),
                 Card::Report { title, body, note, .. } => json!({ "kind": "report", "title": title, "body": body, "note": note }),
             }),
             "chat": self.entries.iter().map(|e| match e {
-                Entry::You(t) => json!({ "you": t }),
+                Entry::You(t, items) => json!({ "you": t, "items": item_names(items) }),
                 Entry::Claude(t) => json!({ "claude": t, "links": links(t, &self.goods) }),
                 Entry::Sources(pages) => json!({ "sources": pages }),
                 Entry::Tool(t, ok) => json!({ "tool": t, "ok": ok }),
@@ -330,14 +342,19 @@ impl AskWindow {
     }
 
     /// Asks `question`, or with `None` lets Claude go on with the last.
-    fn ask(&mut self, question: Option<String>, ctx: &egui::Context) {
+    fn ask(&mut self, question: Option<(String, Vec<Good>)>, ctx: &egui::Context) {
         let Some(key) = self.key.clone() else { return };
         if self.running.is_some() {
             return;
         }
-        if let Some(q) = &question {
-            self.entries.push(Entry::You(q.clone()));
-        }
+        let question = question.map(|(typed, items)| {
+            let copied: Vec<&str> = items.iter().filter_map(copied).collect();
+            let whole = goods::with_items(&typed, &copied);
+            // Claude's answer is likely to name them.
+            self.goods.add(items.clone());
+            self.entries.push(Entry::You(typed, items));
+            whole
+        });
         self.can_retry = false;
         let (tell, said) = channel();
         let out = Out {
@@ -647,14 +664,17 @@ impl AskWindow {
                 Some("That isn't an Anthropic key. It starts with sk-ant- and is about 100 characters long: copy all of it.".into());
             return;
         };
+        self.key_problem = None;
         if self.keep
             && let Err(e) = save_key(&self.key_file, &key)
         {
             tracing::warn!(error = %format!("{e:#}"), "the Claude key wasn't kept");
-            self.key_problem =
-                Some("The key works until the app closes: it couldn't be saved.".into());
-        } else {
-            self.key_problem = None;
+            // In the chat, not under the key's box: that screen closes now,
+            // as the key does work.
+            self.note(
+                "The key works until the app closes: it couldn't be saved.",
+                true,
+            );
         }
         self.key = Some(key);
         self.typed_key.clear();
@@ -832,14 +852,14 @@ pub fn contents(ui: &mut Ui, w: &mut AskWindow, height: f32) {
     let bottom = ui
         .scope(|ui| {
             super::look::separator(ui);
-            footer(ui, w);
+            footer(ui, w, height);
         })
         .response
         .rect
         .height();
     w.footer = bottom + ui.spacing().item_spacing.y;
     if let Some(q) = starter {
-        w.ask(Some(q.to_owned()), &ui.ctx().clone());
+        w.ask(Some((q.to_owned(), Vec::new())), &ui.ctx().clone());
     }
 }
 
@@ -940,7 +960,7 @@ enum Pressed {
 fn show_entry(ui: &mut Ui, entry: &Entry, goods: &Goods, i: usize) -> Option<Pressed> {
     let mut open = None;
     match entry {
-        Entry::You(text) => {
+        Entry::You(text, items) => {
             ui.add_space(8.0);
             egui::Frame::new()
                 .fill(Color32::from_white_alpha(14))
@@ -948,7 +968,18 @@ fn show_entry(ui: &mut Ui, entry: &Entry, goods: &Goods, i: usize) -> Option<Pre
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    wrapped(ui, RichText::new(text).strong());
+                    if !text.is_empty() {
+                        wrapped(ui, RichText::new(text).strong());
+                    }
+                    if !items.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for good in items {
+                                if item_link(ui, &good.name, good) {
+                                    open = Some(Pressed::Item(good.clone()));
+                                }
+                            }
+                        });
+                    }
                 });
             ui.add_space(4.0);
         }
@@ -1072,11 +1103,16 @@ fn colour(kind: Kind) -> Color32 {
 /// An item's name in an answer: its picture, the name in its rarity's
 /// colour, the tooltip; the item, when clicked.
 fn item(ui: &mut Ui, name: &str, goods: &Goods) -> Option<Good> {
-    use super::gem_icons::{art_texture, size_for};
     let Some(good) = goods.find(name) else {
         ui.label(RichText::new(name).strong());
         return None;
     };
+    item_link(ui, name, &good).then_some(good)
+}
+
+/// `good` as a link that says `name`; whether it was clicked.
+fn item_link(ui: &mut Ui, name: &str, good: &Good) -> bool {
+    use super::gem_icons::{art_texture, size_for};
     if let Some(picture) = good.art.as_deref().and_then(|a| art_texture(ui.ctx(), a)) {
         let size = size_for(ui, egui::TextStyle::Body);
         ui.add(egui::Image::new(&picture).fit_to_exact_size(egui::vec2(size, size)));
@@ -1091,8 +1127,8 @@ fn item(ui: &mut Ui, name: &str, goods: &Goods) -> Option<Good> {
         ui.add(egui::Link::new(words.underline()))
     };
     let clicked = response.clicked();
-    response.on_hover_ui(|ui| tooltip(ui, &good));
-    clicked.then_some(good)
+    response.on_hover_ui(|ui| tooltip(ui, good));
+    clicked
 }
 
 /// The most lines of a tooltip: a rune says what it does in every kind of
@@ -1330,27 +1366,171 @@ fn waiting(ui: &mut Ui, w: &AskWindow) {
     spinning(ui, words);
 }
 
-fn footer(ui: &mut Ui, w: &mut AskWindow) {
+/// The text of a pasted item, as the game copied it.
+fn copied(good: &Good) -> Option<&str> {
+    match &good.click {
+        Click::Price(text) => Some(text),
+        _ => None,
+    }
+}
+
+fn item_names(items: &[Good]) -> Vec<&str> {
+    items.iter().map(|g| g.name.as_str()).collect()
+}
+
+/// Items pasted into the question's box, taken out of what egui is about to
+/// type into it: each becomes its name (Ches, 2026-12-27). Backspace in an
+/// empty box takes the last one out again, whole, as it would a letter.
+fn take_pasted(ui: &Ui, w: &mut AskWindow) {
+    let empty = w.typed.is_empty();
+    ui.input_mut(|i| {
+        i.events.retain(|e| match e {
+            egui::Event::Paste(text) => match goods::pasted(text) {
+                Some(good) => {
+                    w.pasted.push(good);
+                    false
+                }
+                None => true,
+            },
+            egui::Event::Key {
+                key: egui::Key::Backspace,
+                pressed: true,
+                ..
+            } if empty => w.pasted.pop().is_none(),
+            _ => true,
+        });
+    });
+}
+
+/// The pasted items above the words, each with an x to take it out; the one
+/// clicked.
+fn pasted_items(ui: &mut Ui, w: &mut AskWindow) -> Option<Good> {
+    let mut clicked = None;
+    let mut out = None;
+    if !w.pasted.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for (i, good) in w.pasted.iter().enumerate() {
+                if item_link(ui, &good.name, good) {
+                    clicked = Some(good.clone());
+                }
+                if ui
+                    .small_button("x")
+                    .on_hover_text("Take it out of the question")
+                    .clicked()
+                {
+                    out = Some(i);
+                }
+                ui.add_space(6.0);
+            }
+        });
+    }
+    if let Some(i) = out {
+        w.pasted.remove(i);
+        w.focus = true;
+    }
+    clicked
+}
+
+/// How the question's box is scrolled, for the harness.
+#[derive(Default)]
+struct Question {
+    /// How far down its text is scrolled.
+    down: f32,
+    /// How much of the text shows, and how tall all of it is.
+    shown: f32,
+    whole: f32,
+}
+
+impl Question {
+    /// How much of the text is out of sight.
+    fn more(&self) -> f32 {
+        self.whole - self.shown
+    }
+}
+
+/// The most lines of a question shown at once; a longer one scrolls.
+const QUESTION_LINES: f32 = 8.0;
+
+/// Where a question is typed. It grows with what's typed up to
+/// `QUESTION_LINES`, or a third of the window's `height` in a small one, then
+/// scrolls inside itself (the wheel, or its bar): a pasted item is often
+/// longer than the window, and would push the chat and the buttons out of it.
+fn question_box(ui: &mut Ui, w: &mut AskWindow, height: f32) -> egui::Response {
+    let id = egui::Id::unique("ask claude's question");
+    let line = ui.text_style_height(&egui::TextStyle::Body);
+    let tallest = (line * QUESTION_LINES).min(height / 3.0).max(line * 2.0);
+    // The frame goes round the scrolling part and is drawn here: the text
+    // box's own would scroll away with its text.
+    let focused = ui.memory(|m| m.has_focus(id));
+    if focused {
+        take_pasted(ui, w);
+    }
+    let visuals = ui.visuals();
+    let frame = egui::Frame::new()
+        .fill(visuals.text_edit_bg_color())
+        .stroke(if focused {
+            visuals.selection.stroke
+        } else {
+            visuals.widgets.inactive.bg_stroke
+        })
+        .corner_radius(visuals.widgets.inactive.corner_radius)
+        .inner_margin(egui::Margin::symmetric(4, 2));
+    let out = frame
+        .show(ui, |ui| {
+            let area = egui::ScrollArea::vertical()
+                .id_salt("ask question")
+                .max_height(tallest)
+                // The room below the chat is what it was last frame: without
+                // this the box could never grow past it.
+                .min_scrolled_height(tallest)
+                .auto_shrink([false, true]);
+            // A solid bar, there whenever the question is longer than the box:
+            // egui's usual one hides until pointed at, and nothing else says
+            // that there's more.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            area.show(ui, |ui| {
+                if let Some(good) = pasted_items(ui, w) {
+                    w.pressed(good);
+                }
+                ui.add(
+                    egui::TextEdit::multiline(&mut w.typed)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .margin(egui::Margin::ZERO)
+                        .hint_text(if w.pasted.is_empty() {
+                            "Ask a question, or paste an item"
+                        } else {
+                            "Ask about it"
+                        })
+                        .return_key(egui::KeyboardShortcut::new(
+                            egui::Modifiers::SHIFT,
+                            egui::Key::Enter,
+                        ))
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY),
+                )
+            })
+        })
+        .inner;
+    w.question = Question {
+        down: out.state.clamped_offset().y,
+        shown: out.inner_rect.height(),
+        whole: out.content_size.y,
+    };
+    out.inner
+}
+
+fn footer(ui: &mut Ui, w: &mut AskWindow, height: f32) {
     let ctx = ui.ctx().clone();
     let busy = w.running.is_some();
     // Enter sends and Shift+Enter starts a line, as in every other chat.
-    let boxed = ui.add(
-        egui::TextEdit::multiline(&mut w.typed)
-            .id(egui::Id::unique("ask claude's question"))
-            .hint_text("Ask a question, or paste an item")
-            .return_key(egui::KeyboardShortcut::new(
-                egui::Modifiers::SHIFT,
-                egui::Key::Enter,
-            ))
-            .desired_rows(2)
-            .desired_width(f32::INFINITY),
-    );
+    let boxed = question_box(ui, w, height);
     if std::mem::take(&mut w.focus) {
         boxed.request_focus();
     }
     let entered =
         boxed.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
-    let can = !busy && !w.typed.trim().is_empty();
+    let can = !busy && !(w.typed.trim().is_empty() && w.pasted.is_empty());
     ui.horizontal(|ui| {
         if busy {
             if ui.button("Stop").clicked() {
@@ -1358,7 +1538,8 @@ fn footer(ui: &mut Ui, w: &mut AskWindow) {
             }
         } else if ui.add_enabled(can, egui::Button::new("Ask")).clicked() || (entered && can) {
             let q = std::mem::take(&mut w.typed).trim().to_owned();
-            w.ask(Some(q), &ctx);
+            let items = std::mem::take(&mut w.pasted);
+            w.ask(Some((q, items)), &ctx);
             w.focus = true;
         }
         if w.can_retry && !busy && ui.button("Try again").clicked() {
@@ -1455,5 +1636,30 @@ mod tests {
         ] {
             assert_eq!(site(url), want);
         }
+    }
+
+    /// Audit (2026-12-26): a key that couldn't be written was used, with the
+    /// words saying it won't be kept put on the screen that had just closed.
+    /// The next start asked for the key again, unexplained.
+    #[test]
+    fn a_key_that_could_not_be_saved_says_so_in_the_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        // A folder where the file goes: it can't be written.
+        std::fs::create_dir_all(key_file(&cache)).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let mut w = AskWindow::new(PathBuf::new(), cache, true, runtime.handle().clone());
+        w.typed_key = KEY.into();
+        w.save_typed_key();
+        assert!(w.key.is_some() && !w.changing_key, "it works for now");
+        assert!(
+            w.entries.iter().any(|e| matches!(
+                e,
+                Entry::Note { text, bad: true, .. } if text.contains("couldn't be saved")
+            )),
+            "{}",
+            w.state()
+        );
+        assert!(w.key_problem.is_none(), "not left for the key screen");
     }
 }

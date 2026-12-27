@@ -136,6 +136,7 @@ pub fn steps(
     key: &str,
 ) -> Vec<Step> {
     let item = words::noun(&goal.base.class);
+    let (this, is) = words::this_is(&item);
     let buy = |again: bool| Step {
         picture: Picture::Item(goal.base.name.clone()),
         title: format!(
@@ -159,14 +160,14 @@ pub fn steps(
     match &way.next {
         Next::Done => out.push(Step {
             picture: Picture::Sell,
-            title: format!("The {item} is done"),
+            title: format!("The {item} {is} done"),
             note: "It has everything you asked for.".into(),
             cost: None,
         }),
         Next::Restart => {
             out.push(Step {
                 picture: Picture::Sell,
-                title: format!("Put this {item} aside"),
+                title: format!("Put {this} {item} aside"),
                 note: "Fixing it costs more than starting over. Sell it if someone wants it."
                     .into(),
                 cost: None,

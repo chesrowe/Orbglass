@@ -68,9 +68,11 @@ const PARTS: [Part; 10] = {
     ]
 };
 
-/// The trade search for `account`'s listings. Status `any`: a shop's items
-/// are for sale (or waiting) whether or not the seller is in the game, and
-/// the other statuses leave out listings by who is online.
+/// The trade search for `account`'s listings on instant buyout, which are for
+/// sale whether or not the seller is in the game (`securable`). Not `any`: a
+/// public tab priced for whispers is a place to keep things as often as to
+/// sell them, and a user with one didn't want it judged (2026-12-27). Leaving
+/// it out here, not after reading, also spares its fetches.
 pub fn request(account: &str, part: Part) -> Value {
     let mut filters = json!({
         "trade_filters": { "filters": { "account": { "input": account } } }
@@ -80,7 +82,7 @@ pub fn request(account: &str, part: Part) -> Value {
     }
     json!({
         "query": {
-            "status": { "option": "any" },
+            "status": { "option": "securable" },
             "stats": [{ "type": "and", "filters": [] }],
             "filters": filters,
         },
@@ -425,6 +427,10 @@ pub struct Shop {
     pub gone: Vec<Gone>,
     #[serde(default)]
     pub sales: Vec<Sale>,
+    /// Read since only instant buyouts are asked for ([`request`]). Before
+    /// that (0.1.284 and older) a shop also held its whispers' tabs.
+    #[serde(default)]
+    pub instant_only: bool,
 }
 
 /// A reading of the shop, for [`Shop::update`].
@@ -443,6 +449,14 @@ impl Shop {
     /// those not seen.
     pub fn update(&mut self, reading: Reading, now: SystemTime) {
         let now = unix(now);
+        if !self.instant_only {
+            // What an older version read out of a whispers' tab isn't in this
+            // reading because it isn't asked for: it hasn't sold. (A fee is
+            // what marks an instant buyout.)
+            self.items.retain(|i| i.listing.listing.fee.is_some());
+            self.gone.retain(|g| g.item.listing.listing.fee.is_some());
+            self.instant_only = true;
+        }
         let mut before = std::mem::take(&mut self.items);
         let mut items: Vec<Item> = Vec::with_capacity(reading.listings.len());
         // Two passes, ids first: a moved item must not take the place of a
@@ -934,6 +948,34 @@ mod tests {
         assert_eq!((shop.gone.len(), shop.sales.len()), (0, 1));
     }
 
+    /// A shop an older version kept, whispers' tab and all: the first
+    /// reading of instant buyouts alone asks only about what was one.
+    #[test]
+    fn a_whispers_tab_read_before_is_dropped_not_asked_about() {
+        let listing = |id: &str, base: &str, fee: bool| {
+            let mut l = listing(id, base, 9.0);
+            l.0.listing.fee = fee.then_some(120.0);
+            l
+        };
+        let mut shop = Shop::default();
+        shop.update(
+            reading(vec![
+                listing("a", "Ruby Ring", true),
+                listing("b", "Iron Ring", false),
+                listing("c", "Gold Ring", true),
+            ]),
+            at(NOW),
+        );
+        shop.instant_only = false;
+        shop.update(
+            reading(vec![listing("a", "Ruby Ring", true)]),
+            at(NOW + HOUR),
+        );
+        let gone: Vec<_> = shop.gone.iter().map(|g| g.item.title()).collect();
+        assert_eq!(gone, ["Gold Ring"]);
+        assert_eq!(shop.items.len(), 1);
+    }
+
     #[test]
     fn a_reading_with_listings_missing_calls_nothing_sold() {
         let mut shop = Shop::default();
@@ -1142,7 +1184,7 @@ mod tests {
             request,
             json!({
                 "query": {
-                    "status": { "option": "any" },
+                    "status": { "option": "securable" },
                     "stats": [{ "type": "and", "filters": [] }],
                     "filters": {
                         "trade_filters": { "filters": { "account": { "input": "Seller#1234" } } }

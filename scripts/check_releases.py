@@ -19,7 +19,7 @@ import re
 import subprocess
 import sys
 
-REPO = "chesrowe/Poe2-price-checker"
+REPO = "chesrowe/Orbglass"
 BOT = "github-actions[bot]"
 # The commit that added the workflow: releases are made from here on.
 FIRST = "623ecf7"

@@ -848,6 +848,12 @@ impl App {
             self.market.open = true;
             return true;
         }
+        // No tab but beside them: its own window is what is meant.
+        if name == menu::Entry::Sheet.label() {
+            self.real_windows = true;
+            self.window_asks.push((menu::Entry::Sheet, Act::Lift));
+            return true;
+        }
         let tabs = menu::Entry::TABBED.iter().flat_map(|(_, tabs)| *tabs);
         let Some(entry) = tabs.copied().find(|e| e.tab_label() == name) else {
             return false;
@@ -855,6 +861,32 @@ impl App {
         self.real_windows = true;
         self.show_entry(entry);
         true
+    }
+
+    /// A harness run's `close_real_window` step: what the close button of the
+    /// real window named `name` (as [`App::windows_up`] has it) asks for.
+    /// Whether that window is up.
+    pub(super) fn close_real_window(&mut self, name: &str) -> bool {
+        let Some(at) = self
+            .kept_windows
+            .keys()
+            .copied()
+            .find(|e| e.label() == name)
+        else {
+            return false;
+        };
+        // A window of tabs is closed by the tab it shows, as its bar does.
+        let entry = self.shown_tab(at).unwrap_or(at);
+        self.window_asks.push((entry, Act::Close));
+        true
+    }
+
+    /// The real windows drawn here that are up, by name, for a harness
+    /// run's state: one too many can be seen there, not in the panel.
+    pub(super) fn windows_up(&self) -> Vec<&'static str> {
+        let mut up: Vec<_> = self.kept_windows.keys().map(|e| e.label()).collect();
+        up.sort_unstable();
+        up
     }
 
     /// The window with the tab `name` as it is drawn: asked for at the first

@@ -556,7 +556,8 @@ version: marks saved before it had no currency).
 ### My shop
 
 The Market window's **My shop** tab lists everything you have for sale on
-the trade site, the ones worth changing first:
+instant buyout, the ones worth changing first. A public tab priced for
+whispers is left out.
 
 - **Too cheap, too dear, or sitting too long** (up three days or more and
   still above what buys fast), each with a price to ask instead. The price
@@ -578,9 +579,10 @@ search is a public one, so it needs no password or session, and works while
 you're offline. An item just put up can take a few minutes to show.
 
 It is slow on purpose, as it shares the trade site's limits with your price
-checks: only while the tab is open, the shop is read at most every 15
-minutes by itself, and one item is priced each half minute, the dearest
-first, each good for 12 hours.
+checks, which go first. Only while the tab is open, the shop is read at most
+every 15 minutes by itself, and about one item a minute is priced, the
+dearest first, each good for 12 hours: 20 items take about 20 minutes. If the
+trade site blocks the app even so, it carries on more slowly.
 
 ### Flips
 
@@ -2191,6 +2193,11 @@ still be wrong about what they mean.
 - **It can search the web**, for patch notes, guides and news the app doesn't
   have. The pages an answer rests on are listed under it, as links. Prices and
   damage still come from the app's tools.
+- **Enter sends, Shift+Enter starts a new line.** The box grows as you type or
+  paste, then scrolls: the mouse wheel over it, or its bar.
+- **An item you paste shrinks to its name**, in its color. Point at it to see the
+  item, click it to check its price. The x beside it, or Backspace in an empty
+  box, takes it out. Claude still gets the item's whole text.
 - **You need a key from Anthropic**, and pay them for what you use. The window
   has the link: make an account, add a little credit, create a key, paste it.
   A question usually costs a few cents, up to about 25 cents for one that takes

@@ -1429,7 +1429,12 @@ impl App {
                     .charts
                     .came(&ask, result.map(|q| *q), std::time::Instant::now());
             }
-            ToUi::ShopPriced { id, result } => {
+            ToUi::ShopPriced {
+                id,
+                requests,
+                result,
+            } => {
+                self.market.shop.spent(requests);
                 self.market
                     .shop
                     .priced(&id, result, std::time::SystemTime::now());
@@ -2510,8 +2515,8 @@ impl App {
                 });
             }
             Some(Action::StashSearch) => {
-                self.market.open = true;
-                self.market.show_tab(market::STASH);
+                self.market
+                    .bring_up(market::STASH, &mut self.market_window.fold);
                 self.market.stash.show_waystones();
                 // A harness run shows the Market in the panel.
                 if harnessed {
@@ -3352,9 +3357,8 @@ impl App {
             ));
             self.start_live(id);
         }
-        self.market.open = true;
-        self.market_window.fold.open_out();
-        self.market.show_tab(market::LIVE);
+        self.market
+            .bring_up(market::LIVE, &mut self.market_window.fold);
     }
 
     /// Opens live alert `id`'s socket, unless too many are open.

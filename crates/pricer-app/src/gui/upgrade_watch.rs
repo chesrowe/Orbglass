@@ -24,7 +24,7 @@ use pricer_core::upgrade_watch::{Budget, CURRENCIES, Find, LOOKS_AN_HOUR, Watch}
 use super::news_note::{NOTE_WITHIN, NewsNote};
 use super::panel::{BAD, MUTED, PRICE, RISING};
 use super::trader::{RARE, UNIQUE};
-use crate::upgrade_watch::{Ask, Held, Looked, keep, kept, look, unix_now};
+use crate::upgrade_watch::{Ask, Held, Looked, held_after_sign_in, keep, kept, look, unix_now};
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
@@ -95,6 +95,8 @@ pub struct Upgrades {
     not_before: Option<Instant>,
     /// Why the last look came to nothing.
     held: Option<Held>,
+    /// The sign-ins to GGG so far (`signed_in`).
+    sign_ins: u32,
     /// The slot last looked at.
     last_slot: Option<String>,
     game_open: bool,
@@ -124,6 +126,7 @@ impl Upgrades {
             answers: channel(),
             not_before: None,
             held: None,
+            sign_ins: 0,
             last_slot: None,
             game_open: false,
             may_look: !scripted || stand_in,
@@ -154,6 +157,18 @@ impl Upgrades {
             self.news.clear();
         }
         self.settings = now;
+    }
+
+    /// Told the sign-ins to GGG so far, every frame: after a new one, a look
+    /// that waited for it is tried at once.
+    pub fn signed_in(&mut self, times: u32) {
+        if std::mem::replace(&mut self.sign_ins, times) == times || self.held.is_none() {
+            return;
+        }
+        self.held = held_after_sign_in(self.held.take());
+        if self.held.is_none() {
+            self.not_before = None;
+        }
     }
 
     pub fn wanted(&self) -> bool {

@@ -1033,7 +1033,14 @@ impl Watch {
     /// something new to tell.
     pub fn found(&mut self, look: &Look, find: Option<Find>, now: u64) -> bool {
         let same = |f: &Find| match look {
-            Look::Named(t) => f.name == t.name,
+            // The base too: a unique that comes on several is looked for on
+            // one at a time, and a look at one says nothing of the others.
+            Look::Named(t) => {
+                f.name == t.name
+                    && t.base
+                        .as_ref()
+                        .is_none_or(|base| f.listing.item.base_type == *base)
+            }
             Look::Rare(c) => f.listing.id == c.listing.id,
             Look::Hunt(_) => false,
         };
@@ -1501,6 +1508,27 @@ mod tests {
         let mut w = Watch::default();
         w.found(&look, find(), 1000);
         w.found(&look, None, 1100);
+        assert!(w.finds.is_empty());
+    }
+
+    /// Some uniques come on several bases (Grand Spectrum on three jewels),
+    /// each priced and looked for by itself.
+    #[test]
+    fn a_look_at_one_base_leaves_the_find_on_another_base() {
+        let rates = rates();
+        let belt = target(1000.0);
+        let found = asking(&[200.0, 400.0, 400.0, 400.0, 400.0, 400.0]);
+        let mut w = Watch::default();
+        let find = judge(&belt, &found, 6, &rules(&rates), "");
+        assert!(w.found(&Look::Named(belt.clone()), find, 1000));
+        let other = Target {
+            base: Some("Utility Belt".into()),
+            ..belt.clone()
+        };
+        w.found(&Look::Named(other), None, 1100);
+        assert_eq!(w.finds.len(), 1, "the other base's look saw nothing of it");
+        // The find's own base, now sold.
+        w.found(&Look::Named(belt), None, 1200);
         assert!(w.finds.is_empty());
     }
 

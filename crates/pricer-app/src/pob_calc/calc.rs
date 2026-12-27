@@ -1184,7 +1184,7 @@ impl Calc {
         let dps = |calc: &mut Calc, with: Option<&GemPlace>| {
             calc.work_rotation_with(build, rotation, main, with)
                 .ok()
-                .and_then(|w| w.result.map(|r| r.dps))
+                .and_then(|w| w.result.map(|r| super::service::headline_dps(rotation, &r)))
         };
         let Some(base) = dps(self, None) else {
             return;

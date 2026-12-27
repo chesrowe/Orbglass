@@ -703,7 +703,7 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   - The message says what changed and what was checked (tests, clippy, live
     runs), and anything left unchecked.
   - Push only when the user asks; the user owns the repo
-    (github.com/chesrowe/Poe2-price-checker).
+    (github.com/chesrowe/Orbglass).
 - **The README is short on purpose** (Ches, 2026-12-26): what the app is and a
   plain list of what it does. The detail goes in `docs/guide.md`. Both, and
   `docs/manual-checks.md`, are kept up to date with what a user can do and what

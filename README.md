@@ -82,7 +82,7 @@ The art in the windows is Grinding Gear Games', read from your own copy of the g
 ## Getting started
 
 1. Download the zip from the
-   [latest release](https://github.com/chesrowe/Poe2-price-checker/releases/latest),
+   [latest release](https://github.com/chesrowe/Orbglass/releases/latest),
    unzip it anywhere and run `Orbglass.exe`.
 2. In Settings, enter a contact email (the trade site and poe.ninja ask tools
    for one) and save.
