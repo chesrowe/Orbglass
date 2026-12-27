@@ -1731,7 +1731,10 @@ impl App {
         }
         match self.market.shop.next_ask(std::time::SystemTime::now()) {
             Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league),
-            Some(shop::Ask::Price(listing)) => self.worker.price_shop_item(listing),
+            Some(shop::Ask::Price(listing)) => {
+                let pressed = self.market.shop.pressed();
+                self.worker.price_shop_item(listing, pressed);
+            }
             None => {}
         }
         if let Some(wake) = self.market.shop.wake() {

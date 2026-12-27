@@ -1263,12 +1263,14 @@ Its list is a tab of Progress, beside the Road to 100.
       made-up shop's three items come up judged, an item that left is asked
       about, and a reading that failed takes nothing for gone.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every
-      item you have for sale and nobody else's.
+      item you have for sale on instant buyout, nobody else's, and nothing
+      from a tab priced for whispers.
 - [ ] Each item's picture, price and tab are right; "Compare" opens a
       search with things like it.
 - [ ] Sell or take out an item, wait a few minutes, "Read again": the
       tab asks whether it sold.
-- [ ] Price checks made while it works through the shop still answer.
+- [ ] With 20 items or more: price checks made while it works through the
+      shop still answer, and the trade site doesn't block the app.
 
 ### Stash search (a Market tab)
 

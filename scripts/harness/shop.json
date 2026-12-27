@@ -1,5 +1,5 @@
 {
-  "about": "The Market's My shop tab: with nobody signed in it asks whose shop; then everything that account has for sale is read once and priced one by one, the wrongly priced first with what to ask instead. An item that left is asked about: Sold is kept as a sale, Not sold isn't. A reading cut short takes nothing for gone.",
+  "about": "The Market's My shop tab: with nobody signed in it asks whose shop; then everything that account has for sale is read once and priced one by one, the wrongly priced first with what to ask instead. An item that left is asked about: Sold is kept as a sale, Not sold isn't. A reading cut short takes nothing for gone. Its fourth listing is in a tab priced for whispers, and is never shown.",
   "steps": [
     {"market": "My shop"},
     {"wait": "ready"},
@@ -18,6 +18,7 @@
     {"expect_state": {"path": "/market/shop/items/1/id", "equals": "S1"}},
     {"expect_state": {"path": "/market/shop/items/1/verdict", "equals": "too_dear"}},
     {"expect_text": "3 for sale, asking"},
+    {"expect_state": {"path": "/market/shop/items/3", "exists": false}},
     {"expect_text": "Grim Sever"},
     {"expect_text": "instead"},
     {"tree": "shop.txt"},

@@ -7,8 +7,12 @@
 //! The trade site's limits shape it. A whole shop is far more searches than
 //! a price check, and both draw on the same limits, so: nothing is sent
 //! while the tab isn't on screen; the shop is read when it is shown (if the
-//! last reading is old) and then its items are priced one by one, half a minute
-//! apart, dearest first, each kept half a day. As with the Market's gems
+//! last reading is old) and then its items are priced one by one, dearest
+//! first, each kept half a day. After each it waits half a minute for every
+//! request that one took (a fixed half minute an item, however many it took,
+//! used up the limits of a user with 19 items), longer once the site has
+//! blocked the app, and it sends nothing the user's own price checks may
+//! need the room for. As with the Market's gems
 //! (`gem_scan`), every step is started by the app's own tick, so a tab
 //! left simply stops and one shown again carries on.
 
@@ -30,9 +34,12 @@ use super::panel::{BAD, Failure, MUTED, PRICE, RISING};
 use super::textures::Icons;
 use crate::phone::Press;
 
-/// The pause before the next item is priced: the pace the gem scan settled
-/// on after faster ones drew penalties, and room for the user's own checks.
+/// The pause for each request an item took, before the next is priced: the
+/// pace the gem scan settled on after faster ones drew penalties.
 const PAUSE: Duration = pricer_core::kalguuran::PAUSE;
+/// How many times slower the pace gets, twice as slow each time the site
+/// blocks the app: its unpublished limits aren't the same for everyone.
+const SLOWEST: u32 = 8;
 /// An item whose check failed is left this long, so that one the site
 /// refuses neither holds up the others nor is asked for every minute.
 const FAILED_WAIT: Duration = Duration::from_secs(3600);
@@ -40,7 +47,7 @@ const FAILED_WAIT: Duration = Duration::from_secs(3600);
 const DOWN_WAIT: Duration = Duration::from_secs(5 * 60);
 /// How long a reading the phone asked for goes on with the tab not on screen:
 /// time to price some forty items, and an end if something is stuck.
-const UNSEEN: Duration = Duration::from_secs(20 * 60);
+const UNSEEN: Duration = Duration::from_secs(60 * 60);
 /// The phone gets no new reading this soon after the last: nothing would
 /// have changed, and it is one press away from being pressed again and again.
 const JUST_READ: u64 = 60;
@@ -76,6 +83,15 @@ pub struct ShopTab {
     /// Items the user wants priced now, out of turn.
     wanted: Vec<String>,
     not_before: Option<Instant>,
+    /// Whether the item being priced was pressed for.
+    pressed: bool,
+    /// The requests the last item took ([`Self::spent`]).
+    cost: Option<u64>,
+    /// How many times slower than [`PAUSE`] it goes ([`SLOWEST`]).
+    slower: u32,
+    /// Nothing failed: the limits have no room besides the user's own price
+    /// checks just now.
+    making_way: bool,
     /// Items whose check failed: left until then, and why.
     skip: HashMap<String, (Instant, String)>,
     /// When the phone page last asked for a reading, until all is priced:
@@ -122,6 +138,10 @@ impl ShopTab {
             pricing: None,
             wanted: Vec::new(),
             not_before: None,
+            pressed: false,
+            cost: None,
+            slower: 1,
+            making_way: false,
             skip: HashMap::new(),
             unseen: None,
             pause: if stand_in { Duration::ZERO } else { PAUSE },
@@ -212,6 +232,7 @@ impl ShopTab {
                 .and_then(|s| s.items.iter().find(|i| i.listing.id == id))
                 .map(|i| i.listing.clone());
             if let Some(listing) = found {
+                self.pressed = true;
                 self.pricing = Some(id);
                 return Some(Ask::Price(Box::new(listing)));
             }
@@ -225,8 +246,29 @@ impl ShopTab {
             return None;
         };
         let listing = next.listing.clone();
+        self.pressed = false;
         self.pricing = Some(listing.id.clone());
         Some(Ask::Price(Box::new(listing)))
+    }
+
+    /// Whether the item [`Self::next_ask`] just named was pressed for.
+    pub fn pressed(&self) -> bool {
+        self.pressed
+    }
+
+    /// How many requests the item about to be [`Self::priced`] took.
+    pub fn spent(&mut self, requests: u64) {
+        self.cost = Some(requests);
+    }
+
+    /// The pause after what was just sent.
+    fn rest(&mut self) -> Duration {
+        // (None said: one. None sent, priced from memory or poe.ninja: the
+        // next can go.)
+        let requests = u32::try_from(self.cost.take().unwrap_or(1)).unwrap_or(u32::MAX);
+        self.pause
+            .saturating_mul(requests)
+            .saturating_mul(self.slower)
     }
 
     /// Whether the phone page's reading is still going on.
@@ -361,6 +403,7 @@ impl ShopTab {
                     },
                     now,
                 );
+                self.not_before = Some(Instant::now() + self.pause * self.slower);
                 self.save();
             }
             Err(e) => {
@@ -382,14 +425,22 @@ impl ShopTab {
         if self.pricing.as_deref() == Some(id) {
             self.pricing = None;
         }
+        self.making_way = false;
         match result {
+            // Its turn comes again: nothing is wrong.
+            // (Refused halfway, what it did send is rested after as well.)
+            Err(NetError::RateLimited { retry_in }) if !self.pressed => {
+                self.failed = None;
+                self.making_way = true;
+                self.not_before = Some(Instant::now() + retry_in + self.rest());
+            }
             Ok((worth, url)) => {
                 self.failed = None;
                 // By its id, so a shop changed to meanwhile ignores it.
                 if let Some(s) = self.shop_mut() {
                     s.priced(id, worth, url, now);
                 }
-                self.not_before = Some(Instant::now() + self.pause);
+                self.not_before = Some(Instant::now() + self.rest());
                 self.save();
             }
             Err(e) => {
@@ -408,7 +459,7 @@ impl ShopTab {
                     // pace: its row says why it has no price.
                     tracing::warn!(error = %e, item = self.title_of(id), "an item in the shop couldn't be priced");
                     self.failed = None;
-                    self.not_before = Some(Instant::now() + self.pause);
+                    self.not_before = Some(Instant::now() + self.rest());
                 } else {
                     self.refused(&e);
                 }
@@ -424,6 +475,10 @@ impl ShopTab {
     /// A request failed: nothing more is sent until the wait it names is
     /// over (rule 4: never retried in a loop).
     fn refused(&mut self, e: &NetError) {
+        if matches!(e, NetError::Penalized { .. }) {
+            self.slower = (self.slower * 2).min(SLOWEST);
+        }
+        self.cost = None;
         let wait = match e {
             NetError::RateLimited { retry_in }
             | NetError::Penalized { retry_in, .. }
@@ -537,7 +592,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
             }
             if shop.items.is_empty() {
                 super::look::separator(ui);
-                ui.label("Nothing for sale.");
+                ui.label("Nothing for sale on instant buyout.");
                 ui.label(
                     RichText::new("An item just put up can take a few minutes to show.")
                         .color(MUTED),
@@ -670,10 +725,14 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) {
             super::panel::money(ui, icons, &shop.shown(all), PRICE, None);
             ui.label("in all.");
             if left > 0 {
-                ui.label(RichText::new(format!("{left} still to price.")).color(MUTED))
-                    .on_hover_text(
-                        "One every half minute while this tab is open, to leave the trade site's limits to your own price checks",
-                    );
+                let mut text = format!("{left} still to price, about one a minute.");
+                if s.making_way {
+                    text = format!("{left} still to price, once your own price checks leave room.");
+                }
+                ui.label(RichText::new(text).color(MUTED)).on_hover_text(
+                    "While this tab is open, dearest first. The trade site allows only so many \
+                     searches, and your own price checks go first",
+                );
             }
         });
     }
@@ -1001,6 +1060,63 @@ mod tests {
         assert!(s.failed.is_none());
         assert_eq!(s.skip["a"].1, "trade answered HTTP 400");
         assert!(matches!(s.next_ask(now), Some(Ask::Price(l)) if l.id == "bb"));
+    }
+
+    /// Each request an item took is paid for before the next, twice over
+    /// once the site has blocked the app; an item that sent none costs
+    /// nothing.
+    #[test]
+    fn an_item_that_took_more_requests_is_rested_after_longer() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let mut s = opened(dir.path());
+        s.next_ask(now);
+        s.read("Me#1", "", Ok(quote(&["a", "bb"])), now);
+        s.pause = Duration::from_secs(30);
+        let left = |s: &ShopTab| {
+            let left = s
+                .not_before
+                .unwrap()
+                .saturating_duration_since(Instant::now());
+            left.as_secs_f64().ceil() as u64
+        };
+        for (requests, rest) in [(0, 0), (1, 30), (4, 120)] {
+            s.spent(requests);
+            s.priced("a", Ok((None, None)), now);
+            assert_eq!(left(&s), rest, "{requests} requests");
+        }
+        let blocked = NetError::Penalized {
+            service: "trade",
+            retry_in: Duration::from_secs(600),
+        };
+        s.priced("a", Err(blocked), now);
+        s.spent(2);
+        s.priced("a", Ok((None, None)), now);
+        assert_eq!(left(&s), 120);
+    }
+
+    /// No room besides the user's own checks: waited for without a word of
+    /// failure, and the same item asked for again. One pressed for says why.
+    #[test]
+    fn the_user_s_own_checks_go_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let mut s = opened(dir.path());
+        s.next_ask(now);
+        s.read("Me#1", "", Ok(quote(&["a"])), now);
+        assert!(matches!(s.next_ask(now), Some(Ask::Price(_))));
+        assert!(!s.pressed());
+        let full = || NetError::RateLimited {
+            retry_in: Duration::from_secs(60),
+        };
+        s.priced("a", Err(full()), now);
+        assert!(s.failed.is_none() && s.making_way && s.skip.is_empty());
+        assert_eq!(s.next_ask(now), None, "the wait is kept");
+        s.wanted.push("a".into());
+        assert!(matches!(s.next_ask(now), Some(Ask::Price(_))));
+        assert!(s.pressed());
+        s.priced("a", Err(full()), now);
+        assert!(s.failed.is_some() && !s.making_way);
     }
 
     /// An answer for an account no longer shown is dropped, and the one

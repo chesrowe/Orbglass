@@ -126,6 +126,8 @@ pub enum ToUi {
     /// One of them priced: what it is worth, and its search's page.
     ShopPriced {
         id: String,
+        /// How many requests it took.
+        requests: u64,
         result: Result<(Option<pricer_core::shop::Worth>, Option<String>), NetError>,
     },
     /// A look of the flip finder: the watch as it is after it, and how it
@@ -711,17 +713,33 @@ impl Worker {
     }
 
     /// Prices one of the user's own listings, beside any check
-    /// (`gui::shop` decides when).
-    pub fn price_shop_item(self: &Arc<Self>, listing: Box<pricer_core::trade::FetchResult>) {
+    /// (`gui::shop` decides when). One the user didn't press for goes only
+    /// into room the limits have besides a whole price check: else
+    /// [`NetError::RateLimited`], with nothing sent.
+    pub fn price_shop_item(
+        self: &Arc<Self>,
+        listing: Box<pricer_core::trade::FetchResult>,
+        pressed: bool,
+    ) {
         let pricer = self.pricer();
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
-            let result = match pricer {
-                Ok(p) => p.shop_worth(&listing).await,
-                Err(message) => Err(NetError::NotReady(message)),
+            let (result, requests) = match pricer {
+                Ok(p) => {
+                    // A price check beside it counts too: all the more
+                    // reason to wait longer.
+                    let before = p.requests_sent();
+                    let result = match p.watch_room() {
+                        Err(e) if !pressed => Err(e),
+                        _ => p.shop_worth(&listing).await,
+                    };
+                    (result, p.requests_sent() - before)
+                }
+                Err(message) => (Err(NetError::NotReady(message)), 0),
             };
             worker.send(ToUi::ShopPriced {
                 id: listing.id,
+                requests,
                 result,
             });
         });
