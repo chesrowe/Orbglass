@@ -563,8 +563,8 @@ impl App {
                         tracing::warn!(error = %e, "the bug report wasn't copied");
                     }
                 }
-                ask::Do::Cheaper(on) => {
-                    self.change_config("which Claude is asked", |c| c.ask_cheaper = on);
+                ask::Do::Best(on) => {
+                    self.change_config("which Claude is asked", |c| c.ask_best = on);
                 }
             }
         }

@@ -1,0 +1,275 @@
+{
+ "Astrid's Creativity": [
+  "Can have # additional Crafted Modifier"
+ ],
+ "Atziri's Soul Core of Alacrity": [
+  "#% increased Skill Speed for each Corrupted Item Equipped",
+  "Corrupting will always result in change"
+ ],
+ "Atziri's Soul Core of Devotion": [
+  "#% increased Spirit for each Corrupted Item Equipped",
+  "Corrupting will always result in change"
+ ],
+ "Atziri's Soul Core of Inoculation": [
+  "+#% to Chaos Resistance for each Corrupted Item Equipped",
+  "Corrupting will always result in change"
+ ],
+ "Atziri's Soul Core of Vitality": [
+  "#% increased Maximum Life for each Corrupted Item Equipped",
+  "Corrupting will always result in change"
+ ],
+ "Betrayal of Aldur": [
+  "Transforms all Fire, Cold and Lightning modifiers on the item into equivalent Chaos modifiers"
+ ],
+ "Breath of Aldur": [
+  "When socketed, transforms all Fire and Lightning modifiers to equivalent Cold modifiers"
+ ],
+ "Cadigan's Epiphany": [
+  "Destroys all Augment Sockets on the item to create a Jewel Socket"
+ ],
+ "Ire of Aldur": [
+  "Transforms all Fire and Cold modifiers on the item into equivalent Lightning modifiers"
+ ],
+ "Katla's Gloom": [
+  "Can roll Decay modifiers"
+ ],
+ "Kolr's Hunt": [
+  "Can roll Marksman modifiers"
+ ],
+ "Legacy of Adonia's Ego": [
+  "+# to Maximum Power Charges"
+ ],
+ "Legacy of Aegis Aurora": [
+  "+#% Chance to Block"
+ ],
+ "Legacy of Alkem Eira": [
+  "#% of damage Blocked is Recouped as Mana"
+ ],
+ "Legacy of Amor Mandragora": [
+  "Gain # Druidic Prowess for every # total Rage spent"
+ ],
+ "Legacy of Ashrend": [
+  "-# Physical Damage taken from Attack Hits",
+  "Cannot be Ignited"
+ ],
+ "Legacy of Blackbraid": [],
+ "Legacy of Bluetongue": [
+  "#% increased Damage while on Low Mana"
+ ],
+ "Legacy of Brain Rattler": [
+  "All damage with this Weapon causes Electrocution buildup"
+ ],
+ "Legacy of Bramblejack": [
+  "#% of Melee Physical Damage taken reflected to Attacker"
+ ],
+ "Legacy of Briarpatch": [
+  "+#% to Thorns Critical Hit Chance"
+ ],
+ "Legacy of Briskwrap": [],
+ "Legacy of Bristleboar": [
+  "Every Rage also grants # Life Regeneration per second",
+  "Gain # Rage when Hit by an Enemy"
+ ],
+ "Legacy of Brynhand's Mark": [
+  "Causes Double Stun Buildup"
+ ],
+ "Legacy of Bushwhack": [
+  "Physical Damage is Pinning"
+ ],
+ "Legacy of Candlemaker": [
+  "#% increased Fire Damage",
+  "Flammability Magnitude is doubled"
+ ],
+ "Legacy of Chernobog's Pillar": [
+  "Gain #% of damage as Fire damage per #% Chance to Block"
+ ],
+ "Legacy of Crown of Thorns": [
+  "Pain Attunement"
+ ],
+ "Legacy of Cursecarver": [],
+ "Legacy of Deathblow": [
+  "Culling Strike"
+ ],
+ "Legacy of Deidbell": [
+  "Warcries Explode Corpses dealing #% of their Life as Physical Damage"
+ ],
+ "Legacy of Dionadair": [
+  "Stun Threshold is Doubled while Blocking"
+ ],
+ "Legacy of Duality": [
+  "Gain # Guard for # seconds per Combo expended when using Skills"
+ ],
+ "Legacy of Dunkelhalt": [],
+ "Legacy of Dusk Vigil": [
+  "Gain #% of Physical Damage as Extra Fire Damage"
+ ],
+ "Legacy of Edyrn's Tusks": [],
+ "Legacy of Elevore": [
+  "Use a Random Charm when you Deflect a Hit"
+ ],
+ "Legacy of Erian's Cobble": [
+  "# Life Regeneration per second",
+  "+# to all Attributes"
+ ],
+ "Legacy of Ervig's Cane": [
+  "Enemies you Heavy Stun are permanently Crushed"
+ ],
+ "Legacy of Eyes of the Runefather": [
+  "Off-hand Hits inflict Runefather's Challenge"
+ ],
+ "Legacy of Ezomyte Peak": [
+  "Unwavering Stance"
+ ],
+ "Legacy of Facebreaker": [
+  "+# to Armour per Strength"
+ ],
+ "Legacy of Foxshade": [
+  "#% increased Evasion Rating when on Full Life",
+  "#% increased Movement Speed when on Full Life"
+ ],
+ "Legacy of Gatecrasher": [
+  "Physical Damage from Hits also Contributes to Shock Chance"
+ ],
+ "Legacy of Greentusk": [
+  "Parried Debuff lasts for an additional +# second"
+ ],
+ "Legacy of Greymake": [
+  "+# to all Attributes"
+ ],
+ "Legacy of Hoghunt": [
+  "+#% to Critical Hit Chance",
+  "Maim on Critical Hit"
+ ],
+ "Legacy of Horns of Brynden": [
+  "Every Rage also grants #% increased Armour"
+ ],
+ "Legacy of Hrimnor's Hymn": [],
+ "Legacy of Ironbound": [
+  "Hits with this weapon have # to # Added Physical Damage per #% Block Chance"
+ ],
+ "Legacy of Keeper of the Arc": [
+  "Runic Influx"
+ ],
+ "Legacy of Kingsguard": [
+  "Recover #% of maximum Life for each Endurance Charge consumed"
+ ],
+ "Legacy of Legionstride": [
+  "+#% to Block chance"
+ ],
+ "Legacy of Lifesprig": [
+  "After spending # mana your next Plant skill will be Overgrown"
+ ],
+ "Legacy of Mjolner": [
+  "+# Intelligence Requirement",
+  "+# to Level of all Lightning Skills"
+ ],
+ "Legacy of Northpaw": [
+  "Base Critical Hit Chance for Attacks with Weapons is #%"
+ ],
+ "Legacy of Oaksworn": [
+  "#% increased Life Regeneration rate"
+ ],
+ "Legacy of Obern's Bastion": [
+  "#% increased Stun Recovery"
+ ],
+ "Legacy of Olrovasara": [
+  "On Hitting an enemy, gains maximum added Lightning damage equal to",
+  "the enemy's Power for # seconds, up to a total of #"
+ ],
+ "Legacy of Quill Rain": [
+  "#% less Attack Damage"
+ ],
+ "Legacy of Redbeak": [
+  "#% increased Damage while on Low Life"
+ ],
+ "Legacy of Rondel de Ezo": [
+  "Curse Enemies with Enfeeble on Block"
+ ],
+ "Legacy of Runeseeker's Call": [
+  "#% increased effect of Socketed Runes"
+ ],
+ "Legacy of Serle's Grit": [
+  "Maximum Quality is #%"
+ ],
+ "Legacy of Seske's Spoon": [
+  "Hits Daze enemies that are on full life"
+ ],
+ "Legacy of Shiversting": [
+  "Cannot be Frozen"
+ ],
+ "Legacy of Spiteful Floret": [
+  "Every # Rage also grants #% of Damage taken Recouped as Life"
+ ],
+ "Legacy of Starkonja's Head": [
+  "#% increased Global Evasion Rating when on Low Life",
+  "#% of Damage from Hits is taken from your Damageable Companion's Life before you"
+ ],
+ "Legacy of Svalinn": [
+  "Chance to Block Damage is Lucky",
+  "You take #% of damage from Blocked Hits"
+ ],
+ "Legacy of The Blood Thorn": [],
+ "Legacy of The Fallen Formation": [
+  "Allies in your Presence Regenerate Life equal to #% of your maximum Life per second",
+  "Allies in your Presence Regenerate Mana equal to #% of your maximum Mana per second"
+ ],
+ "Legacy of The Knight-errant": [
+  "Iron Reflexes"
+ ],
+ "Legacy of The Sentry": [
+  "#% increased Flammability Magnitude",
+  "Adds # to # Fire damage to Attacks"
+ ],
+ "Legacy of The Smiling Knight": [
+  "#% chance to Aggravate Bleeding on targets you Critically Hit with Attacks"
+ ],
+ "Legacy of The Unleashed": [
+  "#% of Damage taken from Hits bypasses Energy Shield if Energy Shield is below half"
+ ],
+ "Legacy of The Vile Knight": [
+  "Deal #% increased Damage with Hits to Rare or Unique Enemies for each second they've ever been in your Presence, up to a maximum of #%"
+ ],
+ "Legacy of Trampletoe": [
+  "Deal #% of Overkill damage to enemies within # metres of the enemy killed"
+ ],
+ "Legacy of Trenchtimbre": [
+  "Increases and Reductions to Minion Attack Speed also affect you"
+ ],
+ "Legacy of Twisted Empyrean": [
+  "Attacks with this Weapon have Added Cold Damage equal to #% to #% of maximum Mana"
+ ],
+ "Legacy of Tyranny's Grip": [
+  "Strikes deal Splash Damage"
+ ],
+ "Legacy of Wanderlust": [],
+ "Legacy of Wings of Caelyn": [
+  "Every Rage also grants #% increased Stun Threshold"
+ ],
+ "Legacy of Winter's Bite": [
+  "Treat Cold Damage as though it was Physical for determining Impale Magnitude"
+ ],
+ "Legacy of Wulfsbane": [
+  "Intimidate Enemies on Block for # seconds"
+ ],
+ "Medved's Tending": [
+  "Can roll Soul modifiers"
+ ],
+ "Passion of Aldur": [
+  "Transforms all Cold and Lightning modifiers on the item into equivalent Fire modifiers"
+ ],
+ "Raven-Touched Shard": [
+  "Raven-Touched"
+ ],
+ "Serle's Triumph": [
+  "+# Suffix Modifier allowed"
+ ],
+ "Thrud's Might": [
+  "Can roll Destruction modifiers"
+ ],
+ "Uhtred's Sidereus": [
+  "Can roll Chronomancy modifiers"
+ ],
+ "Vorana's Carnage": [
+  "Can roll Berserking modifiers"
+ ]
+}

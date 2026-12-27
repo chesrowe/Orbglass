@@ -17,6 +17,11 @@ pub fn lines(ndjson: &str) -> impl Iterator<Item = &str> {
 /// the group it shares the limit with, if any.
 pub const AUGMENT_LIMITS_JSON: &str = include_str!("../../../data/pob/augment_limits.json");
 
+/// The runes and soul cores that stay in their socket for good
+/// ("socket-bound"), from Path of Building's data: name -> the lines, with
+/// `#` for each number, that only it (or another of these) gives an item.
+pub const SOCKET_BOUND_JSON: &str = include_str!("../../../data/pob/socket_bound.json");
+
 #[cfg(test)]
 mod tests {
     use super::*;

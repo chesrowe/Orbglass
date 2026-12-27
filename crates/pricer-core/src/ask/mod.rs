@@ -8,7 +8,8 @@
 //! one of the app's own commands, the same ones agents use from the
 //! command line. This module is the pure half: what the tools are
 //! ([`tools`]), what a call to one becomes ([`step`]), how an answer is cut
-//! down to size ([`compact`]), which items it names ([`goods`]), what it
+//! down to size ([`compact`]), what is
+//! said beside a rune that can never be taken out ([`bound`]), which items it names ([`goods`]), what it
 //! all costs ([`cost`]) and what a bug report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
 //! `pricer-app`'s `ask` runs the commands.
 //!
@@ -27,6 +28,7 @@
 //!   answers. There is no tool that saves anything.
 //! - Nothing here can reach the game, the POESESSID or GGG's sign-in.
 
+pub mod bound;
 pub mod compact;
 pub mod cost;
 pub mod goods;
@@ -39,7 +41,17 @@ pub use tools::{Proposal, Run, Step, Tool, doing, step, tools};
 /// the API remembers the start of a request that doesn't change (prompt
 /// caching) and charges a tenth or less for it, so nothing that varies
 /// (the date, the character, the app's version) may be put in here.
-pub const INSTRUCTIONS: &str = include_str!("instructions.md");
+///
+/// Two files read as one. `game-rules.md` is the list of what Claude got
+/// wrong about the game, or would (Ches, 2026-12-27: it had told Ches to buy
+/// a dagger and replace a rune that can't be replaced). It is a file of its
+/// own because it is meant to grow: whenever a player catches another wrong
+/// assumption, it becomes one more line there, checked first.
+pub const INSTRUCTIONS: &str = concat!(
+    include_str!("instructions.md"),
+    "\n",
+    include_str!("game-rules.md")
+);
 
 /// The name Anthropic's web search goes by, in the API and in
 /// [`doing`]. It is no [`Tool`]: Anthropic runs it, nothing of it comes to

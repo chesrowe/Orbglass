@@ -915,6 +915,9 @@ pub struct ItemDetails {
     pub properties: Vec<String>,
     /// In the game's order: enchants and runes, implicits, then the rest.
     pub mods: Vec<ModLine>,
+    /// How many rune sockets it has, empty or not (the site says how many,
+    /// never what is in them).
+    pub sockets: usize,
     pub corrupted: bool,
     /// The seller's price note, e.g. `~price 1 alch`.
     pub note: Option<String>,
@@ -977,6 +980,7 @@ impl FetchedItem {
             es: self.extended.as_ref().and_then(|e| e.es),
             properties: self.properties.iter().map(Property::text).collect(),
             mods,
+            sockets: self.sockets.len(),
             corrupted: self.corrupted,
             note: self.note.clone().filter(|n| !n.trim().is_empty()),
         }

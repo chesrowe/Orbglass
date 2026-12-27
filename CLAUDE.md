@@ -174,7 +174,10 @@ crates/
                                        due, the kept scan (gui/gem_scan.rs looks one up a minute)
     alerts.rs                          price-move alerts on favourites
     ask/                               "Ask Claude": instructions.md (what Claude is told; frozen,
-                                       so it stays cached), tools.rs (each tool -> the app's own
+                                       so it stays cached), game-rules.md (the game's rules it got
+                                       wrong: when a player catches another, check it and add a line
+                                       there), bound.rs (says beside an item that its rune can never
+                                       be taken out), tools.rs (each tool -> the app's own
                                        command, or a Proposal to put to the player), compact.rs (its
                                        answer made short), goods.rs (the items an answer names, as
                                        links: from the tools' answers and the game's list, never
@@ -486,7 +489,8 @@ data/en/          EE2's stats.ndjson and items.ndjson (MIT; see data/SOURCE.md)
 data/vorbis/      the Vorbis setup the game's alert sounds leave out (made with libvorbis)
 data/licenses/    licence texts of what the program has inside it and no crate brings
 data/pob/         augment_limits.json: socketables' "Limited to" (from PoB's ModRunes.lua,
-                  MIT; scripts/augment_limits.py)
+                  MIT; scripts/augment_limits.py); socket_bound.json: runes that can never be
+                  taken out, and the lines that tell them (scripts/socket_bound.py)
 fixtures/items/   item texts copied from the game (EE2's, plus a few hand-written)
 fixtures/http/    poe.ninja answers (recorded), trade and GitHub answers (hand-written)
 fixtures/http/lists/ the trade site's own mod and currency lists (recorded, whole), for the harness

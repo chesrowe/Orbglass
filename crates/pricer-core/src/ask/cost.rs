@@ -1,26 +1,26 @@
 //! What a chat costs, in dollars: the API says how many tokens each answer
 //! took, and Anthropic's price list says what those cost.
 //!
-//! The player pays Anthropic with their own key, so the window always shows
-//! the running total. It is "about": the list below is as published on
-//! 2026-12-26, and the player's bill is Anthropic's to say.
+//! The player pays Anthropic with their own key, so the window has
+//! the running total a click away. It is "about": the list below is as
+//! published on 2026-12-26, and the player's bill is Anthropic's to say.
 
 use serde::{Deserialize, Serialize};
 
-/// The models to choose from. Two and no more: a player shouldn't have to
-/// know model names, only that one thinks harder and one costs less.
+/// The models to choose from. Two and no more: one that is more capable
+/// and one that costs less, by name, so that a player can see which one answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Brain {
-    /// The default: picking the right tools and judging a build is what
-    /// this chat is for, and the stronger model is better at it.
-    #[default]
     Best,
+    /// The default (Ches, 2026-12-27; it was the best one before): it costs
+    /// half as much, on the player's own key.
+    #[default]
     Cheaper,
 }
 
 impl Brain {
-    pub const ALL: [Brain; 2] = [Brain::Best, Brain::Cheaper];
+    pub const ALL: [Brain; 2] = [Brain::Cheaper, Brain::Best];
 
     /// The API's name for the model.
     pub fn model(self) -> &'static str {
@@ -30,10 +30,19 @@ impl Brain {
         }
     }
 
+    /// The model by name alone: which one answers now.
+    pub fn name(self) -> &'static str {
+        match self {
+            Brain::Best => "Opus 5.6",
+            Brain::Cheaper => "Sonnet 5.6",
+        }
+    }
+
+    /// In the list to pick from.
     pub fn label(self) -> &'static str {
         match self {
-            Brain::Best => "Best answers",
-            Brain::Cheaper => "Cheaper (half the price)",
+            Brain::Best => "Opus 5.6 (more capable, twice the price)",
+            Brain::Cheaper => "Sonnet 5.6",
         }
     }
 }
@@ -160,6 +169,20 @@ mod tests {
         for brain in Brain::ALL {
             assert!(LIST.iter().any(|(s, _)| brain.model().starts_with(s)));
         }
+    }
+
+    /// Its label tells the player which model answers, and what it costs
+    /// against the other.
+    #[test]
+    fn sonnet_answers_unless_opus_is_picked_and_the_labels_say_so() {
+        assert_eq!(Brain::default().model(), "claude-sonnet-5-6");
+        for brain in Brain::ALL {
+            assert!(brain.label().starts_with(brain.name()));
+            let name = brain.name().split(' ').next().unwrap().to_lowercase();
+            assert!(brain.model().contains(&name), "{}", brain.label());
+        }
+        let dollars = |b: Brain| usage(b.model()).dollars();
+        assert!((dollars(Brain::Best) - 2.0 * dollars(Brain::Cheaper)).abs() < 1e-9);
     }
 
     #[test]

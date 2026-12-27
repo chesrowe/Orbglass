@@ -92,7 +92,7 @@ pub enum Do {
     /// Show the character's items.
     Items,
     Copy(String),
-    Cheaper(bool),
+    Best(bool),
 }
 
 /// A line of the chat.
@@ -194,6 +194,10 @@ pub struct AskWindow {
     /// when a question is stopped.
     chat: Arc<tokio::sync::Mutex<Chat>>,
     spent: f64,
+    /// The cost is on show. Hidden until asked for (Ches, 2026-12-27): a
+    /// running total beside the question makes people think about money and
+    /// not about their character. It is counted all the same.
+    show_cost: bool,
     long: bool,
     /// The last question has no answer yet and can be tried again.
     can_retry: bool,
@@ -235,12 +239,13 @@ impl AskWindow {
                 build: None,
             },
             names: Vec::new(),
-            brain: Brain::Best,
+            brain: Brain::default(),
             entries: Vec::new(),
             goods: Goods::default(),
             opening: None,
             chat: Arc::default(),
             spent: 0.0,
+            show_cost: false,
             long: false,
             can_retry: false,
             typed: String::new(),
@@ -263,10 +268,10 @@ impl AskWindow {
         names: Vec<String>,
     ) {
         self.contact.clone_from(&config.contact_email);
-        self.brain = if config.ask_cheaper {
-            Brain::Cheaper
-        } else {
+        self.brain = if config.ask_best {
             Brain::Best
+        } else {
+            Brain::Cheaper
         };
         self.tools.build = build;
         self.names = names;
@@ -308,6 +313,7 @@ impl AskWindow {
         json!({
             "open": self.open,
             "key": self.key.is_some(),
+            "model": self.brain.model(),
             "running": self.running.is_some(),
             "spent": self.spent,
             "can_retry": self.can_retry,
@@ -879,7 +885,7 @@ fn key_screen(ui: &mut Ui, w: &mut AskWindow) {
     ui.add_space(8.0);
     wrapped(
         ui,
-        "It needs a key of your own from Anthropic, who make Claude. You pay them for what you use: usually a few cents to 25 cents a question, and about a cent more each time it searches the web. The cost so far is always shown.",
+        "It needs a key of your own from Anthropic, who make Claude. You pay them for what you use: usually a few cents a question, more when it has a lot to look up, and about a cent more each time it searches the web. You can look up what a chat has cost so far whenever you like.",
     );
     ui.add_space(12.0);
     ui.label(RichText::new("1. Get a key").strong());
@@ -1567,31 +1573,38 @@ fn footer(ui: &mut Ui, w: &mut AskWindow, height: f32) {
         {
             w.new_chat();
         }
-        ui.label(
-            RichText::new(format!("Cost: {}", dollars_text(w.spent)))
-                .small()
-                .color(MUTED),
-        )
-        .on_hover_text("What this chat has cost so far, web searches included, by Anthropic's price list. Your bill on their page is what counts.");
+        let (words, tip) = if w.show_cost {
+            (
+                format!("Cost: {}", dollars_text(w.spent)),
+                "What this chat has cost so far, web searches included, by Anthropic's price list. Your bill on their page is what counts. Click to hide it.",
+            )
+        } else {
+            ("Cost".to_owned(), "Show what this chat has cost so far.")
+        };
+        let words = RichText::new(words).small().color(MUTED);
+        if ui.add(egui::Button::new(words).frame(false)).on_hover_text(tip).clicked() {
+            w.show_cost = !w.show_cost;
+        }
     });
     if w.long {
         wrapped(
             ui,
-            RichText::new("This chat is long, so each question costs more. New chat starts fresh.")
+            RichText::new("This chat is getting long. New chat starts fresh.")
                 .small()
                 .color(PRICE),
-        );
+        )
+        .on_hover_text("Claude reads the whole chat again for each question, so a long one costs more and takes longer.");
     }
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("ask brain")
-            .selected_text(RichText::new(w.brain.label()).small())
+            .selected_text(RichText::new(w.brain.name()).small())
             .show_ui(ui, |ui| {
                 for brain in Brain::ALL {
                     if ui
                         .selectable_label(w.brain == brain, brain.label())
                         .clicked()
                     {
-                        w.dos.push(Do::Cheaper(brain == Brain::Cheaper));
+                        w.dos.push(Do::Best(brain == Brain::Best));
                     }
                 }
             });
