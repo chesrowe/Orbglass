@@ -431,8 +431,9 @@ pub const HEARTBEAT_STALE: u64 = 300;
 /// 3: claws only with claws, no flail or spear beside another weapon, supports
 /// of two categories, the Kalguuran supports a level allows, and made-up rares
 /// with the room their base gives (2026-12-27). 4: no kind of weapon the game
-/// doesn't have (`items::NOT_IN_GAME`): raise it when that list grows.
-pub const RULES: u32 = 4;
+/// doesn't have (`items::NOT_IN_GAME`): raise it when that list grows. 5: claws
+/// and axes on that list.
+pub const RULES: u32 = 5;
 
 impl LongState {
     pub fn new(build: String, build_hash: String, ask: OptimizeRequest, now: u64) -> LongState {

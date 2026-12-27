@@ -435,9 +435,13 @@ fn mock_sites() -> (Killed, String) {
         .spawn()
         .expect("python runs scripts/mock_sites.py");
     let started = Instant::now();
+    // A minute: Python's first start on one of GitHub's Windows machines took
+    // 19 seconds (PRs 365 and 366, 2026-12-27, failed at 15 with the sites up
+    // two seconds later). It is no part of what is tested, and a script that
+    // doesn't start at all still fails here.
     while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
         assert!(
-            started.elapsed() < Duration::from_secs(15),
+            started.elapsed() < Duration::from_secs(60),
             "the stand-in sites never answered"
         );
         std::thread::sleep(Duration::from_millis(100));
