@@ -949,8 +949,10 @@ by Chaos Orbs), a corruption enchantment added (the base's own, by Craft
 of Exile's weights), or a socket past the item's limit (quality on wands,
 staves and sceptres; nothing on jewellery). On a unique, the replaced
 modifiers become every value rolled again within 78% to 122%. An Omen of
-Corruption takes "no change" away. An Architect's Orb on a corrupted item
-either destroys it or adds a corruption enchantment, even odds. An Orb of
+Corruption takes "no change" away, and so does one of Atziri's soul cores
+that says so in the item. An Architect's Orb on a corrupted item
+either destroys it or adds a corruption enchantment, even odds; it is then
+Twice Corrupted and takes no other. An Orb of
 Sacrifice for the item's slot upgrades one of its enchantments (at
 random) and removes a modifier (picked or rolled). Corruption enchantments
 show above the modifiers in the game's enchant colour.
@@ -961,7 +963,8 @@ price panel's Sockets section names them). An Artificer's Orb adds a rune
 socket, up to two on two-handed weapons and body armour and one on other
 weapons and armour (none on jewellery); a Vaal Orb's goes past that. Under
 the orbs, a drop-down per socket puts a socketable that does something in
-the item into it, over what's there (the game destroys it); a corrupted
+the item into it, over what's there (the game destroys it), but never over a
+socket-bound one, which stays for good; a corrupted
 item still takes them. Their lines show under the item's facts, the same
 stat from several summed, and the crafted item's copy, price and Path of
 Building numbers use them. The socket limits and EE2's socketable values

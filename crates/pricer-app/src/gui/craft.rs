@@ -713,6 +713,7 @@ impl Craft {
                 "reveal_rolled": s.reveal_rolled(),
                 "can_reveal": s.can_reveal(),
                 "corrupted": s.item.corrupted,
+                "twice_corrupted": s.item.twice_corrupted,
                 "enchants": s.item.enchants.iter().map(|e| &e.lines).collect::<Vec<_>>(),
                 "added_sockets": s.item.added_sockets,
                 "sockets": {
@@ -1276,7 +1277,11 @@ fn item_box(ui: &mut Ui, o: &mut Opened, kit: &Kit, entries: &[pool::Entry]) -> 
                         s.base.class,
                         s.item.item_level
                     );
-                    if s.item.corrupted {
+                    // Said apart: only an item corrupted once takes an
+                    // Architect's Orb.
+                    if s.item.twice_corrupted {
+                        facts.push_str(", Twice Corrupted");
+                    } else if s.item.corrupted {
                         facts.push_str(", Corrupted");
                     }
                     if s.item.added_sockets > 0 {
@@ -1714,8 +1719,8 @@ fn socket_pickers(
     ui.add_space(4.0);
     ui.label(RichText::new("Socket a rune, soul core or idol").strong())
         .on_hover_text(
-            "This replaces and destroys whatever is in the socket. It works on corrupted items \
-             too.",
+            "This replaces and destroys whatever is in the socket, except a socket-bound rune: \
+             that one stays for good. It works on corrupted items too.",
         );
     ui.horizontal_wrapped(|ui| {
         for i in 0..count {

@@ -943,7 +943,7 @@ impl Session {
                 &self.base.class,
                 self.item.sockets.max,
                 self.item.rarity == Rarity::Unique,
-                self.rule.always_changes,
+                self.rule.always_changes || self.item.always_changes(),
             ),
             Some(OrbKind::Architect) => vaal::architect_outcomes(),
             _ => Vec::new(),
@@ -1007,6 +1007,8 @@ impl Session {
         }
         if vaal {
             then.push(Step::Corrupt);
+        } else {
+            self.item.twice_corrupted = true;
         }
         then.append(&mut self.steps);
         self.steps = then;
@@ -2076,6 +2078,7 @@ mod tests {
                 rarity: Rarity::Normal,
                 mods: Vec::new(),
                 corrupted: false,
+                twice_corrupted: false,
                 unique: None,
                 destroyed: false,
                 enchants: Vec::new(),
@@ -2514,6 +2517,7 @@ mod tests {
             rarity: Rarity::Rare,
             mods: Vec::new(),
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),
@@ -3242,6 +3246,63 @@ mod corruption_and_desecration {
         // Undo takes the whole orb back.
         assert!(s.undo());
         assert!(s.item.enchants.is_empty() && s.item.corrupted);
+    }
+
+    /// A Twice Corrupted item takes no other Architect's Orb, whether this one
+    /// made it so or its copy says it is.
+    #[test]
+    fn an_architects_orb_takes_an_item_once() {
+        let (data, coe, d, mut item) = setup(&["Life1"]);
+        let pool = pool_of(&data, &coe, &data.bases[0]);
+        item.corrupted = true;
+        let architect = Orb::new(OrbKind::Architect, Tier::Normal);
+        let mut copied = item.clone();
+        copied.twice_corrupted = true;
+        assert!(copied.refuses(architect, &data).is_some());
+        let mut s = Session::new(item, data.bases[0].clone());
+        let mut dice = Dice::new(9);
+        s.use_orb(architect, &data, &pool).unwrap();
+        s.pick_outcome(Outcome::Enchant, &data, &coe, &pool, &mut dice)
+            .unwrap();
+        s.roll_enchant(&data, &coe, &pool, &d, &mut dice).unwrap();
+        assert!(s.use_orb(architect, &data, &pool).is_err());
+        // Priced, it is still a Twice Corrupted item.
+        let text = super::super::item::copy_text(
+            "Item Class: Rings\nRarity: Rare\nDoom Loop\nGold Ring\n--------\nItem Level: 80\n",
+            &s.item,
+        );
+        assert!(text.contains("\nTwice Corrupted\n"), "{text}");
+        assert!(crate::parse(&text).unwrap().flags.twice_corrupted);
+        assert!(s.undo());
+        assert!(!s.item.twice_corrupted);
+    }
+
+    /// Atziri's soul cores say it on the item they are in: "Corrupting will
+    /// always result in change". The simulator still gave "no change".
+    #[test]
+    fn a_vaal_orb_always_changes_an_item_with_atziris_soul_core() {
+        let (data, coe, _, mut item) = setup(&["Life1"]);
+        let pool = pool_of(&data, &coe, &data.bases[0]);
+        item.sockets.other_lines = vec!["Corrupting will always result in change".into()];
+        let mut s = Session::new(item, data.bases[0].clone());
+        s.use_orb(Orb::new(OrbKind::Vaal, Tier::Normal), &data, &pool)
+            .unwrap();
+        assert!(!s.outcomes().iter().any(|(o, _)| *o == Outcome::NoChange));
+    }
+
+    /// "Once Socketed, they cannot be removed, replaced or extracted by any
+    /// means": the simulator put a rune over one.
+    #[test]
+    fn nothing_replaces_a_socket_bound_rune() {
+        let (_, _, _, mut item) = setup(&[]);
+        item.sockets.own = 2;
+        item.sockets.category = Some("Body Armour".into());
+        let bound = "Atziri's Soul Core of Vitality";
+        item.sockets.filled = vec![Some(bound.into()), Some("Iron Rune".into())];
+        assert!(item.socket_refuses(0, "Iron Rune").is_some());
+        assert_eq!(item.socket_refuses(1, "Body Rune"), None);
+        // Nor by another of the same.
+        assert!(item.socket_refuses(0, bound).is_some());
     }
 
     #[test]

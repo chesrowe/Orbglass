@@ -92,6 +92,7 @@ pub fn as_checked(
     out.mods = mods;
     out.flags.fractured = out.mods.iter().any(|m| m.kind == ModKind::Fractured);
     out.flags.corrupted = crafted.corrupted;
+    out.flags.twice_corrupted = crafted.twice_corrupted;
     restate_properties(&mut out, found);
     out
 }
@@ -438,6 +439,7 @@ mod tests {
             },
             mods,
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),

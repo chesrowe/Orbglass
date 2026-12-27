@@ -223,6 +223,8 @@ pub struct CraftItem {
     pub rarity: Rarity,
     pub mods: Vec<ItemMod>,
     pub corrupted: bool,
+    /// Corrupted again by an Architect's Orb, which takes an item only once.
+    pub twice_corrupted: bool,
     /// The unique an Orb of Chance made it (its mods aren't simulated).
     pub unique: Option<String>,
     /// An Orb of Chance destroyed it: nothing more can be used on it.
@@ -378,6 +380,14 @@ impl CraftItem {
         out
     }
 
+    /// Whether a rune in it makes a Vaal Orb always change it (Atziri's soul
+    /// cores say so on the item), as an Omen of Corruption does.
+    pub fn always_changes(&self) -> bool {
+        self.rune_lines()
+            .iter()
+            .any(|l| l == "Corrupting will always result in change")
+    }
+
     /// Why `name` can't go into socket `i`, or `None`. A corrupted item
     /// still takes socketables in the sockets it has.
     pub fn socket_refuses(&self, i: usize, name: &str) -> Option<String> {
@@ -390,6 +400,13 @@ impl CraftItem {
         let Some(s) = crate::socketables::find(name) else {
             return Some(format!("{name} isn't a socketable"));
         };
+        if let Some(there) = self.in_socket(i)
+            && crate::socketables::is_bound(there)
+        {
+            return Some(format!(
+                "{there} is in it for good: it can't be taken out or replaced"
+            ));
+        }
         let fits = self.sockets.category.as_deref().is_some_and(|c| s.fits(c));
         if !fits {
             return Some(format!("{name} does nothing in this item"));
@@ -434,6 +451,11 @@ impl CraftItem {
             return Some("The item was destroyed".into());
         }
         if orb.kind == OrbKind::Architect {
+            // "You cannot use another Architect's Orb on it" (u4n.com's guide,
+            // read 2026-12-27; the game's files don't say).
+            if self.twice_corrupted {
+                return Some("The item is twice corrupted already".into());
+            }
             return (!self.corrupted).then(|| "Needs a corrupted item".into());
         }
         if self.corrupted {
@@ -758,6 +780,7 @@ mod tests {
             rarity,
             mods: Vec::new(),
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),

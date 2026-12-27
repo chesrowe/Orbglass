@@ -1081,6 +1081,7 @@ pub(super) mod tests {
             rarity,
             mods: Vec::new(),
             corrupted: false,
+            twice_corrupted: false,
             unique: None,
             destroyed: false,
             enchants: Vec::new(),

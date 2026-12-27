@@ -312,6 +312,15 @@ pub fn limit(name: &str) -> Option<Limit> {
     limits.get(name).copied()
 }
 
+/// Whether the socketable `name` is socket-bound: "Once Socketed, they cannot
+/// be removed, replaced or extracted by any means" (the game's words).
+pub fn is_bound(name: &str) -> bool {
+    static BOUND: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
+    BOUND
+        .get_or_init(|| serde_json::from_str(data::SOCKET_BOUND_JSON).unwrap_or_default())
+        .contains_key(name)
+}
+
 /// The first socketable of `names` that goes past its limit (counting
 /// those sharing it), if any: one item (or one character's gear) can't
 /// hold them all.

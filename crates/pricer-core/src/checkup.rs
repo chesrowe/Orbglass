@@ -179,6 +179,9 @@ pub struct SkillFact {
     /// allow.
     #[serde(default)]
     pub best_level: u32,
+    /// Nothing raises it any more.
+    #[serde(default)]
+    pub corrupted: bool,
     /// The level with what gear and passives add, as the game shows it.
     #[serde(default)]
     pub shown_level: Option<u32>,
@@ -198,6 +201,14 @@ pub struct SkillFact {
     /// Some weapon worn can use it.
     #[serde(default)]
     pub usable: bool,
+}
+
+impl SkillFact {
+    /// Two levels or more under what the character can use, and an uncut gem
+    /// would raise it (none works on a corrupted gem).
+    fn behind(&self) -> bool {
+        self.level > 0 && self.level + 2 <= self.best_level && !self.corrupted
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -590,7 +601,7 @@ fn skills(facts: &Facts, r: &mut Report) {
     let behind: Vec<Detail> = facts
         .gems
         .iter()
-        .filter(|s| s.level > 0 && s.level + 2 <= s.best_level)
+        .filter(|s| s.behind())
         .map(|s| {
             Detail::skill(
                 &s.name,
@@ -616,10 +627,7 @@ fn skills(facts: &Facts, r: &mut Report) {
         }
     } else {
         // The gem everything hits with, left behind, costs real damage.
-        let main = facts
-            .gems
-            .iter()
-            .any(|s| s.main && s.level > 0 && s.level + 2 <= s.best_level);
+        let main = facts.gems.iter().any(|s| s.main && s.behind());
         r.findings.push(Finding {
             id: "gem-levels".into(),
             weight: if main {
@@ -1396,6 +1404,24 @@ mod tests {
         assert!(r.findings.iter().any(|f| f.id == "empty-sockets"));
     }
 
+    /// A corrupted gem can't be raised: no uncut gem works on it.
+    #[test]
+    fn a_corrupted_gem_isnt_asked_to_be_raised() {
+        let mut f = sound();
+        f.gems = vec![SkillFact {
+            name: "Viper Strike".into(),
+            level: 15,
+            best_level: 19,
+            usable: true,
+            corrupted: true,
+            ..SkillFact::default()
+        }];
+        let ids = |f: &Facts| check(f, &[]).findings.iter().any(|x| x.id == "gem-levels");
+        assert!(!ids(&f));
+        f.gems[0].corrupted = false;
+        assert!(ids(&f));
+    }
+
     #[test]
     fn skills_say_what_is_idle_empty_or_behind() {
         let mut f = sound();
@@ -1404,6 +1430,7 @@ mod tests {
                 name: "Viper Strike".into(),
                 level: 17,
                 best_level: 19,
+                corrupted: false,
                 main: true,
                 supports: 3,
                 sockets: Some(5),

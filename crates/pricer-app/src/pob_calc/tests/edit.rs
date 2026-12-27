@@ -184,6 +184,17 @@ fn a_copy_of_pobs_source_tells_the_check_up_its_facts() {
         calc.edit(&change, None).unwrap();
         calc.checkup(None).unwrap()
     };
+    // A corrupted gem says so: nothing raises it, so its level is no advice.
+    assert!(!facts.gems[0].corrupted);
+    let text = std::fs::read_to_string(&a).unwrap();
+    let at = text.find("<Gem ").unwrap();
+    let corrupted = builds.path().join("Corrupted.xml");
+    let edited = text.replacen("<Gem ", "<Gem corrupted=\"true\" ", 1);
+    assert!(!text[at..at + text[at..].find('>').unwrap()].contains("corrupted"));
+    std::fs::write(&corrupted, edited).unwrap();
+    calc.load(&corrupted).unwrap();
+    assert!(calc.checkup(None).unwrap().gems[0].corrupted);
+    calc.load(&a).unwrap();
     // A support for melee strikes on a crossbow skill does nothing.
     let facts = add(&mut calc, "Fist of War I", 1);
     let idle = &facts.gems[0].idle;
