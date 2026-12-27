@@ -160,6 +160,10 @@ pub struct Chat {
     searching: Option<usize>,
     /// The player's account has web search turned off.
     no_web: bool,
+    /// The game's version, as the chat was told when it began. Kept with it:
+    /// the API refuses a chat whose start has changed, and the app can move
+    /// to a new version's data in the middle of one.
+    game: Option<String>,
     /// Dollars, all questions together.
     pub spent: f64,
     /// Tokens Claude last had to read.
@@ -194,6 +198,7 @@ impl Chat {
 
 pub struct Claude {
     client: Client,
+    game: Option<String>,
 }
 
 impl Claude {
@@ -212,7 +217,13 @@ impl Claude {
             .max_redirects(0)
             .build()
             .map_err(|e| ClaudeError::Other(e.to_string()))?;
-        Ok(Claude { client })
+        Ok(Claude { client, game: None })
+    }
+
+    /// The version the game is at ("1.0"), told to each chat begun from now.
+    pub fn playing(mut self, version: Option<String>) -> Claude {
+        self.game = version;
+        self
     }
 
     /// Answers `question`, or with `None` goes on with the last one.
@@ -230,6 +241,9 @@ impl Claude {
         mut tell: impl FnMut(Event),
     ) -> Result<(), ClaudeError> {
         if let Some(q) = question {
+            if chat.messages.is_empty() {
+                chat.game.clone_from(&self.game);
+            }
             chat.asked(q);
         }
         for _ in 0..MOST_STEPS {
@@ -317,7 +331,12 @@ impl Claude {
             .client
             .beta()
             .messages()
-            .create_stream(params(&chat.messages, brain, !chat.no_web))
+            .create_stream(params(
+                &chat.messages,
+                brain,
+                !chat.no_web,
+                chat.game.as_deref(),
+            ))
             .accumulate()
             .await
             .map_err(|e| in_words(&e.into()))?;
@@ -384,7 +403,12 @@ fn said(text: String) -> String {
     }
 }
 
-fn params(messages: &[BetaMessageParam], brain: Brain, web: bool) -> MessageCreateParams {
+fn params(
+    messages: &[BetaMessageParam],
+    brain: Brain,
+    web: bool,
+    game: Option<&str>,
+) -> MessageCreateParams {
     let mut tools: Vec<BetaToolUnion> = ask::tools()
         .into_iter()
         .map(|t| {
@@ -406,15 +430,16 @@ fn params(messages: &[BetaMessageParam], brain: Brain, web: bool) -> MessageCrea
                 .into(),
         );
     }
+    // Marked for the cache here: the tools and instructions come first and
+    // are the same for every chat, so a new chat within minutes of the last
+    // starts at a twentieth of the price...
+    let mut system = vec![
+        BetaTextBlockParam::new(ask::INSTRUCTIONS).cache_control(BetaCacheControl::ephemeral()),
+    ];
+    system.extend(game.map(|v| BetaTextBlockParam::new(ask::game_now(v))));
     let mut params =
         MessageCreateParams::new(brain.model(), messages.iter().cloned(), MOST_WRITTEN)
-            // Marked for the cache here: the tools and instructions come
-            // first and are the same for every chat, so a new chat within
-            // minutes of the last starts at a twentieth of the price...
-            .system(MessageCreateSystem::Blocks(vec![
-                BetaTextBlockParam::new(ask::INSTRUCTIONS)
-                    .cache_control(BetaCacheControl::ephemeral()),
-            ]))
+            .system(MessageCreateSystem::Blocks(system))
             // ...and at the end, for everything said so far.
             .cache_control(BetaCacheControl::ephemeral())
             // How hard it thinks before it answers. High, not the API's
@@ -884,6 +909,30 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(hands.0[..], [Step::Ask(Proposal::Build { .. })]));
+    }
+
+    /// Claude is told the game's version, and a chat keeps the one it began
+    /// with: the API refuses a chat whose start has changed.
+    #[tokio::test]
+    async fn a_chat_is_told_the_games_version_once() {
+        let answers = (0..3).map(|_| streamed(&[text("Fine.")], "end_turn"));
+        let (server, claude) = stand_in(answers.collect()).await;
+        let mut hands = Fake::default();
+        let mut chat = Chat::default();
+        let claude = claude.playing(Some("1.0".into()));
+        for _ in 0..2 {
+            let done = claude.answer(&mut chat, Some("x"), Brain::Best, &mut hands, |_| {});
+            done.await.unwrap();
+        }
+        let claude = claude.playing(Some("1.1".into()));
+        let done = claude.answer(&mut chat, Some("y"), Brain::Best, &mut hands, |_| {});
+        done.await.unwrap();
+
+        let asked = sent(&server).await;
+        assert_eq!(asked[0]["system"][1]["text"], ask::game_now("1.0"));
+        for later in &asked[1..] {
+            assert_eq!(later["system"], asked[0]["system"]);
+        }
     }
 
     /// Stopped while a tool runs, the chat can go on: the API would refuse

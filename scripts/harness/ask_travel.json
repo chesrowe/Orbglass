@@ -1,0 +1,30 @@
+{
+  "about": "An item for sale that \"Ask Claude\" names is shown under its answer as the item it is, with \"Travel to hideout\" as on the app's other listings: nothing is sent until the button is pressed, and one press sends one, with the session (a made-up one, at the stand-in). The currency of a price is found however it is written, for its orb.",
+  "live": true,
+  "steps": [
+    {"session": "harnessstandin1"},
+    "ask",
+    {"click": {"role": "PasswordInput", "nth": 0}},
+    {"type": "sk-ant-mock-000000000000000"},
+    {"key": "Enter"},
+    {"expect_state": {"path": "/ask/key", "equals": true}},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use search_trade {\"category\":\"accessory.ring\"} then say I found Grim Sever for 20 ex. Save your two divines, it adds chaos damage."},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": true}},
+    {"expect_state": {"path": "/ask/chat/3/coins", "equals": ["Exalted Orb", "Divine Orb"]}},
+    {"expect_state": {"path": "/ask/chat/3/for_sale", "equals": ["Grim Sever"]}},
+    {"expect_text": "20 exalted"},
+    {"expect_text": "Physical Damage"},
+    {"expect": "Travel to hideout"},
+    {"tree": "ask-travel.txt"},
+    {"shot": "ask-travel.png"},
+    {"expect_requests": {"method": "POST", "path": "/whisper", "count": 0}},
+    {"expect_requests": {"path": "/claude", "contains": "site_listing", "count": 0}},
+    {"mock": {"forget": true}},
+    {"click": "Travel to hideout"},
+    {"expect_text": "travelling"},
+    {"expect_requests": {"method": "POST", "path": "/whisper", "count": 1}}
+  ]
+}

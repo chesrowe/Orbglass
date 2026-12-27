@@ -2228,7 +2228,8 @@ Its list is a tab of Progress, beside the Road to 100.
 
 ### Ask Claude
 
-The harness scripts `ask`, `ask_changes`, `ask_links` and `ask_listing` run the window against a stand-in
+The harness scripts `ask`, `ask_changes`, `ask_links`, `ask_listing` and
+`ask_travel` run the window against a stand-in
 Claude. What needs a person, and a real key (it costs money):
 
 - [ ] The key page opens in the browser, and a new key pasted into the window
@@ -2242,6 +2243,9 @@ Claude. What needs a person, and a real key (it costs money):
 - [ ] "What's the best dagger I can get for five divines?": it never plans on
       replacing a permanent rune (Astrid's Creativity, any "Legacy of"), and says
       so when an item it names has one.
+- [ ] The item it recommends stands under the answer with its price and mods, and
+      **Travel to hideout** there takes you to the seller. Prices in the answer
+      have the right orb beside them.
 - [ ] "What changed for poison in the last patch?": it searches the web, lists
       the pages it used, and the cost goes up by a cent or a few a search.
 - [ ] Ask it to change a support gem: the box shows the change and its effect;

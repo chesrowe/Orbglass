@@ -2229,6 +2229,14 @@ still be wrong about what they mean.
   for an upgrade how much better it is for you. A click opens an upgrade's own
   listing on the trade site, or the search an item was found in; checks the price
   of a unique, a rune or a currency; or shows an item you wear on the Items tab.
+- **An item for sale is shown under the answer** with its price, its mods and a
+  **Travel to hideout** button, as on the app's other listings. It travels only when
+  you press it; Claude can't. (With more than two, each is its name and price; point
+  at the name for the rest. An item sold in person has no button.)
+- **Prices have their orb beside them**, however they are written: "two divines",
+  "30 ex".
+- **It goes by the game as it is now**: it knows which version the game is at, and
+  says so when a page it found is from before 1.0 or has no date.
 - **It can search the web**, for patch notes, guides and news the app doesn't
   have. The pages an answer rests on are listed under it, as links. Prices and
   damage still come from the app's tools.

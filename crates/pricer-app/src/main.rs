@@ -1344,6 +1344,10 @@ enum Command {
         /// Print the result as JSON.
         #[arg(long)]
         json: bool,
+        /// With --json: each listing also whole, as the trade site gave it
+        /// (`site_listing`).
+        #[arg(long, requires = "json")]
+        whole: bool,
     },
     /// The phone page without the overlay, until stopped (Ctrl+C): on this PC
     /// alone, with a code printed to sign in with. In the overlay it is
@@ -1551,6 +1555,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             league,
             dry_run,
             json,
+            whole,
         }) => {
             let config = load_config(&config_path)?.config;
             let base = query.as_deref().map(trade_search::read_query).transpose()?;
@@ -1581,6 +1586,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 league,
                 dry_run,
                 json,
+                whole,
             })?;
             Ok(ExitCode::SUCCESS)
         }

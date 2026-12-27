@@ -292,7 +292,8 @@ impl Hands for Cli {
 pub fn run(req: Request) -> Result<()> {
     let key = std::env::var(KEY_VARS[0]).unwrap_or_default();
     let key = Key::new(&key).context("set ANTHROPIC_API_KEY to an Anthropic API key first")?;
-    let claude = Claude::new(&key, &req.contact, &url())?;
+    let claude = Claude::new(&key, &req.contact, &url())?
+        .playing(crate::pob_copy::game_version(&req.tools.cache_dir));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

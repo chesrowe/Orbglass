@@ -62,6 +62,26 @@ pub fn in_use(cache_dir: &Path) -> Option<(String, PathBuf)> {
     Some((version, dir))
 }
 
+/// The version of the game the copy in use is for ("1.0"): its newest
+/// passive tree's, which every league brings. Read out of PoB's list of them
+/// (`treeVersionList = { "0_1", ..., "1_0" }`), so that nobody has to keep a
+/// number here up to date. None without a copy, or if PoB's file changes.
+pub fn game_version(cache_dir: &Path) -> Option<String> {
+    let (_, dir) = in_use(cache_dir)?;
+    newest_tree(&std::fs::read_to_string(dir.join("GameVersions.lua")).ok()?)
+}
+
+fn newest_tree(lua: &str) -> Option<String> {
+    let (_, list) = lua.split_once("treeVersionList = {")?;
+    let (list, _) = list.split_once('}')?;
+    let last = list.rsplit(',').map(str::trim).find(|v| !v.is_empty())?;
+    let version = last.trim_matches('"');
+    // It goes into what Claude is told: a version, or nothing.
+    let (major, minor) = version.split_once('_')?;
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (number(major) && number(minor)).then(|| format!("{major}.{minor}"))
+}
+
 /// What an update did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -559,6 +579,31 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const CONTACT: &str = "test@example.com";
+
+    #[test]
+    fn the_games_version_is_the_newest_trees() {
+        let lua = "---@type string[]\ntreeVersionList = { \"0_1\", \"0_5\", \"1_0\" }\n\
+                   latestTreeVersion = treeVersionList[#treeVersionList]";
+        assert_eq!(newest_tree(lua).as_deref(), Some("1.0"));
+        assert_eq!(
+            newest_tree("treeVersionList = { \"1_0\", \"1_12\", }").as_deref(),
+            Some("1.12")
+        );
+        for odd in [
+            "",
+            "treeVersionList = {}",
+            "treeVersionList = { \"1_0_alternate\" }",
+        ] {
+            assert_eq!(newest_tree(odd), None, "{odd}");
+        }
+
+        let cache = tempfile::tempdir().unwrap();
+        assert_eq!(game_version(cache.path()), None);
+        stand_in(cache.path(), "0.28.0");
+        let dir = copies_dir(cache.path()).join("0.28.0");
+        std::fs::write(dir.join("GameVersions.lua"), lua).unwrap();
+        assert_eq!(game_version(cache.path()).as_deref(), Some("1.0"));
+    }
 
     fn sha1(b: &str) -> String {
         Sha1::digest(b.as_bytes())

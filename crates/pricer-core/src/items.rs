@@ -273,6 +273,13 @@ impl ItemIndex {
             .filter(|i| i.runeforged && i.namespace == Namespace::Gem)
     }
 
+    /// Everything the list calls currency: orbs, essences, catalysts...
+    pub fn currencies(&self) -> impl Iterator<Item = &ItemInfo> {
+        self.items
+            .iter()
+            .filter(|i| i.namespace == Namespace::Item && i.category.as_deref() == Some("Currency"))
+    }
+
     /// The uniques made on this base, by name, once each, in order.
     pub fn uniques_on(&self, base: &str) -> Vec<&str> {
         let mut names: Vec<&str> = self
