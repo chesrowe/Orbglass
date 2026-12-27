@@ -2267,15 +2267,18 @@ fn a_waystones_mods_change_the_build_and_leave_it_alone() {
     let mut calc = Calc::start(&pob, cache.path()).unwrap();
     let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
     calc.load(&build).unwrap();
-    // The fixture has no resistances or armour: nothing for penetration,
-    // lower maximums or broken armour to take. With these it has.
+    // The fixture has no resistances, armour or evasion, and hits with
+    // physical damage alone: nothing for penetration, lower maximums, broken
+    // armour, accuracy or the monsters' own resistances to take. With these
+    // it has.
     calc.edit(
         &Change::CustomMods {
             groups: vec![pricer_core::pob::CustomModGroup {
                 title: "Defences".into(),
                 enabled: true,
                 text: "+200% to all Elemental Resistances\n+3000 to Armour\n\
-                       Regenerate 100 Life per second"
+                       Regenerate 100 Life per second\n+3000 to Evasion Rating\n\
+                       Adds 100 to 200 Fire Damage to Attacks"
                     .into(),
             }],
         },
@@ -2342,7 +2345,15 @@ fn a_waystones_mods_change_the_build_and_leave_it_alone() {
         );
     }
     assert!((ratio(alone(5).life_regen, plain.life_regen) - 0.5).abs() < 0.02);
-    assert!(alone(6).dps <= plain.dps);
+    // The fire half of the damage meets 40 points more resistance.
+    assert!(ratio(alone(6).dps, plain.dps) < 0.95);
+    // More accurate monsters: the same hits survived, more of them land.
+    assert_eq!(alone(7).hits, plain.hits);
+    assert!(ratio(alone(7).ehp, plain.ehp) < 0.95);
+    // Broken armour isn't one of the mods' own runs: it comes after them.
+    assert_eq!(alone(8).armour, Some(0.0));
+    assert!(hit(alone(8), "Physical") < 0.9 * hit(&plain, "Physical"));
+    assert_eq!(hit(alone(8), "Fire"), hit(&plain, "Fire"));
     let effect = MapEffect::new(&asked, &answer).unwrap();
     println!("{effect:#?}");
     // Penetration is what hurts this one most, resistances capped.

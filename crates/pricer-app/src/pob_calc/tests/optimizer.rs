@@ -1471,6 +1471,7 @@ fn the_optimizer_buys_no_second_copy_of_a_worn_charm() {
 fn the_optimizer_buys_no_jewel_past_its_limit() {
     use pricer_core::optimize::OptimizeRequest;
     use pricer_core::pob::Change;
+    use pricer_core::trade::FetchResult;
     let dir = std::env::var("POE2_PRICER_POB_DIR")
         .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
     let pob = find(&dir).unwrap();
@@ -1489,7 +1490,10 @@ fn the_optimizer_buys_no_jewel_past_its_limit() {
         goal: "defence".into(),
         // (Mana: see the_optimizer_tries_jewels_and_socketables.)
         keep_mana: false,
-        // The only jewel with a price, so the only one tried.
+        // The only jewel with a price, so the only one tried. (Its rolls
+        // differ from copy to copy, so what one costs is asked of the trade
+        // site too: `listing`. Without an answer none is ever bought, and
+        // this test would pass whatever the rule does.)
         prices: [("The Adorned".to_string(), 1.0)].into_iter().collect(),
         slot_budgets: [("Jewels".to_string(), 1.0)].into_iter().collect(),
         ..OptimizeRequest::default()
@@ -1503,6 +1507,38 @@ fn the_optimizer_buys_no_jewel_past_its_limit() {
     let adorned = "Rarity: UNIQUE\nThe Adorned\nDiamond\nLimited to: 1\nImplicits: 0\n\
                    13% increased Effect of Jewel Socket Passive Skills \
                    containing Corrupted Magic Jewels\n";
+    let listing: FetchResult = serde_json::from_value(json!({
+        "id": "adorned",
+        "listing": {
+            "account": { "name": "seller" },
+            "price": { "amount": 1.0, "currency": "exalted", "type": "~price" },
+        },
+        "item": {
+            "name": "The Adorned", "typeLine": "Diamond", "baseType": "Diamond",
+            "rarity": "Unique", "ilvl": 80, "identified": true,
+            "explicitMods": ["70% increased Effect of Jewel Socket Passive Skills \
+                              containing Corrupted Magic Jewels"],
+        },
+    }))
+    .unwrap();
+    // The Adorned bought, by what each move says.
+    let bought = |calc: &mut Calc| -> Vec<String> {
+        let mut search = |_: &Value, _: Option<f64>| {
+            Ok(RareListings {
+                listings: vec![(listing.clone(), Some(1.0))],
+                url: "https://example.invalid/search".into(),
+            })
+        };
+        let info = calc
+            .optimize_with(&ask, None, &mut |_| {}, Some(&mut search))
+            .unwrap();
+        println!("{:#?} {:?}", info.moves, info.notes);
+        info.moves
+            .into_iter()
+            .map(|m| m.text)
+            .filter(|t| t.starts_with("The Adorned"))
+            .collect()
+    };
     for (worn, empty) in [(61419, 61834), (61834, 61419)] {
         calc.load(&build).unwrap();
         for node in [60735, worn, empty] {
@@ -1530,16 +1566,18 @@ fn the_optimizer_buys_no_jewel_past_its_limit() {
             )
             .unwrap();
         }
-        let info = calc.optimize(&ask, None, &mut |_| {}).unwrap();
-        for m in &info.moves {
-            println!("worn in {worn}: {} {}", m.text, m.gain);
-        }
-        let second = format!("The Adorned in the jewel socket {empty}");
-        assert!(
-            info.moves.iter().all(|m| m.text != second),
-            "a second Adorned: {:?}",
-            info.moves
-        );
+        let second = bought(&mut calc);
+        assert!(second.is_empty(), "worn in {worn}, a second: {second:?}");
+        // With none worn it is bought: the limit is what stopped it above.
+        calc.edit(
+            &Change::Unequip {
+                slot: format!("Jewel {worn}"),
+            },
+            None,
+        )
+        .unwrap();
+        let first = bought(&mut calc);
+        assert_eq!(first.len(), 1, "none worn: {first:?}");
     }
 }
 
@@ -2749,6 +2787,128 @@ fn crafted_rares_keep_to_the_level_and_the_sockets() {
         assert!(sockets <= most, "{slot} has {sockets} sockets:\n{item}");
     }
     assert!(seen > 0, "nothing crafted: {:#?}", out.moves);
+}
+
+/// "Keep at least this much of the EHP" (`keep`; the command line's
+/// `--keep`): a search for damage alone gives up no more than that. The same
+/// search with nothing to keep does, so the limit is what holds it.
+#[test]
+#[ignore]
+fn the_optimizer_keeps_the_ehp_its_told_to() {
+    use pricer_core::optimize::OptimizeRequest;
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    // The share of the EHP left after a search for damage among uniques, the
+    // other guards off (they hold on to some of it by themselves).
+    let mut left = |keep: f64| {
+        calc.load(&fixture).unwrap();
+        let ask = OptimizeRequest {
+            gems: false,
+            passives: false,
+            anoints: false,
+            jewels: false,
+            socketables: false,
+            flasks: false,
+            rares: false,
+            keep,
+            keep_resists: false,
+            keep_speed: false,
+            keep_mana: false,
+            keep_stuns: false,
+            ..OptimizeRequest::default()
+        };
+        let out = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+        assert!(!out.moves.is_empty(), "nothing found, keeping {keep}");
+        let ehp = |n: &Option<pricer_core::optimize::Numbers>| n.as_ref().unwrap().ehp.unwrap();
+        let share = ehp(&out.after) / ehp(&out.before);
+        println!("keep {keep}: {share:.3} left, {} moves", out.moves.len());
+        share
+    };
+    let free = left(0.0);
+    let keep = 0.98;
+    assert!(free < keep, "nothing to hold back: {free}");
+    let held = left(keep);
+    assert!(held >= keep - 1e-6, "{held}");
+}
+
+/// A rune put in a worn item is one the character can wear: PoB raises the
+/// item's level requirement to its runes' own, and a level 50 rune made
+/// Ches's level 46 dagger unwearable (2026-12-19). The crafted rares' test
+/// above leaves runes in worn items out (its crossbow asks for level 78 as
+/// it is), so this one wears gloves of level 1. With "above the character's
+/// level" ticked, the same search takes a higher one: there is one to take.
+#[test]
+#[ignore]
+fn a_rune_put_in_a_worn_item_keeps_to_the_level() {
+    use pricer_core::optimize::OptimizeRequest;
+    use pricer_core::pob::Change;
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let mut most_level = |higher_level: bool| {
+        calc.load(&fixture).unwrap();
+        calc.edit(&Change::Level { level: 30 }, None).unwrap();
+        // The fixture's gloves off first: their runes, of level 50, would
+        // be copied onto the new ones.
+        calc.edit(
+            &Change::Unequip {
+                slot: "Gloves".into(),
+            },
+            None,
+        )
+        .unwrap();
+        calc.edit(
+            &Change::Equip {
+                slot: "Gloves".into(),
+                item: "Rarity: RARE\nTest Grip\nStocky Mitts\nSockets: S\nRune: None\n\
+                       Implicits: 0\n+20 to maximum Life\n"
+                    .into(),
+            },
+            None,
+        )
+        .unwrap();
+        let ask = OptimizeRequest {
+            gems: false,
+            passives: false,
+            items: false,
+            anoints: false,
+            jewels: false,
+            socketables: true,
+            flasks: false,
+            rares: false,
+            goal: "defence".into(),
+            higher_level,
+            ..OptimizeRequest::default()
+        };
+        let out = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+        // Worn already, its text is edited in place.
+        let worn = out.moves.iter().filter_map(|m| match &m.change {
+            Change::EditItem {
+                item,
+                slot: Some(s),
+                ..
+            } if s == "Gloves" => Some(item),
+            _ => None,
+        });
+        worn.map(|item| {
+            println!("higher {higher_level}: {item}");
+            let level = item.lines().find_map(|l| l.strip_prefix("LevelReq: "));
+            level.map_or(0, |n| n.trim().parse::<u32>().unwrap())
+        })
+        .max()
+        .expect("a rune put in the gloves")
+    };
+    let wearable = most_level(false);
+    assert!(wearable <= 30, "asks for level {wearable}");
+    let any = most_level(true);
+    assert!(any > 30, "no better rune of a higher level: {any}");
 }
 
 /// The optimizer on PoB's own source, the slots picked on the window's

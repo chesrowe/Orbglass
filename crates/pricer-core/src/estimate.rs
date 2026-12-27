@@ -864,6 +864,43 @@ mod tests {
         assert_eq!(s.estimate.unwrap().sellers, 6);
     }
 
+    /// The fresher the listing, the more it counts (each age limit's last
+    /// second still inside it), and one you can buy at once counts more than
+    /// one whose seller must answer.
+    #[test]
+    fn fresher_and_surer_listings_count_more() {
+        let base = summary(&ex(&[40.0]), SearchFacts::default()).listings[0].clone();
+        let aged = |secs: u64| {
+            let mut l = base.clone();
+            l.age = Some(std::time::Duration::from_secs(secs));
+            weight(&l)
+        };
+        let mut last = aged(0);
+        for days in [1, 3, 7, 14] {
+            assert_eq!(aged(days * DAY), last, "still within {days} days");
+            let next = aged(days * DAY + 1);
+            assert!(next < last, "past {days} days: {next} vs {last}");
+            last = next;
+        }
+        let sold_by = |instant, seller| {
+            let mut l = base.clone();
+            (l.instant, l.seller) = (instant, seller);
+            weight(&l)
+        };
+        // Who can be bought from at once needn't be there.
+        assert_eq!(
+            sold_by(true, Seller::Offline),
+            sold_by(true, Seller::Online)
+        );
+        let order = [
+            sold_by(true, Seller::Offline),
+            sold_by(false, Seller::Online),
+            sold_by(false, Seller::Afk),
+            sold_by(false, Seller::Offline),
+        ];
+        assert!(order.windows(2).all(|w| w[0] > w[1]), "{order:?}");
+    }
+
     #[test]
     fn helpers() {
         let even = [1.0, 1.0, 1.0];
