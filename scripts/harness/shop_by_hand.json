@@ -1,0 +1,26 @@
+{
+  "about": "The My shop tab with its pricing switched off: the shop is read and listed, nothing is priced until an item's own button is pressed, and only that item then is. The switch is kept in the settings, and switched on again prices the rest.",
+  "config": "shop_account = \"Me#1234\"\nshop_auto_price = false",
+  "steps": [
+    {"market": "My shop"},
+    {"expect_text": "3 for sale, asking"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/market/shop/auto", "equals": false}},
+    {"expect_text": "3 not priced yet."},
+    {"expect_state": {"path": "/market/shop/items/0/verdict", "equals": "waiting"}},
+    {"expect_requests": {"method": "POST", "path": "/search", "count": 1}},
+    {"tree": "shop-by-hand.txt"},
+    {"shot": "shop-by-hand.png"},
+    {"click": {"label": "Price it", "exact": true, "nth": 0}},
+    {"expect_text": "2 not priced yet."},
+    {"wait": "ready"},
+    {"expect_text": "priced just now"},
+    {"expect_text": "2 not priced yet."},
+    {"shot": "shop-one-priced.png"},
+    {"click": "Price them by itself"},
+    {"expect_state": {"path": "/market/shop/auto", "equals": true}},
+    {"expect_no_text": "not priced yet."},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/market/shop/items/2/verdict", "equals": "fine"}}
+  ]
+}

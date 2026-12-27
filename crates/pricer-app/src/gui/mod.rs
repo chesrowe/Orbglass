@@ -3241,6 +3241,11 @@ impl App {
             market::MarketUse::ShopAccount(name) => {
                 self.change_config("whose shop is shown", |c| c.shop_account.clone_from(&name));
             }
+            market::MarketUse::ShopAutoPrice(on) => {
+                self.change_config("whether the shop is priced by itself", |c| {
+                    c.shop_auto_price = on;
+                });
+            }
             market::MarketUse::CopySearch(text) => {
                 let done = self.copy_out(text);
                 self.market.stash.copied(done);

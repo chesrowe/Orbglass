@@ -186,6 +186,8 @@ pub enum MarketUse {
     Open(String),
     /// Show this account's shop (empty: the one signed in).
     ShopAccount(String),
+    /// My shop: whether its items are priced by themselves.
+    ShopAutoPrice(bool),
     /// Show this row's prices by day (`market::favourite_key`).
     ShowChart(String),
     /// Put this search on the clipboard, for the game's search box.

@@ -92,6 +92,9 @@ pub struct Config {
     /// Whose shop the Market's My shop tab shows (`Name#1234`); empty: the
     /// account signed in.
     pub shop_account: String,
+    /// Whether the shop's items are priced one after another by themselves
+    /// while the tab is open; off, only the one pressed for is.
+    pub shop_auto_price: bool,
     /// Where the Progress window opens, and its size.
     pub road_window_x: i32,
     pub road_window_y: i32,
@@ -338,6 +341,7 @@ impl Default for Config {
             checkup_window_width: 0,
             checkup_window_height: 0,
             shop_account: String::new(),
+            shop_auto_price: true,
             road_window_x: 500,
             road_window_y: 160,
             road_window_width: 0,
@@ -599,6 +603,10 @@ const KEYS: &[(&str, &str)] = &[
     (
         "shop_account",
         "whose shop the Market's My shop tab shows, like Name#1234; empty = the account signed in to GGG",
+    ),
+    (
+        "shop_auto_price",
+        "price what's in your shop by itself while the My shop tab is open; false = only an item you press",
     ),
     (
         "road_window_x",
@@ -1309,6 +1317,7 @@ mod tests {
             checkup_window_width: 440,
             checkup_window_height: 640,
             shop_account: "Me#1234".into(),
+            shop_auto_price: false,
             road_window_x: 45,
             road_window_y: 65,
             road_window_width: 390,
