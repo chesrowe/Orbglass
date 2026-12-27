@@ -371,6 +371,12 @@ impl Pricer {
         })
     }
 
+    /// Keeps the background's pace against a stand-in too, for a test of it.
+    pub fn with_background_pace(mut self) -> Self {
+        self.trade = self.trade.with_background_pace();
+        self
+    }
+
     /// Sends the Trader's sign-in to whatever trade site `endpoints` named:
     /// only for tests against a stand-in, never the overlay (rule 7).
     pub fn with_sign_in_anywhere(mut self) -> Self {
@@ -1090,7 +1096,7 @@ impl Pricer {
     /// price check key, and must not wait for the advisor's own questions.
     /// `None`: nothing like it is on sale.
     pub async fn craft_worth(&self, item: &ParsedItem) -> Result<Option<shop::Worth>, NetError> {
-        self.watch_room()?;
+        self.check_room()?;
         let rates = self
             .current_rates()
             .await
@@ -1107,7 +1113,7 @@ impl Pricer {
     /// asked for by the player. `None`: nobody sells one. Only into room the
     /// limits have to spare, as [`Self::craft_worth`].
     pub async fn buy_worth(&self, item: &ParsedItem) -> Result<Option<shop::Worth>, NetError> {
-        self.watch_room()?;
+        self.check_room()?;
         let rates = self
             .current_rates()
             .await
@@ -1393,6 +1399,7 @@ impl Pricer {
         {
             return Ok((league, None));
         }
+        self.watch_room()?;
         // The site takes only its own spelling, and the game's tables have
         // two for some ("Fragments Of The Past" / "of the Past"). Its list
         // is kept a day; without it, the gem's own name is tried.
@@ -1970,7 +1977,17 @@ impl Pricer {
 
     /// Whether a [`Self::watch_search`] could go now, and its fetch: both,
     /// as a search whose listings can't be fetched is spent for nothing.
+    ///
+    /// For what the app looks up by itself: it goes last, at one pace for all
+    /// of it ([`HttpTradeClient::background_turn`]).
     pub fn watch_room(&self) -> Result<(), NetError> {
+        self.trade.background_turn()
+    }
+
+    /// Whether what the player set going in a window (the crafting advisor's
+    /// prices) could go now and leave a price check's room. Not at the
+    /// background's pace: they are waiting for it.
+    fn check_room(&self) -> Result<(), NetError> {
         self.room_to_spare(trade::Policy::Search, trade::CHECK_SEARCHES)?;
         self.room_to_spare(trade::Policy::Fetch, trade::CHECK_FETCHES)
     }

@@ -423,7 +423,18 @@ in a browser counts against the same limits) can't earn a penalty, which lasts
 minutes. Each request counts from when its answer came, not when it was sent,
 so a slow answer can't make the next request early. Searches made in bulk (the
 optimizer's, "Find best", live alerts) stop while a whole price check still
-fits, as the app's background looks do. The log has a "trade
+fits, as the app's background looks do.
+
+Everything asked of the trade site goes through one queue, for every window
+and every copy of the app on the PC. A price check goes first, at once. Then
+comes what you press in bulk, while a whole price check still fits. Last comes
+what the app looks up by itself (flips, My shop, upgrades, Kalguuran gems,
+exceptional bases): all of it together shares one slow pace, and none of it
+begins once the app has sent 10 requests of any kind in the last 5 minutes. So
+right after a burst of price checks these wait a few minutes. More of them
+switched on makes each slower, not the app busier.
+
+The log has a "trade
 search" line per check with the requests it sent, and a "trade request" line
 for every request, with what the site has counted so far. "The trade site
 counted requests this app didn't send" there means that something else on the

@@ -371,6 +371,17 @@ async fn price_one(
     to_ex: &impl Fn(f64, &str) -> Option<f64>,
     stop: &AtomicBool,
 ) -> Result<Price, NetError> {
+    // Its turn waited for, not given up: a base refused is only asked about
+    // once more in a sweep, and the wait here is usual, not a fault.
+    while let Err(e) = trade.background_turn() {
+        let NetError::RateLimited { retry_in } = e else {
+            return Err(e);
+        };
+        if stop.load(Ordering::Relaxed) {
+            return Err(e);
+        }
+        pause(retry_in, stop).await;
+    }
     let found = trade
         .search_value(league, &ex::search_request(target), None)
         .await;
