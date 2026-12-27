@@ -77,6 +77,11 @@ pub struct Facts {
     /// PoB's own warnings.
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// What the build has that the game doesn't let one have, where PoB says
+    /// nothing: two supports of a Category on one skill, more Kalguuran
+    /// supports than the level allows. Only a plan can, never a character.
+    #[serde(default)]
+    pub forbidden: Vec<String>,
     #[serde(default)]
     pub edits: Edits,
 }
@@ -101,7 +106,7 @@ pub struct SlotFact {
     /// A weapon or a piece of armour: what quality and runes are for.
     #[serde(default)]
     pub gear: bool,
-    /// Corrupted or mirrored: it can't be worked on any more.
+    /// Corrupted, mirrored or sanctified: it can't be worked on any more.
     #[serde(default)]
     pub corrupted: bool,
     #[serde(default)]
@@ -490,10 +495,17 @@ fn attribute_fix(facts: &Facts, a: &Attribute, short: u32) -> String {
             d.name,
         ),
         None => format!(
-            "Take {} for {}, or get {} on a ring, amulet or belt.",
+            "Take {} for {}, or get {} on a {}.",
             count(wanted, "attribute passive"),
             a.name,
-            a.name
+            a.name,
+            // Where each can roll at all: no belt has Dexterity or
+            // Intelligence (PoB's ModItem.lua).
+            match a.name.as_str() {
+                "Strength" => "ring, amulet or belt",
+                "Dexterity" => "ring, an amulet or gloves",
+                _ => "ring, an amulet or a helmet",
+            }
         ),
     }
 }
@@ -1104,6 +1116,20 @@ fn anoint(facts: &Facts, r: &mut Report) {
 /// PoB's own warnings that nothing above says already, in its words: a
 /// limit gone over, a skill's cost not covered.
 fn warnings(facts: &Facts, r: &mut Report) {
+    // An imported character has only what the game allowed, so there it
+    // would be the app that has a rule wrong.
+    if facts.edits.unsaved {
+        for line in &facts.forbidden {
+            r.findings.push(Finding {
+                id: format!("forbidden:{line}"),
+                weight: Weight::Broken,
+                title: line.clone(),
+                details: Vec::new(),
+                fix: "The game doesn't allow this. Change one of them in your plan.".into(),
+                place: Some(Place::Skills),
+            });
+        }
+    }
     const SAID: [&str; 4] = [
         "You do not meet the ",
         "Your unreserved Spirit",
@@ -1189,6 +1215,34 @@ mod tests {
             flat: 5.0,
             ..Attribute::default()
         }
+    }
+
+    /// Where to find an attribute has to be somewhere it rolls: a belt has
+    /// Strength, never Dexterity or Intelligence.
+    #[test]
+    fn an_attribute_is_looked_for_where_it_can_be() {
+        let fix = |name: &str| {
+            let mut f = sound();
+            f.attributes = vec![attribute(name, 90.0, 100.0, 0)];
+            check(&f, &[]).findings[0].fix.clone()
+        };
+        assert!(fix("Strength").contains("ring, amulet or belt"));
+        for name in ["Dexterity", "Intelligence"] {
+            assert!(!fix(name).contains("belt"), "{}", fix(name));
+        }
+    }
+
+    /// Said of a plan. A character's own can't break the game's rules, so
+    /// there it would be the app that has them wrong.
+    #[test]
+    fn a_plan_the_game_doesnt_allow_is_told() {
+        let mut f = sound();
+        f.forbidden = vec!["Two of a kind on Spark".into()];
+        assert!(check(&f, &[]).findings.is_empty());
+        f.edits.unsaved = true;
+        let r = check(&f, &[]);
+        assert_eq!(r.findings[0].title, "Two of a kind on Spark");
+        assert_eq!(r.findings[0].weight, Weight::Broken);
     }
 
     fn worn(slot: &str) -> SlotFact {
