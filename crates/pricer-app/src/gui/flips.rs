@@ -14,16 +14,22 @@
 //! because no rule can say what a rare is worth: the player looks before
 //! travelling (told to Ches, 2026-12-26).
 //!
+//! What the player bought waits under "Yours to sell" until they say what it
+//! sold for, and is then listed with what it made
+//! (`pricer_core::flip_book`), also with the tick off.
+//!
 //! Each look is started by the app's own tick, like the Market's gems and
 //! the shop, so a switch off, a changed limit or a wait the site asks for
 //! simply counts from the next look on.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText, Ui};
 use pricer_core::Config;
-use pricer_core::flips::{self, Find, Watch};
+use pricer_core::flip_book::{self, Book, Bought, Sold};
+use pricer_core::flips::{self, Find, Market, Watch};
 use pricer_core::history::ago;
 use pricer_core::item::Rarity;
 use pricer_core::price::{Money, age_text, amount_text};
@@ -36,6 +42,7 @@ use serde_json::{Value, json};
 use super::market::MarketUse;
 use super::news_note::{NOTE_WITHIN, NewsNote};
 use super::panel::{BAD, MUTED, PRICE, RISING, money};
+use super::shop::ShopTab;
 use super::textures::Icons;
 use crate::upgrade_watch::unix_now;
 
@@ -146,6 +153,17 @@ pub struct FlipsTab {
     /// The trade site is a stand-in: no pace to keep.
     stand_in: bool,
     file: PathBuf,
+    /// What the player bought and sold, and its file.
+    book: Book,
+    book_file: PathBuf,
+    /// What an item to sell goes for as typed, by listing id: until "Sold
+    /// it" is pressed it is only a number on the screen.
+    typed: BTreeMap<String, String>,
+    /// What the player's shop asks for one of them, by listing id: a better
+    /// first guess than the app's.
+    asking: BTreeMap<String, Money>,
+    /// The display currency, for the total.
+    display: String,
     /// Whether what is found is written (not on a trial run over the user's
     /// own files).
     save: bool,
@@ -158,6 +176,7 @@ impl FlipsTab {
     pub fn new(cache_dir: &Path, scripted: bool, save: bool) -> FlipsTab {
         let stand_in = crate::check::trade_is_a_stand_in();
         let file = cache_dir.join(flips::FILE);
+        let book_file = cache_dir.join(flip_book::FILE);
         FlipsTab {
             // Nothing in it is worth more than an hour or two, so a file
             // that can't be read is simply a fresh start.
@@ -175,6 +194,11 @@ impl FlipsTab {
             may_look: !scripted || stand_in,
             stand_in,
             file,
+            book: read_book(&book_file, save),
+            book_file,
+            typed: BTreeMap::new(),
+            asking: BTreeMap::new(),
+            display: String::new(),
             save,
             list: List::Items,
             currency: Currency::default(),
@@ -189,6 +213,7 @@ impl FlipsTab {
 
     /// Follows the config, unless the tab has a change on its way to it.
     pub fn use_settings(&mut self, config: &Config) {
+        self.display.clone_from(&config.display_currency);
         let now = Settings::of(config);
         if self.edited || self.changed || self.settings == now {
             return;
@@ -250,6 +275,9 @@ impl FlipsTab {
         // What the player put away or saw meanwhile stays so.
         watch.follow(&self.watch);
         self.watch = watch;
+        if let Some(m) = &self.watch.market {
+            self.book.in_league(&m.league);
+        }
         self.held = None;
         match result {
             Ok(Some(look)) => {
@@ -280,14 +308,93 @@ impl FlipsTab {
     }
 
     fn keep(&self) {
+        self.write(&self.file, &self.watch);
+    }
+
+    fn keep_book(&self) {
+        self.write(&self.book_file, &self.book);
+    }
+
+    fn write(&self, file: &Path, what: &impl serde::Serialize) {
         if !self.save {
             return;
         }
-        let written = serde_json::to_vec(&self.watch)
+        let written = serde_json::to_vec(what)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| crate::config_file::write_atomically(&self.file, &bytes));
+            .and_then(|bytes| crate::config_file::write_atomically(file, &bytes));
         if let Err(e) = written {
             tracing::warn!(error = format!("{e:#}"), "the flips couldn't be kept");
+        }
+    }
+
+    /// The league the last look was made in; empty while none was.
+    fn league(&self) -> &str {
+        self.watch.market.as_ref().map_or("", |m| &m.league)
+    }
+
+    /// The player bought a find: it waits to be sold.
+    fn bought(&mut self, id: &str) {
+        if let Some(find) = self.watch.finds.iter().find(|f| f.listing.id == id) {
+            let league = self.league().to_owned();
+            self.book.buy(find, &league, unix_now());
+            self.watch.dismiss(id);
+            self.keep();
+            self.keep_book();
+        }
+    }
+
+    /// What "Sold it" would keep: as typed, else what the shop asks, else
+    /// the app's guess.
+    fn price_of(&self, b: &Bought) -> String {
+        let id = &b.listing.id;
+        self.typed.get(id).cloned().unwrap_or_else(|| {
+            let known = self.asking.get(id).unwrap_or(&b.guess);
+            // Nobody types a price finer than a tenth.
+            let amount = (known.amount * 10.0).round() / 10.0;
+            Budget(Money {
+                amount,
+                currency: known.currency.clone(),
+            })
+            .text()
+        })
+    }
+
+    /// The player sold an item, for the price beside it.
+    fn sold(&mut self, id: &str) {
+        let Some(b) = self.book.holding.iter().find(|b| b.listing.id == id) else {
+            return;
+        };
+        let Some(Budget(got)) = Budget::parse(&self.price_of(b)) else {
+            return;
+        };
+        let rates = self.watch.market.as_ref().map(|m| &m.rates);
+        self.book.sell(id, got, rates, unix_now());
+        self.typed.remove(id);
+        self.keep_book();
+    }
+
+    /// Brings this and My shop together: an item both know is asked about
+    /// once, wherever the player answers first. Called every frame.
+    pub fn follow_shop(&mut self, shop: &mut ShopTab, shown: bool) {
+        let rates = self.watch.market.as_ref().map(|m| &m.rates);
+        let mut changed = false;
+        for (item, got) in shop.take_sold() {
+            changed |= self.book.sold_in_shop(&item, got, rates, unix_now());
+        }
+        while let Some(at) = self.book.next_answered(shop.gone()) {
+            shop.sold_elsewhere(at);
+            // The answer was given here: not a second sale.
+            shop.take_sold();
+            changed = true;
+        }
+        if changed {
+            self.keep_book();
+        }
+        if shown {
+            let holding = self.book.holding.iter();
+            self.asking = holding
+                .filter_map(|b| Some((b.listing.id.clone(), shop.asks(&b.listing.item)?)))
+                .collect();
         }
     }
 
@@ -486,6 +593,12 @@ impl FlipsTab {
         (format!("{last}{next}"), false)
     }
 
+    /// What this league's flips made together.
+    fn made(&self) -> Option<Money> {
+        let Market { league, rates } = self.watch.market.as_ref()?;
+        self.book.total(league, rates, &self.display)
+    }
+
     /// For the harness's `state` dump.
     pub fn state(&self) -> Value {
         json!({
@@ -506,10 +619,38 @@ impl FlipsTab {
                 "others": f.others.len(),
                 "seen": f.seen,
             })).collect::<Vec<_>>(),
+            "holding": self.book.holding_in(self.league()).map(|b| json!({
+                "id": b.listing.id,
+                "name": b.name,
+                "paid": b.paid.to_string(),
+                "guess": b.guess.to_string(),
+                "price": self.price_of(b),
+            })).collect::<Vec<_>>(),
+            "sold": self.book.sold_in(self.league()).map(|s| json!({
+                "id": s.bought.listing.id,
+                "got": s.got.to_string(),
+                "made": s.made.as_ref().map(|m| m.to_string()),
+            })).collect::<Vec<_>>(),
+            "made": self.made().map(|m| m.to_string()),
             "currency": self.currency.got.as_ref().map(|q| &q.flips),
             "currency_failed": self.currency.failed,
         })
     }
+}
+
+/// The player's flips; a file that can't be read is set aside, not lost,
+/// as their own answers are in it.
+fn read_book(file: &Path, save: bool) -> Book {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Book::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "the flips' book can't be read; kept as flip-book.json.bad");
+        if save {
+            let _ = std::fs::rename(file, file.with_extension("json.bad"));
+        }
+        Book::default()
+    })
 }
 
 /// A trade category in a player's words ("accessory.ring": "rings").
@@ -531,6 +672,12 @@ fn kind_words(category: &str) -> String {
 enum Used {
     Open(String),
     Away(String),
+    Bought(String),
+    /// The price beside an item to sell was changed.
+    Typed(String, String),
+    Sold(String),
+    Unsold(String),
+    Drop(String),
 }
 
 /// The tab's contents; the list is at most `height` tall.
@@ -591,29 +738,33 @@ fn settings(ui: &mut Ui, f: &mut FlipsTab) {
 
 fn items(ui: &mut Ui, f: &mut FlipsTab, icons: &mut Icons, height: f32) -> Option<MarketUse> {
     settings(ui, f);
-    if !f.settings.on {
-        return None;
-    }
-    let (status, trouble) = f.status();
-    let colour = if trouble { BAD } else { MUTED };
-    ui.add(egui::Label::new(RichText::new(status).color(colour)).wrap());
-    f.seen();
-    super::look::separator(ui);
-    if f.watch.finds.is_empty() {
-        ui.label("Nothing yet. Anything found is listed here for two hours.");
-        return None;
+    let on = f.settings.on;
+    if on {
+        let (status, trouble) = f.status();
+        let colour = if trouble { BAD } else { MUTED };
+        ui.add(egui::Label::new(RichText::new(status).color(colour)).wrap());
+        f.seen();
+        super::travel::note(ui, f.watch.finds.iter().map(|f| f.listing.id.as_str()));
     }
     let mut used = None;
-    super::travel::note(ui, f.watch.finds.iter().map(|f| f.listing.id.as_str()));
     egui::ScrollArea::vertical()
         .id_salt("flips")
         .max_height(height)
         .auto_shrink([false, true])
         .show(ui, |ui| {
-            for find in &f.watch.finds {
-                row(ui, find, icons, &mut used);
-                ui.add_space(8.0);
+            // Newest news first: a bargain lasts minutes, the player's own
+            // items wait.
+            if on {
+                super::look::separator(ui);
+                if f.watch.finds.is_empty() {
+                    ui.label("Nothing yet. Anything found is listed here for two hours.");
+                }
+                for find in &f.watch.finds {
+                    row(ui, find, icons, &mut used);
+                    ui.add_space(8.0);
+                }
             }
+            book(ui, f, icons, &mut used);
         });
     match used? {
         Used::Open(url) => Some(MarketUse::Open(url)),
@@ -622,15 +773,156 @@ fn items(ui: &mut Ui, f: &mut FlipsTab, icons: &mut Icons, height: f32) -> Optio
             f.keep();
             None
         }
+        Used::Bought(id) => {
+            f.bought(&id);
+            None
+        }
+        Used::Typed(id, price) => {
+            f.typed.insert(id, price);
+            None
+        }
+        Used::Sold(id) => {
+            f.sold(&id);
+            None
+        }
+        Used::Unsold(id) => {
+            f.book.unsell(&id);
+            f.keep_book();
+            None
+        }
+        Used::Drop(id) => {
+            f.book.drop_item(&id);
+            f.typed.remove(&id);
+            f.keep_book();
+            None
+        }
     }
 }
 
-/// A listing's price as its seller wrote it.
-fn asks(l: &FetchResult) -> Option<Money> {
-    l.listing.price.as_ref().map(|p| Money {
-        amount: p.amount,
-        currency: p.currency.clone(),
-    })
+/// The items bought and not sold yet, and the flips done with what they
+/// made. Nothing while there are none.
+fn book(ui: &mut Ui, f: &FlipsTab, icons: &mut Icons, used: &mut Option<Used>) {
+    let heading = |text: &str| RichText::new(text).strong().size(16.0);
+    let mut holding = f.book.holding_in(f.league()).peekable();
+    if holding.peek().is_some() {
+        super::look::separator(ui);
+        ui.label(heading("Yours to sell"));
+        for b in holding {
+            to_sell(ui, b, f.price_of(b), icons, used);
+            ui.add_space(8.0);
+        }
+    }
+    let mut sold = f.book.sold_in(f.league()).peekable();
+    if sold.peek().is_some() {
+        super::look::separator(ui);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(heading("Sold"));
+            if let Some(total) = f.made() {
+                ui.label("in all you");
+                outcome(ui, icons, &total);
+            }
+        });
+        for s in sold {
+            done(ui, s, icons, used);
+        }
+    }
+}
+
+/// "made 15 chaos" or "lost 3 chaos".
+fn outcome(ui: &mut Ui, icons: &mut Icons, m: &Money) {
+    let (word, colour) = if m.amount < 0.0 {
+        ("lost", BAD)
+    } else {
+        ("made", RISING)
+    };
+    ui.label(RichText::new(word).color(colour));
+    let size = Money {
+        amount: m.amount.abs(),
+        currency: m.currency.clone(),
+    };
+    money(ui, icons, &size, colour, None);
+}
+
+/// An item to sell: what it cost, and what it sold for once it has.
+fn to_sell(ui: &mut Ui, b: &Bought, mut price: String, icons: &mut Icons, used: &mut Option<Used>) {
+    let id = &b.listing.id;
+    ui.push_id(("to sell", id), |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button("x")
+                    .on_hover_text("Take it off this list: you kept it, or didn't get it")
+                    .clicked()
+                {
+                    *used = Some(Used::Drop(id.clone()));
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    name(ui, &b.listing, &b.name);
+                });
+            });
+        });
+        ui.indent("price", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Bought for");
+                money(ui, icons, &b.paid, PRICE, None);
+                ui.label(RichText::new("should sell for about").color(MUTED));
+                money(ui, icons, &b.guess, MUTED, None);
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Sold for");
+                let before = price.clone();
+                let hint = "What you got for it: click to type it";
+                super::upgrade_watch::amount(ui, "flip-sold", &mut price, hint);
+                let set = Budget::parse(&price).is_some();
+                if price != before {
+                    *used = Some(Used::Typed(id.clone(), price));
+                }
+                if ui.add_enabled(set, egui::Button::new("Sold it")).clicked() {
+                    *used = Some(Used::Sold(id.clone()));
+                }
+            });
+        });
+    });
+}
+
+/// A flip done, in two lines: what it made, and the app's guess beside what
+/// it went for.
+fn done(ui: &mut Ui, s: &Sold, icons: &mut Icons, used: &mut Option<Used>) {
+    let b = &s.bought;
+    ui.push_id(("sold", &b.listing.id, s.at), |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button("x")
+                    .on_hover_text("Not sold after all: puts it back to sell")
+                    .clicked()
+                {
+                    *used = Some(Used::Unsold(b.listing.id.clone()));
+                }
+                ui.label(
+                    RichText::new(ago(unix_now().saturating_sub(s.at)))
+                        .small()
+                        .color(MUTED),
+                );
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    name(ui, &b.listing, &b.name);
+                });
+            });
+        });
+        ui.indent("made", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Bought for");
+                money(ui, icons, &b.paid, PRICE, None);
+                ui.label("sold for");
+                money(ui, icons, &s.got, PRICE, None);
+                if let Some(m) = &s.made {
+                    outcome(ui, icons, m);
+                }
+                ui.label(RichText::new("the app's guess was").color(MUTED));
+                money(ui, icons, &b.guess, MUTED, None);
+            });
+        });
+    });
 }
 
 /// A listing's own name and mods, for a hover.
@@ -645,8 +937,8 @@ fn mods(ui: &mut Ui, l: &FetchResult) {
 
 /// The item's picture and its name in its rarity's colour, the mods in a
 /// hover.
-fn name(ui: &mut Ui, f: &Find) {
-    let item = &f.listing.item;
+fn name(ui: &mut Ui, listing: &FetchResult, name: &str) {
+    let item = &listing.item;
     let rarity = item.rarity.as_deref().unwrap_or("Normal");
     let art = pricer_core::inventory::art(
         &item.name,
@@ -658,11 +950,11 @@ fn name(ui: &mut Ui, f: &Find) {
     }
     let colour = super::look::dress(&Rarity::from_text(rarity)).colour;
     ui.add(
-        egui::Label::new(RichText::new(&f.name).strong().color(colour))
+        egui::Label::new(RichText::new(name).strong().color(colour))
             .truncate()
             .sense(egui::Sense::hover()),
     )
-    .on_hover_ui(|ui| mods(ui, &f.listing));
+    .on_hover_ui(|ui| mods(ui, listing));
 }
 
 /// What to do with it, and what the others ask: what a find is judged by.
@@ -684,7 +976,7 @@ fn worth(ui: &mut Ui, f: &Find, icons: &mut Icons) {
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("The next cheapest ask").color(MUTED));
         for l in &f.others {
-            if let Some(p) = asks(l) {
+            if let Some(p) = Money::of(l) {
                 money(ui, icons, &p, MUTED, None).on_hover_ui(|ui| mods(ui, l));
             }
         }
@@ -706,19 +998,28 @@ fn row(ui: &mut Ui, f: &Find, icons: &mut Icons, used: &mut Option<Used>) {
                         .color(MUTED),
                 );
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    name(ui, f);
+                    name(ui, &f.listing, &f.name);
                 });
             });
         });
         ui.indent("worth", |ui| {
             worth(ui, f, icons);
-            if ui
-                .small_button(format!("See all {} like it", f.for_sale))
-                .on_hover_text("Open the search it was compared by on the trade site")
-                .clicked()
-            {
-                *used = Some(Used::Open(f.url.clone()));
-            }
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .small_button("I bought it")
+                    .on_hover_text("Keeps it under \"Yours to sell\", to say what it sold for")
+                    .clicked()
+                {
+                    *used = Some(Used::Bought(f.listing.id.clone()));
+                }
+                if ui
+                    .small_button(format!("See all {} like it", f.for_sale))
+                    .on_hover_text("Open the search it was compared by on the trade site")
+                    .clicked()
+                {
+                    *used = Some(Used::Open(f.url.clone()));
+                }
+            });
         });
     });
 }
@@ -873,7 +1174,7 @@ pub fn note(ui: &mut Ui, f: &mut FlipsTab, icons: &mut Icons) -> Option<Press> {
             }
         });
     });
-    ui.horizontal(|ui| name(ui, find));
+    ui.horizontal(|ui| name(ui, &find.listing, &find.name));
     worth(ui, find, icons);
     let found = ago(unix_now().saturating_sub(find.at));
     let more = match ids.len() - 1 {
@@ -1008,6 +1309,88 @@ mod tests {
         f.looked(watch, Ok(None));
         assert!(f.held.is_none());
         assert_eq!(f.watch.last, Some(ask.now), "the pace holds");
+    }
+
+    /// A listing priced in divines, with a mod to tell it by.
+    fn priced(id: &str, amount: f64) -> Value {
+        json!({
+            "id": id,
+            "item": {"name": "Horror Nail", "baseType": "Topaz Ring", "rarity": "Rare",
+                     "explicitMods": [{"description": format!("{id} to maximum Life")}]},
+            "listing": {"price": {"amount": amount, "currency": "divine"}},
+        })
+    }
+
+    /// The tab with the find `id`, bought for a divine.
+    fn with_bought(id: &str) -> FlipsTab {
+        let mut f = tab();
+        found(&mut f, id);
+        f.watch.finds[0].listing = serde_json::from_value(priced(id, 1.0)).unwrap();
+        f.bought(id);
+        f
+    }
+
+    #[test]
+    fn a_find_bought_waits_and_is_sold_for_the_price_beside_it() {
+        let mut f = with_bought("a");
+        assert!(f.watch.finds.is_empty());
+        let price = |f: &FlipsTab| f.price_of(&f.book.holding[0]);
+        assert_eq!(price(&f), "3 divine", "the app's guess");
+        f.typed.insert("a".into(), String::new());
+        f.sold("a");
+        assert!(f.book.sold.is_empty(), "no price, no sale");
+        f.typed.insert("a".into(), "2.5 divine".into());
+        // Other limits throw the finds away, not what was bought.
+        f.watch.settle("other limits", 9);
+        f.sold("a");
+        assert_eq!(f.book.sold[0].made.as_ref().unwrap().amount, 1.5);
+    }
+
+    /// One answer counts for both, whichever tab it is given in.
+    #[test]
+    fn a_flip_in_the_shop_is_asked_about_once() {
+        let left = |dir: &Path| {
+            let shops = json!({"shops": [{
+                "league": "L", "account": "Me#1", "instant_only": true,
+                "gone": [{"item": {"listing": priced("a", 4.0), "ask": 1.0, "since": 1},
+                          "last_seen": 1, "missed": 2}],
+            }]});
+            std::fs::write(dir.join(pricer_core::shop::FILE), shops.to_string()).unwrap();
+            let mut s = ShopTab::new(dir, true, false);
+            s.configure(Some("Me#1".into()), "L");
+            assert_eq!(s.gone().count(), 1);
+            s
+        };
+        let dir = tempfile::tempdir().unwrap();
+
+        // Told to the shop.
+        let (mut f, mut shop) = (with_bought("a"), left(dir.path()));
+        f.follow_shop(&mut shop, true);
+        assert_eq!(f.price_of(&f.book.holding[0]), "4 divine", "what it asks");
+        let sold = crate::phone::Press::Sold {
+            id: "a".into(),
+            sold: true,
+        };
+        shop.press(&sold).unwrap();
+        f.follow_shop(&mut shop, true);
+        assert_eq!(f.book.sold[0].made.as_ref().unwrap().amount, 3.0);
+
+        // Told here.
+        let (mut f, mut shop) = (with_bought("a"), left(dir.path()));
+        f.sold("a");
+        f.follow_shop(&mut shop, true);
+        assert_eq!(shop.gone().count(), 0);
+        assert_eq!(f.book.sold.len(), 1);
+
+        // Taken out of the shop is no sale.
+        let (mut f, mut shop) = (with_bought("a"), left(dir.path()));
+        let kept = crate::phone::Press::Sold {
+            id: "a".into(),
+            sold: false,
+        };
+        shop.press(&kept).unwrap();
+        f.follow_shop(&mut shop, true);
+        assert_eq!(f.book.holding.len(), 1);
     }
 
     /// Audit (2026-12-26): after a change of league the old league's rates

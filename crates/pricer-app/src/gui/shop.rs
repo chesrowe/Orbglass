@@ -28,7 +28,7 @@ use eframe::egui::{self, RichText, Ui};
 use pricer_core::item::Rarity;
 use pricer_core::price::{Money, age_text};
 use pricer_core::shop::{self, Gone, Item, Judged, Reading, Shop, Shops, Verdict, Worth};
-use pricer_core::trade::FetchResult;
+use pricer_core::trade::{FetchResult, FetchedItem};
 use pricer_net::NetError;
 use pricer_net::pricer::ShopQuote;
 use serde_json::{Value, json};
@@ -101,6 +101,9 @@ pub struct ShopTab {
     /// When the phone page last asked for a reading, until all is priced:
     /// the shop is then read and priced with the tab not on screen.
     unseen: Option<Instant>,
+    /// Items the user said sold, with their asking prices, since
+    /// [`Self::take_sold`]: the Flips tab may have bought one.
+    sold: Vec<(FetchedItem, Money)>,
     pub pause: Duration,
     /// Whether items are priced by themselves (`shop_auto_price`, from the
     /// app each frame), or only the one pressed for.
@@ -151,6 +154,7 @@ impl ShopTab {
             making_way: false,
             skip: HashMap::new(),
             unseen: None,
+            sold: Vec::new(),
             pause: if stand_in { Duration::ZERO } else { PAUSE },
             auto: true,
             may_ask: !scripted || stand_in,
@@ -322,18 +326,63 @@ impl ShopTab {
                 Ok(())
             }
             Press::Sold { id, sold } => {
-                let shop = self.shop_mut().filter(|s| {
-                    // Answered on the PC meanwhile, or another account's.
-                    s.gone.iter().any(|g| g.item.listing.id == *id)
-                });
-                let Some(shop) = shop else {
+                // Answered on the PC meanwhile, or another account's.
+                if !self.answer(id, *sold) {
                     return Err("That item isn't asked about any more.".into());
-                };
-                shop.answer(id, *sold);
-                self.save();
+                }
                 Ok(())
             }
         }
+    }
+
+    /// The user's answer about an item that left the shop. Whether it was
+    /// still asked about.
+    fn answer(&mut self, id: &str, sold: bool) -> bool {
+        let Some(shop) = self.shop_mut() else {
+            return false;
+        };
+        let Some(gone) = shop.gone.iter().find(|g| g.item.listing.id == id) else {
+            return false;
+        };
+        let listing = &gone.item.listing;
+        // An instant buyout sells for just what it asks.
+        let price = Money::of(listing);
+        let told = price.filter(|_| sold).map(|p| (listing.item.clone(), p));
+        shop.answer(id, sold);
+        self.sold.extend(told);
+        self.save();
+        true
+    }
+
+    /// What the user said sold since the last call.
+    pub fn take_sold(&mut self) -> Vec<(FetchedItem, Money)> {
+        std::mem::take(&mut self.sold)
+    }
+
+    /// The items asked about, in the order [`Self::sold_elsewhere`] counts.
+    pub fn gone(&self) -> impl Iterator<Item = &FetchedItem> {
+        let gone = self.shop().into_iter().flat_map(|s| &s.gone);
+        gone.map(|g| &g.item.listing.item)
+    }
+
+    /// The `at`th item asked about sold: the user said so in the Flips tab.
+    pub fn sold_elsewhere(&mut self, at: usize) {
+        let gone = self.shop().and_then(|s| s.gone.get(at));
+        if let Some(id) = gone.map(|g| g.item.listing.id.clone()) {
+            self.answer(&id, true);
+        }
+    }
+
+    /// What the shop asks, or asked, for `item`.
+    pub fn asks(&self, item: &FetchedItem) -> Option<Money> {
+        let shop = self.shop()?;
+        let left = shop.gone.iter().map(|g| &g.item);
+        let own = shop
+            .items
+            .iter()
+            .chain(left)
+            .find(|i| shop::same_thing(&i.listing.item, item))?;
+        Money::of(&own.listing)
     }
 
     /// A pressed button is one reading now, unless a wait is on.
@@ -635,10 +684,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
         }
         Some(Used::Open(url)) => return Some(MarketUse::Open(url)),
         Some(Used::Answer(id, sold)) => {
-            if let Some(shop) = s.shop_mut() {
-                shop.answer(&id, sold);
-            }
-            s.save();
+            s.answer(&id, sold);
         }
         None => {}
     }

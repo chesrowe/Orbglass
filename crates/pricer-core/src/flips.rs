@@ -634,10 +634,7 @@ pub struct Find {
 
 impl Find {
     pub fn price(&self) -> Option<Money> {
-        self.listing.listing.price.as_ref().map(|p| Money {
-            amount: p.amount,
-            currency: p.currency.clone(),
-        })
+        Money::of(&self.listing)
     }
 }
 
@@ -811,6 +808,14 @@ pub fn judge_rare(
     )
 }
 
+/// Where the last look was made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Market {
+    /// The league itself, also when the setting says "the current one".
+    pub league: String,
+    pub rates: Rates,
+}
+
 /// What is kept between runs: without it a restart (the app updates itself)
 /// would look for everything again, and tell again of what it told.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -830,6 +835,9 @@ pub struct Watch {
     /// Listing id -> when it was told of.
     told: BTreeMap<String, u64>,
     pub finds: Vec<Find>,
+    /// The league looked in and its rates, as of the last look: what a sale
+    /// is reckoned by (`crate::flip_book`).
+    pub market: Option<Market>,
     /// When the last look was (unix seconds), and how many there were.
     pub last: Option<u64>,
     pub looks: u64,
@@ -848,6 +856,7 @@ impl Watch {
             *self = Watch {
                 asked: asked.to_owned(),
                 last: self.last,
+                market: self.market.take(),
                 ..Watch::default()
             };
         }

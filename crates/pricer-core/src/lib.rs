@@ -28,6 +28,7 @@ pub mod estimate;
 pub mod evolution;
 pub mod filler;
 pub mod find;
+pub mod flip_book;
 pub mod flips;
 pub mod free_search;
 pub mod game_data;

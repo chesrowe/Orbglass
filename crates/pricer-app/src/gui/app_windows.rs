@@ -280,6 +280,8 @@ impl App {
         }
         let config = self.config();
         self.market.flips.use_settings(&config);
+        let shown = self.market.shows_flips();
+        self.market.flips.follow_shop(&mut self.market.shop, shown);
         let scripted = self.preview.is_some() || self.harness.is_some();
         // Only while the game runs: nobody can buy anything before, and a
         // scripted run has no game.

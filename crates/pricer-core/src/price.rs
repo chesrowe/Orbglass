@@ -109,6 +109,16 @@ pub struct Money {
     pub currency: String,
 }
 
+impl Money {
+    /// A listing's price as its seller wrote it.
+    pub fn of(listing: &FetchResult) -> Option<Money> {
+        listing.listing.price.as_ref().map(|p| Money {
+            amount: p.amount,
+            currency: p.currency.clone(),
+        })
+    }
+}
+
 impl fmt::Display for Money {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
