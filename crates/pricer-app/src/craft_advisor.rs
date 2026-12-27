@@ -34,11 +34,13 @@ use pricer_core::upgrade_watch::Budget;
 use pricer_core::{ParsedItem, craft::priced};
 
 /// How many real prices the answer for a base rests on at most. Each is a
-/// whole price check: more would keep the trade site's limits busy for
-/// little, since after six every result that matters has one near it.
-const CHECKS: usize = 6;
+/// whole price check, against limits that hold for all the player does. It
+/// was six until a friend who kept running into them (2026-12-27) had each
+/// item use four or more; after three the best results, which most of the
+/// money comes from, have one near them.
+const CHECKS: usize = 3;
 /// How long prices are believed, the currencies' and the items'.
-const FRESH: Duration = Duration::from_secs(3600);
+pub(crate) const FRESH: Duration = Duration::from_secs(3600);
 /// After a failure that names no wait of its own.
 pub(crate) const DOWN_WAIT: Duration = Duration::from_secs(60);
 
@@ -538,10 +540,13 @@ impl Advisor {
     /// against it), then those the answer hangs on.
     fn next_price(&self) -> Option<(f64, CraftItem)> {
         let (b, a) = (self.item.as_ref()?, self.answer.as_ref()?);
-        if !b.own_asked {
+        // Each step of a craft brings the item back changed, and each new
+        // base brings another: not one search each, but one for an item
+        // worth clearly more or less than any priced within the hour.
+        if !b.own_asked && !self.market().knows(a.score) {
             return Some((a.score, b.session.item.clone()));
         }
-        if self.checks() >= CHECKS {
+        if self.market().searches() >= CHECKS {
             return None;
         }
         a.to_price.clone()
@@ -860,6 +865,36 @@ pub(crate) mod tests {
         assert!(got.sell.is_none() && got.crafts[0].profit > 0.0);
         assert_eq!(got.crafts[0].uses, ["Exalted Orb"]);
         assert_eq!(a.state()["answer"]["crafts"][0]["name"], "Exalted Orb");
+    }
+
+    /// Every step of a craft brings the item back, and every base after it
+    /// another much like the first: a friend of Ches's (2026-12-27) had a
+    /// search made for each.
+    #[test]
+    fn items_like_one_priced_within_the_hour_take_no_search() {
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        let mut searches = 0;
+        let mut price_all = |a: &mut Advisor| {
+            settle(a, &kit);
+            while let Some(Ask::Price(n, _)) = a.ask(&kit) {
+                searches += 1;
+                // Nobody selling one is an answer that took a search too.
+                a.price_answered(n, Ok((searches % 2 == 1).then_some(5.0)));
+                settle(a, &kit);
+            }
+            searches
+        };
+        let first = price_all(&mut a);
+        assert!((1..=CHECKS).contains(&first), "{first}");
+        // The same steps again on ten more rings.
+        for _ in 0..10 {
+            let ring = a.found().unwrap().clone();
+            a.put_away();
+            a.bring(ring);
+            assert_eq!(price_all(&mut a), first);
+        }
+        assert!(a.answer.is_some());
     }
 
     /// While it says to sell, the best craft is the first of the other ways:

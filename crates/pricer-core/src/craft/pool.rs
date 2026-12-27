@@ -83,8 +83,10 @@ pub struct ItemMod {
     pub forge: Option<super::forge::Mark>,
 }
 
-/// Affix slots: magic items have one of each, rare items three (the
-/// game's limits for gear; jewels and others aren't simulated).
+/// Affix slots before the item's own changes ([`super::orbs::Allowed`]):
+/// magic items have one of each, rare items three (the game's limits for
+/// gear; jewels and others aren't simulated). What a given item has room
+/// for is [`super::orbs::CraftItem::slots`].
 pub fn slots(rare: bool) -> usize {
     if rare { 3 } else { 1 }
 }
@@ -142,16 +144,18 @@ fn same_kind(a: &ModDef, b: &ModDef) -> bool {
 
 /// The entries of `pool` that could be added to an item with `mods`: at
 /// most `item_level`, at least `min_level` (as [`at_least`] has it), with a
-/// free slot of their affix, and of no family the item already has.
+/// free slot of their affix (`slots`: how many prefixes and suffixes the item
+/// holds), and of no family the item already has.
 pub fn addable<'a>(
     pool: &[Entry<'a>],
     item_level: u32,
     min_level: u32,
-    rare: bool,
+    slots: [usize; 2],
     mods: &[ItemMod],
 ) -> Vec<Entry<'a>> {
-    let free = |a: Affix| mods.iter().filter(|m| m.affix == a).count() < slots(rare);
-    let (prefix, suffix) = (free(Affix::Prefix), free(Affix::Suffix));
+    let free = |a: Affix, most| mods.iter().filter(|m| m.affix == a).count() < most;
+    let prefix = free(Affix::Prefix, slots[0]);
+    let suffix = free(Affix::Suffix, slots[1]);
     let fit = pool
         .iter()
         .filter(|e| {
@@ -302,19 +306,19 @@ mod tests {
         let (data, coe) = data();
         let (pool, _) = pool_for(&data, &coe, &data.bases[0]);
         assert_eq!(
-            ids(&addable(&pool, 75, 0, true, &[])),
+            ids(&addable(&pool, 75, 0, [3, 3], &[])),
             ["Life1", "Mana5", "Fire1"]
         );
         // A Minimum Modifier Level leaves out life's low tier, but never a
         // whole type: mana and fire resistance have nothing that high, so
         // their highest tier can still roll (the game's own words).
         assert_eq!(
-            ids(&addable(&pool, 82, 50, true, &[])),
+            ids(&addable(&pool, 82, 50, [3, 3], &[])),
             ["Life8", "Mana5", "Fire1"]
         );
         // On an item too low for the high tier, life's low one is its best.
         assert_eq!(
-            ids(&addable(&pool, 75, 50, true, &[])),
+            ids(&addable(&pool, 75, 50, [3, 3], &[])),
             ["Life1", "Mana5", "Fire1"]
         );
         let has_life = ItemMod {
@@ -336,14 +340,14 @@ mod tests {
                 &pool,
                 75,
                 0,
-                false,
+                [1, 1],
                 std::slice::from_ref(&has_life)
             )),
             ["Fire1"]
         );
         // Rare: life's family is taken, mana still fits.
         assert_eq!(
-            ids(&addable(&pool, 75, 0, true, &[has_life])),
+            ids(&addable(&pool, 75, 0, [3, 3], &[has_life])),
             ["Mana5", "Fire1"]
         );
     }
@@ -352,7 +356,7 @@ mod tests {
     fn chances_and_picks_follow_the_weights() {
         let (data, coe) = data();
         let (pool, _) = pool_for(&data, &coe, &data.bases[0]);
-        let entries = addable(&pool, 75, 0, true, &[]);
+        let entries = addable(&pool, 75, 0, [3, 3], &[]);
         let rounded: Vec<f64> = chances(&entries)
             .iter()
             .map(|c| (c * 100.0).round() / 100.0)

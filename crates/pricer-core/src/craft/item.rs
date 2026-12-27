@@ -5,7 +5,7 @@
 use super::coe::CoeData;
 use super::desc::{Descriptions, Value};
 use super::forge::Mark;
-use super::orbs::{CraftItem, Rarity, Sockets};
+use super::orbs::{Allowed, CraftItem, Rarity, Sockets};
 use super::pool::{self, Entry, ItemMod};
 use super::{Affix, BaseDef, CraftData, ModDef};
 use crate::item::{self, ModKind, ParsedItem, ParsedMod};
@@ -139,9 +139,19 @@ pub fn from_parsed<'a>(
             added_sockets: 0,
             sockets: sockets_of(item),
             unique_lines: Vec::new(),
+            allowed: allowed_on(item, base),
         },
         base,
     ))
+}
+
+/// How many more or fewer modifiers its implicit ones allow it. By its own
+/// lines, so a base a patch brings is right too; an item made up here (a new
+/// base) has none, and goes by the base.
+fn allowed_on(item: &ParsedItem, base: &BaseDef) -> Allowed {
+    let implicit = item.mods.iter().filter(|m| m.kind == ModKind::Implicit);
+    Allowed::of_lines(implicit.flat_map(|m| m.lines.iter().map(|l| l.text.as_str())))
+        .unwrap_or_else(|| Allowed::of_base(&base.name))
 }
 
 /// The copy's rune sockets and what's in them, as worked out from its
@@ -620,6 +630,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         let text = copy_text(copied, &item);
         assert!(
@@ -651,6 +662,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         let text = copy_text(copied, &item);
         assert_eq!(
@@ -700,6 +712,7 @@ mod tests {
             added_sockets: 0,
             sockets: sockets_of(&parsed),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         assert_eq!(item.socket_count(), 3);
         let same = copy_text(copied, &item);
@@ -752,6 +765,7 @@ mod tests {
             added_sockets: 0,
             sockets: sockets_of(&parsed),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         // As if it were a helmet: one socket, a Soul Core of Tacati.
         item.sockets.own = 1;
@@ -798,6 +812,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         let text = copy_text(copied, &item);
         assert!(
@@ -880,6 +895,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            allowed: Default::default(),
         };
         let text = copy_text(copied, &normal);
         assert!(text.starts_with("Item Class: Rings\nRarity: Normal\nIron Ring\n"));

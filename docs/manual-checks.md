@@ -925,9 +925,12 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       Not automated: needs a person crafting in game.
 - [ ] (Harness, `craft_price`, `craft_price_seeded`) Prices: the panel's price shows as the
       item's "As found" without a search of its own; after an
-      Augmentation the crafted item is priced by one trade search once it
-      rests; Undo and the same mod again ask nothing more. Needs the
+      Augmentation nothing is searched until "Look up the price" is
+      pressed; Undo and the same mod again ask nothing more. Needs the
       game's files.
+- [ ] In game: with "What should I do?" open, a Rare item with "-1 Prefix
+      Modifier allowed" (a Gloam Ring, a Lament Amulet) that is full isn't
+      told to use an Exalted Orb. Not automated: needs such an item.
 - [ ] On real weapons and armour, a crafted item's worked-out damage,
       attack speed and defences match what the game shows after the same
       craft (within a point or so: the base is taken back out of the

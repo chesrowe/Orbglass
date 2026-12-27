@@ -99,6 +99,95 @@ mod tests {
     use crate::craft::orbs::Rarity;
     use crate::craft::{Affix, StatRange, desc};
 
+    /// An item of `base` as the game copies it, with these implicit lines
+    /// and modifiers of the advisor's test kit.
+    fn copy(base: &str, implicit: &str, prefixes: &[&str], suffixes: &[&str]) -> ParsedItem {
+        let mut text = format!(
+            "Item Class: Amulets\nRarity: Rare\nDoom Idol\n{base}\n--------\nItem Level: 80\n\
+             --------\n{{ Implicit Modifier }}\n{implicit}\n--------\n"
+        );
+        for (side, names) in [("Prefix", prefixes), ("Suffix", suffixes)] {
+            for name in names {
+                let words = match *name {
+                    "Life1" => "to maximum Life",
+                    "Mana1" => "to maximum Mana",
+                    "Thorns1" => "Thorns",
+                    "Light1" => "increased Light Radius",
+                    "Regen1" => "Life Regeneration",
+                    "Chaos1" => "to Chaos Resistance",
+                    _ => "Life gained on Kill",
+                };
+                text += &format!("{{ {side} Modifier \"{name}\" (Tier: 1) }}\n+15 {words}\n");
+            }
+        }
+        crate::parse::parse(&text).expect("parses")
+    }
+
+    fn amulets(base: &str) -> Kit {
+        let all = [
+            "Life1", "Mana1", "Thorns1", "Light1", "Regen1", "Chaos1", "Kill1",
+        ];
+        let mut kit = crate::craft::advisor::tests::kit(&all.map(|m| (m, 100)));
+        kit.data.bases[0].name = base.into();
+        kit
+    }
+
+    /// A friend's craft (2026-12-27): with "-1 Prefix Modifier allowed" an
+    /// amulet with two prefixes and three suffixes is full, and the advisor
+    /// still said to use a Greater Exalted Orb on it.
+    #[test]
+    fn an_item_that_allows_a_prefix_less_is_full_with_five_modifiers() {
+        use crate::craft::orbs::{Orb, OrbKind, Tier};
+        let exalted = Orb::new(OrbKind::Exalted, Tier::Normal);
+        let kit = amulets("Lament Amulet");
+        let less = "-1 Prefix Modifier allowed (implicit)";
+        let suffixes = ["Light1", "Regen1", "Chaos1"];
+        let full = copy("Lament Amulet", less, &["Life1", "Mana1"], &suffixes);
+        let (s, pool) = kit.open(&full).unwrap();
+        assert_eq!(s.item.mods.len(), 5);
+        assert_eq!(
+            s.item.refuses(exalted, &kit.data).as_deref(),
+            Some("The item has no room for another modifier")
+        );
+        // A prefix may go, and then there is room for one again.
+        let (s, _) = kit
+            .open(&copy("Lament Amulet", less, &["Life1"], &suffixes))
+            .unwrap();
+        assert_eq!(s.item.refuses(exalted, &kit.data), None);
+        // Nor is it what the advisor says to do.
+        let costs = crate::craft::advisor::tests::costs(&[("Exalted Orb", 0.001)]);
+        let bench = crate::craft::advisor::Bench::new(&kit, &s, &pool);
+        let (full, _) = kit.open(&full).unwrap();
+        let market = Default::default();
+        let tried = |s: &Session| {
+            crate::craft::advisor::advise(&bench, s, &costs, &market, 100.0, 1, &|| false)
+                .unwrap()
+                .crafts
+                .len()
+        };
+        assert_eq!(tried(&full), 0);
+        assert!(tried(&s) > 0, "only the full one has nothing to do");
+    }
+
+    /// The same change to the other side, and one that gives room. A base the
+    /// app has never heard of goes by its own lines.
+    #[test]
+    fn suffixes_and_added_room_count_too() {
+        let kit = amulets("Some New Amulet");
+        let slots = |implicit: &str| {
+            let (s, _) = kit
+                .open(&copy("Some New Amulet", implicit, &["Life1"], &["Light1"]))
+                .unwrap();
+            [Affix::Prefix, Affix::Suffix].map(|a| s.item.slots(a))
+        };
+        assert_eq!(slots("+10 to maximum Life (implicit)"), [3, 3]);
+        assert_eq!(slots("-1 Suffix Modifier allowed (implicit)"), [3, 2]);
+        assert_eq!(
+            slots("+2 Prefix Modifiers allowed (implicit)\n-2 Suffix Modifiers allowed (implicit)"),
+            [5, 1]
+        );
+    }
+
     #[test]
     fn a_checked_magic_ring_opens_with_its_mod_matched() {
         let strength = |id: &str, name: &str, level, min, max| ModDef {

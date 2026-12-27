@@ -12,6 +12,7 @@
 //! Nothing here draws or touches the network, so its rules are tested on
 //! any system.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,7 +28,7 @@ use pricer_core::price::{Money, Rates};
 use pricer_core::shop::Worth;
 use pricer_core::{ParsedItem, craft::pool};
 
-use crate::craft_advisor::{Ask, DOWN_WAIT, Follow, Priced, Refused, shown};
+use crate::craft_advisor::{Ask, DOWN_WAIT, FRESH, Follow, Priced, Refused, shown};
 
 /// Bases are bought at the endgame's usual level when the player names none.
 const LEVEL: u32 = 82;
@@ -177,6 +178,18 @@ impl Drop for Working {
     }
 }
 
+/// What the trade site has said within the hour, so that taking a modifier
+/// out and putting it back, or making the same again, costs no search. A
+/// friend of Ches's ran into the site's limits crafting (2026-12-27).
+#[derive(Debug, Clone, Default)]
+struct Known {
+    /// What buying one costs (`None`: nobody sells one), by base and
+    /// modifiers. Not by item level: nobody buying a finished item minds it.
+    bought: HashMap<(String, Vec<String>), (Option<f64>, Instant)>,
+    /// What a Normal base costs, by its item level.
+    bases: HashMap<(String, u32), (f64, Instant)>,
+}
+
 /// What buying one costs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Buy {
@@ -213,6 +226,10 @@ pub struct Maker {
     base_cost: Option<f64>,
     base_asked: Option<u64>,
     pub buy: Buy,
+    known: Known,
+    /// The goal is still being put together: nothing is searched for before
+    /// this, or each modifier added would take a search of its own.
+    rests: Option<Instant>,
     count: u64,
     not_before: Option<Instant>,
     pause: Duration,
@@ -244,6 +261,8 @@ impl Maker {
             base_cost: None,
             base_asked: None,
             buy: Buy::NotAsked,
+            known: Known::default(),
+            rests: None,
             count: 0,
             not_before: None,
             pause,
@@ -274,6 +293,7 @@ impl Maker {
     pub fn start_over(&mut self) {
         let (pause, open) = (self.pause, self.open);
         let priced = self.priced.take();
+        let known = std::mem::take(&mut self.known);
         // The wait the trade site asked for outlives what was asked, and
         // the currencies' prices on their way still come.
         let wait = self.not_before;
@@ -281,6 +301,7 @@ impl Maker {
         *self = Maker {
             open,
             priced,
+            known,
             not_before: wait,
             costs_asked,
             count: self.count,
@@ -293,9 +314,25 @@ impl Maker {
         self.picks.clear();
         self.not_copied.clear();
         self.hand = None;
-        self.base_cost = None;
-        self.base_asked = None;
+        self.base_changed();
         self.goal_changed();
+    }
+
+    /// Another base, or the same at another level: its price is another too,
+    /// and one still on its way says nothing about it.
+    fn base_changed(&mut self) {
+        self.base_asked = None;
+        self.base_cost = self.base.as_ref().and_then(|b| {
+            let (cost, at) = self.known.bases.get(&(b.name.clone(), self.item_level))?;
+            (at.elapsed() < FRESH).then_some(*cost)
+        });
+    }
+
+    /// What buying one is remembered by.
+    fn wanted(&self) -> Option<(String, Vec<String>)> {
+        let mut picks = self.picks.clone();
+        picks.sort();
+        Some((self.base.as_ref()?.name.clone(), picks))
     }
 
     /// The item level it should have (the box, or the item on its way).
@@ -304,17 +341,20 @@ impl Maker {
             return;
         }
         self.item_level = level;
-        // Its base is priced at this level: the price of another, or one
-        // still on its way, says nothing about it.
-        self.base_cost = None;
-        self.base_asked = None;
+        self.base_changed();
         self.goal_changed();
     }
 
     /// The modifiers or the item level were changed.
     pub fn goal_changed(&mut self) {
         self.plans = None;
-        self.buy = Buy::NotAsked;
+        self.buy = self
+            .wanted()
+            .and_then(|w| self.known.bought.get(&w))
+            .filter(|(_, at)| at.elapsed() < FRESH)
+            .map_or(Buy::NotAsked, |(price, _)| Buy::Found(*price));
+        // A third of the wait between two searches: ten seconds.
+        self.rests = Some(Instant::now() + self.pause / 3);
         self.shown = 0;
         self.answer = None;
         self.changed();
@@ -489,6 +529,11 @@ impl Maker {
         }
         self.picks = picks;
         self.not_copied = lost;
+        // Known already, perhaps; and it came whole, so nothing is waited
+        // for.
+        self.base_changed();
+        self.goal_changed();
+        self.rests = None;
         if self.picks.is_empty() && self.not_copied.is_empty() {
             // Nothing to copy: a base to start from.
             self.hand = Some(session);
@@ -509,8 +554,10 @@ impl Maker {
             let blank = Session::new(making::blank(&base, self.item_level), base);
             return Some(Ask::Costs(making::currencies(kit, &blank)));
         }
-        // One search at a time, and none for a goal still being put
-        // together: nothing is out while the sums run either.
+        if self.rests.is_some_and(|t| Instant::now() < t) {
+            return None;
+        }
+        // One search at a time, and nothing is out while the sums run either.
         if self.base_asked.is_some() || matches!(self.buy, Buy::Asking(_)) || self.working() {
             return None;
         }
@@ -544,8 +591,10 @@ impl Maker {
                         && self.answer.as_ref().is_none_or(|a| a.cannot.is_none()))))
     }
 
+    /// How long until it may ask again, to be woken then.
     pub fn wake(&self) -> Option<Duration> {
-        self.not_before?.checked_duration_since(Instant::now())
+        let next = self.not_before.max(self.rests)?;
+        next.checked_duration_since(Instant::now())
     }
 
     pub fn costs_answered(&mut self, result: Result<(Costs, Rates), Refused>) {
@@ -604,6 +653,10 @@ impl Maker {
             self.base_asked = None;
             let cost = cost.unwrap_or(PLAIN_BASE).max(PLAIN_BASE);
             self.base_cost = Some(cost);
+            if let Some(b) = &self.base {
+                let key = (b.name.clone(), self.item_level);
+                self.known.bases.insert(key, (cost, Instant::now()));
+            }
             // The plans hang on it, but for the price already taken.
             if (cost - PLAIN_BASE).abs() > 0.05 {
                 self.plans = None;
@@ -611,6 +664,9 @@ impl Maker {
             }
         } else {
             self.buy = Buy::Found(cost);
+            if let Some(w) = self.wanted() {
+                self.known.bought.insert(w, (cost, Instant::now()));
+            }
         }
     }
 
@@ -742,6 +798,61 @@ mod tests {
             worthless: false,
             basis: String::new(),
         }
+    }
+
+    /// A modifier taken out and put back, or the same thing made once more,
+    /// is priced from what the trade site said the first time; and a goal
+    /// still being put together isn't searched for at every modifier added.
+    #[test]
+    fn what_was_searched_for_is_not_searched_for_again() {
+        let kit = kit();
+        let mut m = Maker::new(Duration::ZERO);
+        m.open = true;
+        m.bring(ring(80, CHAOS));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))));
+        m.costs_answered(Ok((costs(), rates())));
+        let searches = |m: &mut Maker| {
+            let mut n = 0;
+            loop {
+                settle(m, &kit);
+                let Some(Ask::Buy(id, _) | Ask::Price(id, _)) = m.ask(&kit) else {
+                    return n;
+                };
+                m.price_answered(id, Ok(Some(worth(30.0))));
+                n += 1;
+            }
+        };
+        assert_eq!(searches(&mut m), 2, "one to buy, and the base");
+        let picks = std::mem::take(&mut m.picks);
+        m.goal_changed();
+        m.picks = picks;
+        m.goal_changed();
+        assert_eq!(searches(&mut m), 0);
+        assert_eq!(m.buy, Buy::Found(Some(30.0)));
+        m.start_over();
+        m.bring(ring(80, CHAOS));
+        assert_eq!(searches(&mut m), 0);
+        assert_eq!(
+            (m.buy.clone(), m.base_cost),
+            (Buy::Found(Some(30.0)), Some(30.0))
+        );
+
+        // Against the real site: brought whole, it is asked at once; picked
+        // by hand, only once it has rested.
+        m.known = Known::default();
+        m.pause = Duration::from_secs(30);
+        m.not_before = None;
+        m.goal_changed();
+        settle(&mut m, &kit);
+        assert_eq!(m.ask(&kit), None);
+        assert!(m.wake().is_some());
+        m.start_over();
+        m.known = Known::default();
+        m.not_before = None;
+        m.bring(ring(80, CHAOS));
+        settle(&mut m, &kit);
+        assert!(matches!(m.ask(&kit), Some(Ask::Buy(..))));
     }
 
     /// Each base has essences and bones of its own: prices asked for one

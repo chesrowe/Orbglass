@@ -1,5 +1,5 @@
 {
-  "about": "The crafting simulator's prices, when the panel had none (a magic ring waits for Search): the simulator prices the item as found once it rests, then the crafted item after an Augmentation; each state only once (Undo asks nothing more).",
+  "about": "The crafting simulator's prices, when the panel had none (a magic ring waits for Search): the simulator asks nothing by itself; Look up the price prices the item as found, then the crafted item after an Augmentation; each state only once (Undo asks nothing more).",
   "needs": ["game"],
   "steps": [
     {"price": "../../fixtures/items/craft_magic_iron_ring.txt"},
@@ -8,6 +8,10 @@
     {"click": "Craft"},
     {"wait": "ready"},
     {"expect_state": {"path": "/craft/price/now", "equals": "untouched"}},
+    {"wait_ms": 3000},
+    {"expect_state": {"path": "/craft/price/asked", "equals": 0}},
+    {"click": "Look up the price"},
+    {"wait": "ready"},
     {"expect_state": {"path": "/craft/price/found/matching", "exists": true}},
     {"expect_state": {"path": "/craft/price/asked", "equals": 1}},
     {"expect_text": "As found"},
@@ -17,6 +21,10 @@
     {"click": {"label": "Add", "nth": 0}},
     {"expect_state": {"path": "/craft/session/ask", "equals": "Orb"}},
     {"expect_state": {"path": "/craft/price/now", "equals": "waiting"}},
+    {"wait_ms": 3000},
+    {"expect_state": {"path": "/craft/price/asked", "equals": 1}},
+    {"click": "Look up the price"},
+    {"wait": "ready"},
     {"expect_state": {"path": "/craft/price/now/matching", "exists": true}},
     {"expect_state": {"path": "/craft/price/asked", "equals": 2}},
     {"expect_requests": {"method": "POST", "path": "/search", "min": 2}},

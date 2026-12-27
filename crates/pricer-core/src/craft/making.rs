@@ -177,9 +177,13 @@ impl Goal {
         }
         for side in [Affix::Prefix, Affix::Suffix] {
             let here: Vec<&Wanted> = self.wanted.iter().filter(|w| w.affix == side).collect();
-            if here.len() > pool::slots(true) {
+            let most = orbs::Allowed::of_base(&self.base.name).slots(side, Rarity::Rare);
+            if here.len() > most {
                 let word = side.label().to_lowercase();
-                return Some(format!("An item has three {word} modifiers at most"));
+                return Some(match most {
+                    3 => format!("An item has three {word} modifiers at most"),
+                    n => format!("How many {word} modifiers a {} holds: {n}", self.base.name),
+                });
             }
         }
         for (i, w) in self.wanted.iter().enumerate() {
@@ -282,6 +286,7 @@ pub fn blank(base: &BaseDef, item_level: u32) -> CraftItem {
         added_sockets: 0,
         sockets: orbs::Sockets::default(),
         unique_lines: Vec::new(),
+        allowed: orbs::Allowed::of_base(&base.name),
     }
 }
 

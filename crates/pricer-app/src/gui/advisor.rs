@@ -241,7 +241,10 @@ fn left(
         1 => "Priced from 1 real trade search.".to_owned(),
         n => format!("Priced from {n} real trade searches."),
     };
-    ui.label(RichText::new(checks).color(PRICE));
+    ui.label(RichText::new(checks).color(PRICE)).on_hover_text(
+        "Only what the item sells for is searched for. Orbs, essences and omens use the currency \
+         exchange's prices from poe.ninja, updated every hour, and take no trade searches.",
+    );
     if pricing {
         ui.horizontal_wrapped(|ui| {
             ui.spinner();
@@ -315,9 +318,9 @@ fn mods(
     item: &CraftItem,
     kit: &Kit,
     entries: &[pricer_core::craft::pool::Entry],
-    (_, _, room): (usize, usize, usize),
+    slots: [(usize, usize); 2],
 ) {
-    for side in [Affix::Prefix, Affix::Suffix] {
+    for (side, (_, room)) in [Affix::Prefix, Affix::Suffix].into_iter().zip(slots) {
         let word = side.label();
         let here = item.mods.iter().filter(|m| m.affix == side);
         for m in here.clone() {
