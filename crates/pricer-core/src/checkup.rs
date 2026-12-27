@@ -1159,23 +1159,37 @@ pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
 /// item is known by its own name, so not a unique: a second one, bought
 /// without the rune, is a fair change.
 fn runes_taken_out(before: &Facts, after: &Facts) -> Vec<String> {
+    // The fewest of the rune in any slot that wears the item. The same weapon
+    // is often in both weapon sets, and a change to one of the two is still a
+    // change to the one item: looking for a slot that kept the rune would let
+    // it through. Two magic items alike of which only one had the rune can't
+    // be told apart, so nothing is said of them (the fewest was none).
+    let fewest = |facts: &Facts, item: &SlotFact, rune: &str| {
+        facts
+            .slots
+            .iter()
+            .filter(|s| s.name == item.name && s.base == item.base)
+            .map(|s| s.runes.iter().filter(|r| *r == rune).count())
+            .min()
+    };
     let mut out = Vec::new();
     for had in before
         .slots
         .iter()
         .filter(|s| !s.unique && s.name.is_some())
     {
-        let same = |s: &&SlotFact| s.name == had.name && s.base == had.base;
-        // Two alike (magic items) can't be told apart: any with the rune is
-        // it.
-        let now: Vec<&SlotFact> = after.slots.iter().filter(same).collect();
-        let bound = had.runes.iter().filter(|r| crate::socketables::is_bound(r));
-        for rune in bound {
-            if !now.is_empty() && !now.iter().any(|s| s.runes.contains(rune)) {
+        for rune in had.runes.iter().filter(|r| crate::socketables::is_bound(r)) {
+            // Not worn any more: taking an item off is always allowed.
+            let Some(now) = fewest(after, had, rune) else {
+                continue;
+            };
+            if fewest(before, had, rune).is_some_and(|then| now < then) {
                 let item = had.name.as_deref().unwrap_or_default();
-                out.push(format!(
-                    "{rune} in {item} can never be taken out or replaced"
-                ));
+                let line = format!("{rune} in {item} can never be taken out or replaced");
+                // Once, for an item in both weapon sets.
+                if !out.contains(&line) {
+                    out.push(line);
+                }
             }
         }
     }
@@ -1361,6 +1375,28 @@ mod tests {
         };
         assert!(not_allowed(&before, &with(moved)).is_empty());
         assert!(not_allowed(&before, &with(worn("Helmet"))).is_empty());
+        // The same dagger in both weapon sets, changed in one of them: said
+        // once. Taken out of one set, it is still the same dagger.
+        let both = |first: &str, second: &str| Facts {
+            slots: vec![
+                dagger(first),
+                SlotFact {
+                    slot: "Weapon 1 Swap".into(),
+                    ..dagger(second)
+                },
+            ],
+            ..sound()
+        };
+        let before_both = both("Astrid's Creativity", "Astrid's Creativity");
+        assert_eq!(
+            not_allowed(
+                &before_both,
+                &both("Greater Iron Rune", "Astrid's Creativity")
+            )
+            .len(),
+            1
+        );
+        assert!(not_allowed(&before_both, &before).is_empty());
         let unique = |rune: &str| SlotFact {
             unique: true,
             ..dagger(rune)
