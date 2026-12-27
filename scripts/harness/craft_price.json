@@ -1,5 +1,5 @@
 {
-  "about": "The crafting simulator's prices, when the panel had none (a magic ring waits for Search): the simulator asks nothing by itself; "Look up the price" prices the item as found, then the crafted item after an Augmentation; each state only once (Undo asks nothing more).",
+  "about": "The crafting simulator's prices, when the panel had none (a magic ring waits for Search): the simulator asks nothing by itself; Look up the price prices the item as found, then the crafted item after an Augmentation; each state only once (Undo asks nothing more).",
   "needs": ["game"],
   "steps": [
     {"price": "../../fixtures/items/craft_magic_iron_ring.txt"},
