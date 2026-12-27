@@ -7209,7 +7209,7 @@ function full_rage.optimize(req)
 			if not (req.items or req.rares) then
 				error("Weapon set 2 deals no damage as it stands"
 					.. (weapon and "" or " (it has no weapon)")
-					.. ": tick Uniques or Rares so the search can find it one, or put one in it in the Items window", 0)
+					.. ": tick Uniques or Rares so the search can find it one, or put one in it in the Items tab", 0)
 			end
 			W.set2_empty = not weapon
 		end

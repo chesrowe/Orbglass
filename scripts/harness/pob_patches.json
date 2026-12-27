@@ -1,5 +1,5 @@
 {
-  "about": "The app's patches to PoB in the Configuration window, on the fixture build in a plan: a Custom Modifiers line PoB can't read ('with Ambushing Skills') is read by the ambush patch and listed under it; 'Is the hit Ambushing?' (the patch's option) raises the DPS; turning the patch off is kept in the config, the line goes unread and the option goes; on again, back. The plan is dropped at the end (the fixture is never saved).",
+  "about": "The app's patches to PoB in the Configuration tab, on the fixture build in a plan: a Custom Modifiers line PoB can't read ('with Ambushing Skills') is read by the ambush patch and listed under it; 'Is the hit Ambushing?' (the patch's option) raises the DPS; turning the patch off is kept in the config, the line goes unread and the option goes; on again, back. The plan is dropped at the end (the fixture is never saved).",
   "needs": ["pob"],
   "steps": [
     "pob_config",
@@ -14,7 +14,7 @@
     {"click": {"role": "TextInput", "nth": 0}},
     {"type": "patches"},
     {"wait_ms": 300},
-    {"expect_text": "The app's patches to Path of Building (1 in use)"},
+    {"expect_text": "What the app counts that Path of Building doesn't (1 in use)"},
     {"expect_text": "Reads: 50% increased Damage with Ambushing Skills"},
     {"shot": "pob-patches.png"},
     {"click": {"role": "TextInput", "nth": 0}},

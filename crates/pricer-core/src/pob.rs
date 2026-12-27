@@ -723,9 +723,9 @@ fn note(d: &Delta, build: &Build) -> Option<String> {
         }
         let left = over + change;
         return Some(if left >= 0.0 {
-            "still capped".to_owned()
+            "still at the cap".to_owned()
         } else {
-            format!("uncaps you by {:.0}%", -left)
+            format!("puts you {:.0}% under the cap", -left)
         });
     }
     let attribute = match d.stat {
@@ -1534,9 +1534,12 @@ Item Level: 81
                 ("+30 life".to_owned(), None),
                 (
                     "-30% fire res".to_owned(),
-                    Some("uncaps you by 10%".to_owned())
+                    Some("puts you 10% under the cap".to_owned())
                 ),
-                ("-18% cold res".to_owned(), Some("still capped".to_owned())),
+                (
+                    "-18% cold res".to_owned(),
+                    Some("still at the cap".to_owned())
+                ),
                 ("+12% lightning res".to_owned(), None),
                 ("+15 Str".to_owned(), None),
             ]
@@ -1558,7 +1561,7 @@ Item Level: 81
         b.stats.insert("FireResistOverCap".into(), 0.0);
         assert_eq!(
             note(&less("fire res"), &b).as_deref(),
-            Some("uncaps you by 15%")
+            Some("puts you 15% under the cap")
         );
         // Below it: nothing.
         b.stats.insert("FireResist".into(), 60.0);

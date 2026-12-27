@@ -45,8 +45,8 @@ pub fn put_in_plan(changes: usize) -> String {
         n => format!("{n} changes"),
     };
     format!(
-        "Make its {what} in the build's plan to try it; save or drop the plan after. \
-         The search goes on meanwhile"
+        "Make its {what} in the build's plan to try it; save or discard the plan after. The \
+         search goes on meanwhile"
     )
 }
 

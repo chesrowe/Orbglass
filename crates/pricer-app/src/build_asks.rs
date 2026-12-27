@@ -24,6 +24,14 @@ use std::path::{Path, PathBuf};
 
 use crate::pob_calc::{TRADER, TraderAnswer, TraderAsk};
 
+/// What a window says when PoB's answer isn't the kind it asked for. That is a
+/// fault of the app's own, so the answer itself goes to the log, where it can be
+/// looked into: on screen it was a wall of code that told a player nothing.
+pub fn unexpected(answer: &impl std::fmt::Debug) -> String {
+    tracing::warn!("an answer of the wrong kind from PoB: {answer:?}");
+    "the app got an answer it can't use (the log has the details). Try again.".to_owned()
+}
+
 /// What PoB said to an ask.
 pub type Reply = Result<TraderAnswer, String>;
 
@@ -33,7 +41,7 @@ macro_rules! answer_of {
     ($reply:expr, $kind:ident) => {
         match $reply {
             Ok($crate::pob_calc::TraderAnswer::$kind(answer)) => Ok(answer),
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err($crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         }
     };

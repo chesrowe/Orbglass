@@ -115,7 +115,7 @@ pub fn run(req: Request) -> Result<()> {
 fn text(report: &Report) -> String {
     let mut out = String::new();
     if report.findings.is_empty() {
-        out.push_str("Nothing wrong found.\n");
+        out.push_str("Nothing needs fixing.\n");
     }
     for weight in Weight::ALL {
         let mut of = report

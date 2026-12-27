@@ -192,7 +192,7 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Result<String, account::
         return None;
     }
     let text = match &result {
-        Ok(_) => "Signed in. Orbglass can now import your character and search the trade site for the Trader; you can close this tab.".to_owned(),
+        Ok(_) => "Signed in. Orbglass can now import your character and search the trade site for upgrades. You can close this tab.".to_owned(),
         Err(e) => format!("The sign-in didn't work: {e}"),
     };
     let body = format!(
@@ -273,7 +273,8 @@ pub fn fetch_characters(
 pub async fn trade_bearer(contact_email: &str, cache_dir: &Path) -> Result<Bearer> {
     let client = client(contact_email)?;
     let token = token(&client, &token_file(cache_dir)).await.context(
-        "the trade site only takes the Trader's searches signed in, and there is no sign-in",
+        "the trade site allows these searches only when you're signed in: sign in under Settings \
+         > Character import",
     )?;
     if !token.can_trade() {
         bail!("{}", pricer_net::pricer::TRADER_SIGN_IN);

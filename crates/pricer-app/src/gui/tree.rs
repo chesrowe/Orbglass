@@ -154,7 +154,7 @@ fn import_label(signed_in: bool, planned: bool) -> &'static str {
         // The plan was made on the passives the build's file had. Kept, it
         // would go on hiding the ones just imported, and saving it is
         // refused once the file has changed: so it goes first.
-        (true, true) => "Drop plan and re-import",
+        (true, true) => "Discard plan and re-import",
         (true, false) => "Re-import character",
     }
 }
@@ -607,7 +607,7 @@ impl Tree {
                     }
                     Ok(*layout)
                 }
-                Ok(other) => Err(format!("unexpected answer {other:?}")),
+                Ok(other) => Err(crate::build_asks::unexpected(&other)),
                 Err(e) => Err(e),
             });
             self.view = None;
@@ -625,7 +625,7 @@ impl Tree {
         }
         let alloc = match answer {
             Ok(TraderAnswer::TreeAlloc(alloc)) => Ok(*alloc),
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         };
         // Another class, ascendancy or tree version: its own layout.
@@ -891,7 +891,7 @@ fn tip(ui: &mut Ui, node: &TreeNode, tip: Option<&Result<NodeTip, String>>, chos
             }
             match other {
                 Some(Err(e)) => {
-                    ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+                    ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
                 }
                 _ => {
                     ui.horizontal(|ui| {
@@ -967,7 +967,7 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
     let working = t.about.asking() || t.editing > 0;
     let (layout, alloc) = match (&t.layout, &t.about.info) {
         (Some(Err(e)), _) | (_, Some(Err(e))) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 t.layout = None;
                 t.about.info = None;
@@ -1030,17 +1030,20 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
     }
     ui.horizontal_wrapped(|ui| {
         if alloc.edits.unsaved {
-            ui.colored_label(BAD, "Planned changes not saved; the numbers include them.");
+            ui.colored_label(
+                BAD,
+                "You have planned changes that aren't saved. The numbers include them.",
+            );
             if ui
                 .small_button("Save plan")
-                .on_hover_text("Write the plan into the build's file")
+                .on_hover_text("Save the planned changes to your build")
                 .clicked()
             {
                 edits.push(TraderAsk::Save { anyway: false });
             }
             if ui
-                .small_button("Drop plan")
-                .on_hover_text("Back to the build as its file has it")
+                .small_button("Discard plan")
+                .on_hover_text("Undo all the planned changes: back to the last saved build")
                 .clicked()
             {
                 edits.push(TraderAsk::DropPlan);
@@ -1048,9 +1051,9 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
         } else {
             ui.label(
                 RichText::new(
-                    "Click a passive to plan it (and the way to it), again to take it back. \
-                     Every Path of Building number in the app shows the plan until you save \
-                     or drop it.",
+                    "Click a passive to plan it (and the way to it), again to take it back. Every \
+                     Path of Building number in the app shows the plan until you save or discard \
+                     it.",
                 )
                 .small()
                 .color(MUTED),
@@ -1082,7 +1085,7 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
                  its passives. Sending again replaces it; Notes and share can clear it."
             })
             .on_disabled_hover_text(
-                "Being sent, once Path of Building is done with what it's working on",
+                "Waiting for Path of Building to finish what it's doing, then it's sent",
             )
             .clicked();
         if t.asking_planner.is_some() {
@@ -1110,7 +1113,7 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
         None => {}
     }
     if let Some(e) = &t.failed {
-        ui.colored_label(BAD, format!("Not done: {e}"));
+        ui.colored_label(BAD, format!("That didn't work: {e}"));
     }
     // Another tree in place of the build's: what it takes and refunds.
     let build_alloc: HashSet<u32> = alloc.alloc.iter().copied().collect();
@@ -1228,10 +1231,9 @@ pub fn contents(ui: &mut Ui, t: &mut Tree, height: f32) {
             })
             .response
             .on_hover_text(
-                "Colours each passive within a few points by what it adds itself, \
-                 by Path of Building's numbers: the brighter, the more. \
-                 Rotation DPS: by your skill rotation's DPS (the Skill rotation \
-                 window's), slower to work out",
+                "Colours each passive within a few points by what it adds itself, by Path of \
+                 Building's numbers: the brighter, the more. Rotation DPS: by your skill \
+                 rotation's DPS (the Skill rotation tab's), slower to work out",
             );
         want_power = t.power != before && t.power != Power::Off;
         // Rotation DPS wanted and not in the numbers yet: asked again.
@@ -1853,7 +1855,7 @@ fn next_list(
             return (None, false);
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             return (None, ui.button("Try again").clicked());
         }
         Some(Ok(info)) => info,
@@ -1922,10 +1924,9 @@ fn next_list(
         && let Some(note) = info.crit_recently.as_ref().and_then(|c| c.note())
     {
         ui.label(RichText::new(note).small().weak()).on_hover_text(
-            "\"Have you Crit Recently?\" only counts when it's ticked in the Configuration \
-             window. Your skill crits often enough to have nearly always \
-             crit in the last 4 seconds, so passives are worked out that way here, as \
-             the skill rotation does.",
+            "\"Have you Crit Recently?\" only counts when it's ticked in the Configuration tab. \
+             Your skill crits often enough to have nearly always crit in the last 4 seconds, so \
+             passives are worked out that way here, as the skill rotation does.",
         );
     }
     // Ranked by the rotation: why it can't be, or that it's on its way.
@@ -2123,10 +2124,9 @@ fn numbers_picker(ui: &mut Ui, alloc: &TreeAlloc, power: Power, nx: &Next) -> Op
         )
         .response
         .on_hover_text(
-            "What the DPS here is for: in the tooltips, Next passives and Power. A skill \
-             rotation (made in the Skill rotation window) plays your skills in order; a \
-             skill is Path of Building's DPS for that skill alone, and is used by the rest \
-             of the app too.",
+            "What the DPS here is for: in the tooltips, Next passives and Power. A skill rotation \
+             (made in the Skill rotation tab) plays your skills in order; a skill is Path of \
+             Building's DPS for that skill alone, and is used by the rest of the app too.",
         );
     });
     picked
@@ -2195,8 +2195,8 @@ fn rotation_picker(ui: &mut Ui, nx: &mut Next, info: &PassivesInfo, salt: &str) 
         })
         .response
         .on_hover_text(
-            "Which of your skill rotations (made in the Skill rotation window) the \
-             passives are ranked by, here and in the tooltips.",
+            "Which of your skill rotations (made in the Skill rotation tab) the passives are \
+             ranked by, here and in the tooltips.",
         );
     if nx.rotation != before {
         nx.keep_rotation = Some(nx.rotation.clone());

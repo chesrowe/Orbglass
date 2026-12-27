@@ -439,7 +439,7 @@ impl Items {
                         ed.text = text.trim_end().to_owned();
                     }
                 }
-                Ok(other) => self.failed = Some(format!("unexpected answer {other:?}")),
+                Ok(other) => self.failed = Some(crate::build_asks::unexpected(&other)),
                 Err(e) => self.failed = Some(e),
             }
             return;
@@ -693,7 +693,7 @@ fn tip(ui: &mut Ui, tip: Option<&Result<Vec<String>, String>>) {
             });
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
         }
         Some(Ok(lines)) => {
             ui.set_max_width(420.0);
@@ -725,7 +725,7 @@ pub fn contents(ui: &mut Ui, it: &mut Items, height: f32) {
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 it.about.info = None;
                 it.refresh();
@@ -748,17 +748,20 @@ pub fn contents(ui: &mut Ui, it: &mut Items, height: f32) {
     }
     ui.horizontal_wrapped(|ui| {
         if info.edits.unsaved {
-            ui.colored_label(BAD, "Planned changes not saved; the numbers include them.");
+            ui.colored_label(
+                BAD,
+                "You have planned changes that aren't saved. The numbers include them.",
+            );
             if ui
                 .small_button("Save plan")
-                .on_hover_text("Write the plan into the build's file")
+                .on_hover_text("Save the planned changes to your build")
                 .clicked()
             {
                 edits.push(TraderAsk::Save { anyway: false });
             }
             if ui
-                .small_button("Drop plan")
-                .on_hover_text("Back to the build as its file has it")
+                .small_button("Discard plan")
+                .on_hover_text("Undo all the planned changes: back to the last saved build")
                 .clicked()
             {
                 edits.push(TraderAsk::DropPlan);
@@ -766,8 +769,9 @@ pub fn contents(ui: &mut Ui, it: &mut Items, height: f32) {
         } else {
             ui.label(
                 RichText::new(
-                    "Changes here are a plan: every Path of Building number in the app \
-                     shows them until you save or drop it. Hover an item for PoB's tooltip.",
+                    "Changes here are only a plan until you save them. Every Path of Building \
+                     number in the app counts them until you save or discard the plan. Hover an \
+                     item to see its details.",
                 )
                 .small()
                 .color(MUTED),
@@ -781,7 +785,7 @@ pub fn contents(ui: &mut Ui, it: &mut Items, height: f32) {
         }
     });
     if let Some(e) = &it.failed {
-        ui.colored_label(BAD, format!("Not done: {e}"));
+        ui.colored_label(BAD, format!("That didn't work: {e}"));
     }
     if let Some(skill) = super::panel::skill_picker(ui, &info.build) {
         it.picked_skill = Some(skill);
@@ -1088,7 +1092,7 @@ fn finder(ui: &mut Ui, it: &mut Items, info: &ItemsInfo, edits: &mut Vec<TraderA
     let (kind, db) = match &it.db {
         None => return,
         Some((_, Err(e))) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             return;
         }
         Some((q, Ok(db))) => (q.0, db.clone()),
@@ -1133,7 +1137,7 @@ fn finder(ui: &mut Ui, it: &mut Items, info: &ItemsInfo, edits: &mut Vec<TraderA
                 ui.push_id(("pob-items-finder-row", &key), |ui| {
                     if ui
                         .small_button("Add")
-                        .on_hover_text("Into the build's items, not worn")
+                        .on_hover_text("Adds it to your build's items without wearing it")
                         .clicked()
                     {
                         edits.push(TraderAsk::Edit(Change::AddItem {
@@ -1152,13 +1156,13 @@ fn finder(ui: &mut Ui, it: &mut Items, info: &ItemsInfo, edits: &mut Vec<TraderA
                     if ui
                         .add_enabled(slot.is_some(), egui::Button::new("Wear").small())
                         .on_hover_text(format!(
-                            "Into the build's items and worn in {}",
+                            "Adds it to your build's items and wears it in {}",
                             slot.unwrap_or("its slot")
                         ))
                         // Its own call: egui shows `on_hover_text` only on a
                         // button that can be pressed, so the reason this one
                         // can't (a jewel, say) was never seen. (Audit.)
-                        .on_disabled_hover_text("No slot of the build's for it")
+                        .on_disabled_hover_text("None of your build's slots can hold it")
                         .clicked()
                     {
                         edits.push(TraderAsk::Edit(Change::AddItem {
@@ -1274,7 +1278,7 @@ fn editor_open(ui: &mut Ui, it: &mut Items, edits: &mut Vec<TraderAsk>) {
     ui.label(
         RichText::new(
             "One line each: rarity, name, base, then its mods, as Path of Building writes them. \
-             Lines PoB can't read show red in the tooltip on Save.",
+             Lines it can't read show red when you point at Save.",
         )
         .small()
         .color(MUTED),
@@ -1404,7 +1408,7 @@ fn anoint_picker(ui: &mut Ui, ed: &mut Editor) -> Option<Option<String>> {
             ui.label("Find");
             ui.add(
                 egui::TextEdit::singleline(&mut ed.anoint_find)
-                    .hint_text("name, a word of its lines, or an emotion")
+                    .hint_text("name, a word from its text, or an emotion")
                     .desired_width(240.0),
             );
         });
@@ -1639,7 +1643,7 @@ fn rolls(ui: &mut Ui, ed: &mut Editor) {
     }
     ui.label(
         RichText::new(
-            "Rolls (where in its range each line rolled; Save's tooltip has the numbers)",
+            "Rolls (how high each line rolled in its range; point at Save to see the numbers)",
         )
         .small()
         .color(MUTED),
@@ -1683,7 +1687,7 @@ fn mod_picker(ui: &mut Ui, ed: &mut Editor) -> Option<(String, String)> {
             return None;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             return None;
         }
         Some(Ok(m)) => m.clone(),
@@ -1701,7 +1705,7 @@ fn mod_picker(ui: &mut Ui, ed: &mut Editor) -> Option<(String, String)> {
         }
         ui.add(
             egui::TextEdit::singleline(&mut ed.find)
-                .hint_text("Find: words in a mod")
+                .hint_text("Find: words from a modifier")
                 .desired_width(160.0),
         );
     });

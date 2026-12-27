@@ -243,7 +243,7 @@ pub fn contents(ui: &mut Ui, c: &mut Checkup, height: f32) {
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 c.about.info = None;
                 c.refresh();
@@ -269,7 +269,7 @@ pub fn contents(ui: &mut Ui, c: &mut Checkup, height: f32) {
     if facts.edits.unsaved {
         super::sheet::plan_buttons(
             ui,
-            "Planned changes not saved; this list is with them.",
+            "You have planned changes that aren't saved. This list includes them.",
             &mut c.plan,
         );
     }
@@ -281,7 +281,7 @@ pub fn contents(ui: &mut Ui, c: &mut Checkup, height: f32) {
         .show(ui, |ui| {
             if c.findings(false).next().is_none() {
                 ui.add_space(6.0);
-                ui.label(RichText::new("Nothing wrong found.").strong().size(16.0));
+                ui.label(RichText::new("Nothing needs fixing.").strong().size(16.0));
             }
             for weight in Weight::ALL {
                 let mut of = c.findings(false).filter(|f| f.weight == weight).peekable();
@@ -305,7 +305,7 @@ pub fn contents(ui: &mut Ui, c: &mut Checkup, height: f32) {
                 super::look::separator(ui);
                 // Said, so that a short list reads as "looked at and fine"
                 // and not as "not looked at".
-                let fine = format!("Fine: {}.", c.report.fine.join(", "));
+                let fine = format!("All good: {}.", c.report.fine.join(", "));
                 ui.label(RichText::new(fine).small().color(MUTED));
             }
             let hidden = c.findings(true).count();
@@ -316,7 +316,7 @@ pub fn contents(ui: &mut Ui, c: &mut Checkup, height: f32) {
                             .small()
                             .color(MUTED),
                     );
-                    let label = if c.show_hidden { "Put away" } else { "Show" };
+                    let label = if c.show_hidden { "Hide them" } else { "Show" };
                     toggle = ui.small_button(label).clicked();
                 });
                 if c.show_hidden {
@@ -376,11 +376,11 @@ fn finding(ui: &mut Ui, f: &Finding, hidden: bool, press: &mut Option<Press>) {
                     *press = Some(Press::Go(place));
                 }
                 let (label, tip) = if hidden {
-                    ("Show again", "Back in the list above")
+                    ("Show again", "Put it back in the list above")
                 } else {
                     (
                         "Hide",
-                        "It's meant to be so: leave it out of this build's list",
+                        "This is on purpose: leave it out of this build's list",
                     )
                 };
                 if ui.small_button(label).on_hover_text(tip).clicked() {

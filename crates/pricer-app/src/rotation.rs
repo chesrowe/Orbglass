@@ -501,7 +501,7 @@ pub fn report(rotation: &Rotation, worked: &RotationWorked) -> String {
     }
     let when = match r.fight {
         Some(f) => format!("over a fight of about {:.0} s", f.seconds),
-        None => "once built up".into(),
+        None => "in a long fight, with everything built up".into(),
     };
     let _ = writeln!(
         out,
@@ -569,7 +569,7 @@ pub fn report(rotation: &Rotation, worked: &RotationWorked) -> String {
                 None => "none died".into(),
             },
             match k.bursts_per_pack {
-                Some(b) if b > 0.0 => format!(", {b:.1} Plague Bursts a pack"),
+                Some(b) if b > 0.0 => format!(", {b:.1} Plague Bursts per pack"),
                 _ => String::new(),
             }
         );

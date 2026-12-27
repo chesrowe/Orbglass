@@ -466,7 +466,7 @@ impl RotationWindow {
         }
         self.about.info = Some(match answer {
             Ok(TraderAnswer::Rotation(w)) => Ok(*w),
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         });
         let worked = self.about.info.as_ref().and_then(|w| w.as_ref().ok());
@@ -960,7 +960,7 @@ fn effects_row(ui: &mut Ui, i: usize, step: &mut Step) -> bool {
                 });
             if ui
                 .small_button("x")
-                .on_hover_text("It leaves this no more")
+                .on_hover_text("This step no longer leaves this behind")
                 .clicked()
             {
                 gone = Some(e);
@@ -1086,7 +1086,7 @@ fn rotations_row(ui: &mut Ui, r: &mut RotationWindow) {
         if (names.len() > 1 || !r.rotation.steps.is_empty())
             && ui
                 .button("Delete")
-                .on_hover_text("Drop this rotation (the next one is shown)")
+                .on_hover_text("Delete this rotation (the next one is shown)")
                 .clicked()
         {
             switch = Some(Switch::Remove);
@@ -1156,7 +1156,7 @@ fn missing_line(ui: &mut Ui, missing: &[&str]) {
     });
     ui.label(
         "The damage can't be worked out without every skill. Add what's missing in the Skills \
-         window, or pick another skill on its card.",
+         tab, or pick another skill on its card.",
     );
 }
 
@@ -1180,7 +1180,7 @@ pub fn contents(ui: &mut Ui, r: &mut RotationWindow, height: f32) {
             // Building can't work out, picking another or deleting it is
             // the way on (without them the window was stuck on it).
             rotations_row(ui, r);
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 r.about.info = None;
                 r.refresh();
@@ -2130,7 +2130,7 @@ fn grid(ui: &mut Ui, rotation: &Rotation, shown: Option<usize>, r: &RotationResu
                         .map(|rad| format!(" ({rad:.1} m round the main target)"))
                         .unwrap_or_default();
                     ui.label(format!(
-                        "Reaches {:.1} of {} enemies a use{area}",
+                        "Reaches {:.1} of {} enemies per use{area}",
                         s.reached, r.pack
                     ));
                 }
@@ -2170,7 +2170,7 @@ fn headline(ui: &mut Ui, r: &RotationResult, working: bool) {
     // What the numbers are over, said beside them.
     let over = match r.fight {
         Some(f) => format!("over a fight of about {:.0} s", f.seconds),
-        None => "once built up".to_owned(),
+        None => "in a long fight, with everything built up".to_owned(),
     };
     let big = |text: String| RichText::new(text).size(20.0).strong().color(RISING);
     if r.pack > 1 {
@@ -2178,7 +2178,7 @@ fn headline(ui: &mut Ui, r: &RotationResult, working: bool) {
             ui.label(big(format!("{} DPS", dps_number(r.pack_dps))));
             ui.label(
                 RichText::new(format!(
-                    "to the pack of {} (all of it summed){}",
+                    "to the pack of {} (all enemies added together){}",
                     r.pack,
                     r.layout
                         .map(|l| format!(", standing as: {}", l.label()))
@@ -2242,7 +2242,7 @@ fn headline(ui: &mut Ui, r: &RotationResult, working: bool) {
             None => format!("{} life each", dps_number(k.life)),
         };
         if let Some(b) = k.bursts_per_pack.filter(|b| *b > 0.0) {
-            more.push_str(&format!(" · {b:.1} Plague Bursts a pack"));
+            more.push_str(&format!(" · {b:.1} Plague Bursts per pack"));
         }
         ui.horizontal(|ui| {
             ui.label(RichText::new(what).size(16.0).strong().color(RISING));
@@ -2264,7 +2264,7 @@ fn headline(ui: &mut Ui, r: &RotationResult, working: bool) {
                 "The tough one"
             };
             let text = match k.tough_seconds {
-                Some(s) => format!("{who} dies {s:.2} s after its pack stands"),
+                Some(s) => format!("{who} dies {s:.2} s after its pack appears"),
                 None => format!("{who} never died"),
             };
             ui.horizontal(|ui| {
@@ -2383,7 +2383,7 @@ fn breakdown(ui: &mut Ui, w: &RotationWorked, r: &RotationResult) {
                     // use.
                     if r.layout.is_some() {
                         ui.label(dps_number(s.pack_dps)).on_hover_text(format!(
-                            "{:.1} enemies reached a use{}",
+                            "{:.1} enemies reached per use{}",
                             s.reached,
                             s.radius
                                 .map(|rad| format!(", {rad:.1} m area"))
@@ -2423,10 +2423,10 @@ fn breakdown(ui: &mut Ui, w: &RotationWorked, r: &RotationResult) {
     }
     ui.label(
         RichText::new(
-            "Path of Building's numbers are for one target: with a pack, each enemy a step \
-             reaches takes the same hit and ailments, and a spread copies the main \
-             target's strongest poison as Necrotic. A skill PoB doesn't model fully \
-             (Pestilent Volley's own poison) counts only what PoB has.",
+            "Path of Building works out damage to one target. For a pack, the app counts the same \
+             hit and ailments on every enemy a step reaches, and a spread copies the main target's \
+             strongest poison as Necrotic. When Path of Building can only work out part of a skill \
+             (such as Pestilent Volley, without its own poison), only that part is counted.",
         )
         .small()
         .color(MUTED),

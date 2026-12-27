@@ -731,7 +731,7 @@ mod tests {
         assert_eq!((n.steps[0].parts, n.steps[0].price), (2, Some(11.0)));
         assert_eq!(
             n.steps[0].mends,
-            ["it leaves Fire resistance 20% under its cap"]
+            ["Fire resistance would be 20% under its cap"]
         );
         // The other ring does nothing for the build: said, not listed.
         assert_eq!((n.left, n.rest_adds_nothing), (1, true));

@@ -20,7 +20,7 @@
     {"expect_requests": {"method": "POST", "path": "/search", "min": 1}},
     {"tree": "making.txt"},
     {"shot": "making.png"},
-    {"expect_text": "What may come up"},
+    {"expect_text": "What you might roll"},
     {"price": "../../fixtures/items/craft_magic_iron_ring.txt"},
     {"wait": "ready"},
     {"expect_state": {"path": "/making/answer/ways/0/steps/0/title", "equals": "The ring is done"}},

@@ -122,15 +122,16 @@ impl Mechanic for Stances {
         let has = |f: fn(&TriggerKind) -> bool| play.triggered.iter().any(|t| f(&t.kind));
         if has(|k| matches!(k, TriggerKind::OnUse { .. })) {
             notes.push(
-                "Gladiator's Prowess is taken as having a Frenzy Charge to consume every time \
-                 (its explosions, Sand Disks and both stances)."
+                "Gladiator's Prowess is counted as always having a Frenzy Charge to use up (its \
+                 explosions, Sand Disks and both stances)."
                     .into(),
             );
         }
         if has(|k| matches!(k, TriggerKind::InStance { every: Some(_), .. })) {
             notes.push(format!(
-                "Each of Cyclone's sand disks is taken to hit an enemy {SAND_DISK_HITS} times as it \
-                 flies past (a guess: Path of Building counts 8, as though it never left)."
+                "Each of Cyclone's sand disks is counted as hitting an enemy {SAND_DISK_HITS} \
+                 times as it flies past (a guess: Path of Building counts 8, as though it never \
+                 left)."
             ));
         }
     }

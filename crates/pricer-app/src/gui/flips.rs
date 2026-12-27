@@ -689,9 +689,9 @@ pub fn contents(
 ) -> Option<MarketUse> {
     ui.horizontal(|ui| {
         ui.selectable_value(&mut f.list, List::Items, "Items to buy")
-            .on_hover_text("Instant buyouts under what others ask for much the same item");
+            .on_hover_text("Items on instant buyout for less than similar ones");
         ui.selectable_value(&mut f.list, List::Currency, "Currency exchange")
-            .on_hover_text("What costs less in one currency than another pays for it");
+            .on_hover_text("Things you can buy with one currency and sell for another at a profit");
     });
     match f.list {
         List::Items => items(ui, f, icons, height),
@@ -716,7 +716,7 @@ fn settings(ui: &mut Ui, f: &mut FlipsTab) {
         let hint = "The most to pay for one item: click to type it";
         super::upgrade_watch::amount(ui, "flip-spend", &mut now.spend, hint);
         ui.label("and make at least");
-        let hint = "The least a flip must make, once sold for a little under the next cheapest";
+        let hint = "The smallest profit worth telling you about, if you resell it for a little less than the next cheapest one";
         super::upgrade_watch::amount(ui, "flip-profit", &mut now.profit, hint);
     });
     // Dragged to nothing: a flip must make something, and the config takes
@@ -818,7 +818,7 @@ fn book(ui: &mut Ui, f: &FlipsTab, icons: &mut Icons, used: &mut Option<Used>) {
         ui.horizontal_wrapped(|ui| {
             ui.label(heading("Sold"));
             if let Some(total) = f.made() {
-                ui.label("in all you");
+                ui.label("In total you");
                 outcome(ui, icons, &total);
             }
         });
@@ -894,7 +894,7 @@ fn done(ui: &mut Ui, s: &Sold, icons: &mut Icons, used: &mut Option<Used>) {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .small_button("x")
-                    .on_hover_text("Not sold after all: puts it back to sell")
+                    .on_hover_text("Not sold after all: moves it back to \"Yours to sell\"")
                     .clicked()
                 {
                     *used = Some(Used::Unsold(b.listing.id.clone()));
@@ -918,7 +918,7 @@ fn done(ui: &mut Ui, s: &Sold, icons: &mut Icons, used: &mut Option<Used>) {
                 if let Some(m) = &s.made {
                     outcome(ui, icons, m);
                 }
-                ui.label(RichText::new("the app's guess was").color(MUTED));
+                ui.label(RichText::new("the app expected").color(MUTED));
                 money(ui, icons, &b.guess, MUTED, None);
             });
         });
@@ -974,7 +974,7 @@ fn worth(ui: &mut Ui, f: &Find, icons: &mut Icons) {
         money(ui, icons, &f.profit, RISING, None);
     });
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("The next cheapest ask").color(MUTED));
+        ui.label(RichText::new("The next cheapest ones cost").color(MUTED));
         for l in &f.others {
             if let Some(p) = Money::of(l) {
                 money(ui, icons, &p, MUTED, None).on_hover_ui(|ui| mods(ui, l));
@@ -988,7 +988,11 @@ fn row(ui: &mut Ui, f: &Find, icons: &mut Icons, used: &mut Option<Used>) {
     ui.push_id(&f.listing.id, |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("x").on_hover_text("Not this one").clicked() {
+                if ui
+                    .small_button("x")
+                    .on_hover_text("Remove this one from the list")
+                    .clicked()
+                {
                     *used = Some(Used::Away(f.listing.id.clone()));
                 }
                 super::travel::button(ui, &f.listing, "Travel to hideout");
@@ -1068,7 +1072,7 @@ fn currency(ui: &mut Ui, c: &mut Currency, icons: &mut Icons, height: f32) {
                     .size(16.0),
             );
             if quote.flips.gaps.is_empty() {
-                ui.label(RichText::new("Nothing worth it now.").color(MUTED));
+                ui.label(RichText::new("Nothing with a profit right now.").color(MUTED));
             }
             for g in &quote.flips.gaps {
                 let Some(l) = &g.lot else { continue };
@@ -1103,7 +1107,7 @@ fn currency(ui: &mut Ui, c: &mut Currency, icons: &mut Icons, height: f32) {
                     .strong()
                     .size(16.0),
             )
-            .on_hover_text("It may go back to its usual rate, or go on moving");
+            .on_hover_text("It may go back to its usual rate, or keep moving");
             if quote.flips.moves.is_empty() {
                 ui.label(RichText::new("Everything trades about as usual.").color(MUTED));
             }

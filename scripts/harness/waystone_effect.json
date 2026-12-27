@@ -23,7 +23,7 @@
       "expect_text": "Biggest physical hit you survive"
     },
     {
-      "expect_text": "Hurts you: every hit you can take"
+      "expect_text": "Hurts you: the biggest hit you survive"
     },
     {
       "expect_state": {

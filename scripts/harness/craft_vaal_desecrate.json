@@ -12,7 +12,7 @@
     {"click": "Roll"},
     {"expect_state": {"path": "/craft/session/rarity", "equals": "Rare"}},
     {"expect_text": "Abyss and corruption"},
-    {"expect_state": {"path": "/craft/session/bones_and_sacrifices/Gnawed Collarbone", "equals": "Takes items of level 64 at most"}},
+    {"expect_state": {"path": "/craft/session/bones_and_sacrifices/Gnawed Collarbone", "equals": "Only works on items of level 64 or lower"}},
     {"expect_state": {"path": "/craft/session/bones_and_sacrifices/Preserved Collarbone", "exists": true}},
     {"wait_ms": 1000},
     {"click": "Preserved Collarbone"},

@@ -24,7 +24,7 @@
     {"click": {"label": "Destroyed", "exact": true}},
     {"expect_state": {"path": "/craft/session/destroyed", "equals": true}},
     {"expect_state": {"path": "/craft/price/now", "equals": "destroyed"}},
-    {"expect_text": "nothing: the item was destroyed"},
+    {"expect_text": "nothing, because the item was destroyed"},
     {"shot": "craft-chance-destroyed.png"}
   ]
 }

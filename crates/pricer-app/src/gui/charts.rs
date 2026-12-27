@@ -341,7 +341,12 @@ fn table(ui: &mut Ui, h: &PriceHistory, shown: &Market, icons: &mut Icons) -> Op
         .spacing([24.0, 4.0])
         .striped(true)
         .show(ui, |ui| {
-            for head in ["Paid in", "Price now", "Against its week", "Traded a day"] {
+            for head in [
+                "Paid with",
+                "Price now",
+                "Compared with its week",
+                "Traded per day",
+            ] {
                 ui.label(RichText::new(head).small().color(MUTED));
             }
             ui.end_row();
@@ -549,7 +554,7 @@ fn charts(ui: &mut Ui, h: &PriceHistory, m: &Market, whole: bool) {
             ui.label(RichText::new(date(day)).strong());
             ui.label(match on(&price) {
                 Some(v) => format!("{} {} each", amount_text(v), m.currency),
-                None => format!("None sold for {}", m.currency),
+                None => format!("No sales in {} that day", m.currency),
             });
             if let Some(v) = on(&traded) {
                 ui.label(format!("{} traded", count(v)));

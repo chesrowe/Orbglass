@@ -432,7 +432,7 @@ impl Maker {
                 self.stale = false;
                 self.working = Some(Working { stop, done });
             }
-            Err(e) => self.note = Some(format!("The sums couldn't be started: {e}")),
+            Err(e) => self.note = Some(format!("The calculation couldn't be started: {e}")),
         }
     }
 

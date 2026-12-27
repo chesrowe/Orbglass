@@ -907,7 +907,7 @@ impl Trader {
                 self.asking_info = false;
                 match answer {
                     Ok(TraderAnswer::Info(info)) => self.use_info(info),
-                    Ok(other) => self.info = Some(Err(format!("unexpected answer {other:?}"))),
+                    Ok(other) => self.info = Some(Err(crate::build_asks::unexpected(&other))),
                     Err(e) => self.info = Some(Err(e)),
                 }
             }
@@ -942,7 +942,9 @@ impl Trader {
                             row.step = Step::Searching;
                         }
                     }
-                    Ok(_) => self.not_searched(&slot, "unexpected answer", false),
+                    Ok(other) => {
+                        self.not_searched(&slot, &crate::build_asks::unexpected(&other), false)
+                    }
                     // One kind PoB can't weigh (no mod of it helps the
                     // build): the others, and the uniques, are still worth
                     // a look.
@@ -960,7 +962,9 @@ impl Trader {
                     }
                     self.next_part(&slot);
                 }
-                Ok(_) => self.not_searched(&slot, "unexpected answer", false),
+                Ok(other) => {
+                    self.not_searched(&slot, &crate::build_asks::unexpected(&other), false)
+                }
                 Err(e) => self.not_searched(&slot, &e, false),
             },
             (Pending::Score(slot), answer) => {
@@ -989,7 +993,7 @@ impl Trader {
                             row.pick_best(sort, &taken);
                         }
                     }
-                    Ok(_) => row.step = Step::Failed("unexpected answer".into()),
+                    Ok(other) => row.step = Step::Failed(crate::build_asks::unexpected(&other)),
                     Err(e) => {
                         // What was found stays, unscored.
                         row.note = Some(format!("Path of Building couldn't score them: {e}"));
@@ -1003,7 +1007,7 @@ impl Trader {
             (Pending::Equip(slot), answer) => {
                 let result = match answer {
                     Ok(TraderAnswer::Equipped { backup }) => Ok(backup.display().to_string()),
-                    Ok(_) => Err("unexpected answer".into()),
+                    Ok(other) => Err(crate::build_asks::unexpected(&other)),
                     Err(e) => Err(e),
                 };
                 let done = result.is_ok();
@@ -1383,7 +1387,7 @@ pub fn contents(ui: &mut Ui, t: &mut Trader, upgrades: &mut Upgrades, height: f3
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 t.info = None;
                 t.refresh();
@@ -1538,7 +1542,7 @@ fn rotation_picker(ui: &mut Ui, t: &mut Trader) {
     if choices.is_empty() {
         ui.label(
             RichText::new(
-                "No skill rotation is kept for this build: make one in the Skill rotation window.",
+                "No skill rotation is kept for this build: make one in the Skill rotation tab.",
             )
             .color(BAD),
         );
@@ -1564,7 +1568,7 @@ fn rotation_picker(ui: &mut Ui, t: &mut Trader) {
             });
         if shown.kills {
             ui.label(
-                RichText::new("its enemies die: this weighs how fast packs die, not a long fight")
+                RichText::new("in this rotation the enemies die, so this goes by how fast you kill packs, not by a long fight")
                     .color(MUTED),
             );
         } else if let Some(s) = shown.fight {
@@ -1642,7 +1646,7 @@ fn options(ui: &mut Ui, t: &mut Trader) {
             "Path of Building also tries every unique in the slot, and the three that help \
              most are looked up on the trade site and ranked with the rares",
         );
-        ui.toggle_value(&mut t.show_options, "Search weights...");
+        ui.toggle_value(&mut t.show_options, "What matters most...");
         let label = match t.required.len() {
             0 => "Must have...".to_owned(),
             n => format!("Must have ({n})..."),
@@ -1674,8 +1678,8 @@ fn options(ui: &mut Ui, t: &mut Trader) {
 fn required(ui: &mut Ui, t: &mut Trader) {
     ui.label(
         RichText::new(
-            "Every \"Find best\" only finds items with all of these, on top of PoB's weights. \
-             Leave the least value empty for any.",
+            "\"Find best\" then only finds items with all of these. Leave the number empty if any \
+             amount will do.",
         )
         .color(MUTED),
     );
@@ -1832,7 +1836,8 @@ fn weights(ui: &mut Ui, t: &mut Trader) {
     };
     ui.label(
         RichText::new(
-            "What a search looks for, and how listings are scored: each stat's change, weighted.",
+            "What counts as better. A bigger number makes that stat matter more, both for what is \
+             searched and for how listings are ranked.",
         )
         .color(MUTED),
     );
@@ -1844,9 +1849,8 @@ fn weights(ui: &mut Ui, t: &mut Trader) {
                 let name = ui.label(label(&w.stat));
                 if w.stat == trader::ROTATION_STAT {
                     name.on_hover_text(
-                        "The DPS of the build's skill rotation (the Skill rotation window's), \
-                         played out for every mod PoB weighs and every listing it scores. \
-                         Slower than PoB's own stats: one calculation per step.",
+                        "The DPS of your skill rotation (from the Skill rotation tab), worked out \
+                         for every mod and every listing. Slower than the other stats.",
                     );
                 }
                 ui.add(egui::Slider::new(&mut w.weight, 0.01..=1.0).fixed_decimals(2));
@@ -1921,12 +1925,12 @@ fn weights(ui: &mut Ui, t: &mut Trader) {
             })
             .response
             .on_hover_text(
-                "Copy yours: each listing is scored with your item's runes and anoint on it \
-                 (PoB's default). Keep theirs: as listed, and runes count in the search. \
-                 Remove: without them.",
+                "How to compare a listing with your item. Copy yours: as if it had your runes and \
+                 anoint (the usual choice). Keep theirs: with the runes it's sold with. Remove: \
+                 with none.",
             );
         ui.checkbox(&mut t.corrupted, "Corruption mods")
-            .on_hover_text("Corrupted implicits count in the search's weights");
+            .on_hover_text("Also look for modifiers that only corrupted items have");
         ui.checkbox(&mut t.mirrored, "Mirrored items");
     });
     ui.horizontal_wrapped(|ui| {
@@ -1949,7 +1953,7 @@ fn weights(ui: &mut Ui, t: &mut Trader) {
 }
 
 fn t_remove_button(ui: &mut Ui) -> bool {
-    ui.small_button("x").on_hover_text("Leave it out").clicked()
+    ui.small_button("x").on_hover_text("Remove it").clicked()
 }
 
 /// A jewel socket's "Regular / Time-Lost / ...": the kind of jewel its
@@ -2047,10 +2051,10 @@ fn row(ui: &mut Ui, t: &mut Trader, i: usize) -> Option<RowClick> {
             ui.spinner();
             let part = r.run.as_ref().and_then(|run| run.parts.get(run.at));
             let doing = match (&r.step, part) {
-                (Step::Weighing, Some(Part::TryUniques)) => "PoB is trying each one...",
-                (Step::Weighing, _) => "PoB is weighing the mods...",
+                (Step::Weighing, Some(Part::TryUniques)) => "Trying each one on your build...",
+                (Step::Weighing, _) => "Working out which mods help you most...",
                 (Step::Searching, _) => "Searching...",
-                _ => "PoB is scoring them...",
+                _ => "Trying them on your build...",
             };
             let text = match (&r.run, part) {
                 (Some(run), Some(part)) if run.parts.len() > 1 => {
@@ -2078,9 +2082,8 @@ fn row(ui: &mut Ui, t: &mut Trader, i: usize) -> Option<RowClick> {
             if ui
                 .button(label)
                 .on_hover_text(
-                    "Path of Building weighs every mod this slot can have by what it adds \
-                     to your build, searches the trade site for the best, and scores each \
-                     listing found",
+                    "Works out how much every mod this slot can have would help your build, \
+                     searches the trade site for the best ones, and scores each listing found",
                 )
                 .clicked()
             {
@@ -2098,8 +2101,8 @@ fn row(ui: &mut Ui, t: &mut Trader, i: usize) -> Option<RowClick> {
                 && ui
                     .button("Put in build")
                     .on_hover_text(
-                        "The picked listing is added to your build and worn here, and the build saved \
-                         (the old file is kept in the app's cache).",
+                        "The picked listing is added to your build and worn here, and the build \
+                         saved (a copy of the old one is kept).",
                     )
                     .clicked()
             {
@@ -2127,7 +2130,7 @@ fn row(ui: &mut Ui, t: &mut Trader, i: usize) -> Option<RowClick> {
             ui.label(RichText::new("Put in your build and saved.").color(RISING));
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Not put in: {e}"));
+            ui.colored_label(BAD, format!("Couldn't put it in your build: {e}"));
         }
         None => {}
     }

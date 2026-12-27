@@ -782,7 +782,7 @@ impl Session {
     ) -> Result<(), String> {
         let ask = self.ask();
         if !matches!(ask, Ask::Remove | Ask::Fracture) {
-            return Err("No mod is being picked".into());
+            return Err("No modifier is being picked".into());
         }
         if !self.item.removable().contains(&index) {
             return Err("That mod is fractured".into());
@@ -1187,7 +1187,7 @@ impl Session {
         if let Some(max) = bone.max_item_level()
             && self.item.item_level > max
         {
-            return Some(format!("Takes items of level {max} at most"));
+            return Some(format!("Only works on items of level {max} or lower"));
         }
         if self.item.desecrated() {
             return Some("The item already has a desecrated modifier".into());

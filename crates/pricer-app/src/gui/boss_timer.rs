@@ -567,7 +567,8 @@ pub fn contents(ui: &mut Ui, b: &mut BossTimer, height: f32) {
     ui.add(
         egui::Label::new(
             RichText::new(
-                "To work out your damage over your own average, tick \"Use my boss timer\" under The fight in the Skill rotation window.",
+                "To work out your damage over your own average, tick \"Use my boss timer\" under \
+                 The fight in the Skill rotation tab.",
             )
             .small()
             .color(MUTED),
@@ -657,15 +658,12 @@ fn average_line(ui: &mut Ui, what: &str, average: Option<Average>) {
         };
         let mut text = over;
         if a.kills > 1 {
-            text.push_str(&format!(
-                ", {} to {}",
-                shown(a.fastest),
-                shown(a.slowest)
-            ));
+            text.push_str(&format!(", {} to {}", shown(a.fastest), shown(a.slowest)));
         }
         ui.label(RichText::new(format!("({text})")).color(MUTED))
             .on_hover_text(format!(
-                "Over your last {AVERAGE_OVER} kills at most, so it follows your build as it grows. A rotation can use it from {ENOUGH} kills on."
+                "The average of your last {AVERAGE_OVER} kills at most, so it keeps up as your \
+                 build improves. A skill rotation can use it once you have {ENOUGH} kills."
             ));
     });
 }
@@ -704,7 +702,7 @@ fn list(
                 ui.label(RichText::new(ago).small().color(MUTED));
                 if ui
                     .small_button("Remove")
-                    .on_hover_text("Forget this time (a press too early or too late)")
+                    .on_hover_text("Delete this time, if you pressed too early or too late")
                     .clicked()
                 {
                     change = Some(Change::Remove(at));

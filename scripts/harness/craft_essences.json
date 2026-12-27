@@ -17,7 +17,7 @@
     {"expect_state": {"path": "/craft/session/ask", "equals": "Add"}},
     {"expect_state": {"path": "/craft/session/rarity", "equals": "Rare"}},
     {"expect_state": {"path": "/craft/session/using", "equals": "Lesser Essence of the Infinite"}},
-    {"expect_text": "each is as likely"},
+    {"expect_text": "each one is equally likely"},
     {"expect_text": "50.00%"},
     {"shot": "craft-essence-add.png"},
     {"click": "Roll"},
@@ -42,7 +42,7 @@
     {"expect_state": {"path": "/craft/session/log/1", "contains": "; added "}},
     {"expect_state": {"path": "/craft/session/mods/0/crafted", "exists": true}},
     {"expect_state": {"path": "/craft/session/omens", "equals": []}},
-    {"expect_text": "(an essence's)"},
+    {"expect_text": "(from an essence)"},
     {"shot": "craft-essence-after.png"},
     {"click": "Undo"},
     {"expect_state": {"path": "/craft/session/omens", "equals": ["DextralCrystallisation"]}}

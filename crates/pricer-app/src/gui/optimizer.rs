@@ -795,7 +795,7 @@ impl Optimizer {
         if self.run_build.is_some() && self.run_build != self.build_now {
             return Some("This answer is for another character's build: search again");
         }
-        unsaved.then_some("Save or drop your plan first")
+        unsaved.then_some("Save or discard your plan first")
     }
 
     /// The search as asked: the window's settings, the prices and budget,
@@ -1017,7 +1017,7 @@ impl Optimizer {
 
     /// The build's plan was dropped, in whichever window (told after the
     /// `build_changed` that comes with it). What this window had put in went
-    /// with it, so it can go in again: without this only its own "Drop plan"
+    /// with it, so it can go in again: without this only its own "Discard plan"
     /// said so, and after another window's the button stayed greyed as
     /// "already put in" and "Send to in-game planner" sent the build without
     /// the changes (audit 2026-12-27).
@@ -1167,7 +1167,7 @@ impl Optimizer {
         }
         self.facts = Some(match answer {
             Ok(TraderAnswer::Optimized(info)) => Ok(*info),
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         });
         if let (Some(Ok(info)), Some(build)) = (&self.facts, self.build_now.clone()) {
@@ -1721,9 +1721,9 @@ fn kinds(o: &Optimizer, facts: &OptimizeInfo) -> Vec<Kind> {
             } else {
                 "in the skill's support sockets".into()
             },
-            hover: "Every support gem that fits, in place of each support the skill has and in \
-                    its empty sockets. For the skill rotation, on each of its skills. Empty \
-                    sockets are known once your character has been imported (Settings)",
+            hover: "Tries every support gem that fits, in place of the ones you have and in empty \
+                    sockets. For the skill rotation, on each of its skills. Empty sockets are \
+                    known once your character has been imported (Settings)",
         },
         Kind {
             title: "Uniques",
@@ -1734,17 +1734,16 @@ fn kinds(o: &Optimizer, facts: &OptimizeInfo) -> Vec<Kind> {
             RareSource::Trade => Kind {
                 title: "Rares",
                 detail: "bought on the trade site".into(),
-                hover: "Listings on the trade site for each slot: Path of Building's own weighted \
-                        search (the Trader's Find best), one search a slot, each listing tried in \
-                        the build. Needs the GGG sign-in with trade access; under each slot's \
-                        budget",
+                hover: "Listings on the trade site for each slot: one search per slot, with every \
+                        listing tried on your build. You need to be signed in to GGG (Settings, \
+                        Character import). Stays within each slot's budget",
             },
             RareSource::Craft => Kind {
                 title: "Rares",
                 detail: "crafted for each slot".into(),
                 hover: "Rare items made for each slot: the base's own mods (ones that can roll \
-                        together, three prefixes and three suffixes), at the best tiers your \
-                        level can wear, rolled mid-range. Slower than buying: minutes a slot",
+                        together, three prefixes and three suffixes), at the best tiers your level \
+                        can wear, rolled mid-range. Slower than buying: takes minutes per slot",
             },
         },
         Kind {
@@ -1773,9 +1772,8 @@ fn kinds(o: &Optimizer, facts: &OptimizeInfo) -> Vec<Kind> {
         },
         Kind {
             title: "Flasks and charms",
-            detail: "uniques, kept up".into(),
-            hover: "PoB's unique flasks and charms, each counted as kept up (its slot ticked \
-                    active)",
+            detail: "uniques, always active".into(),
+            hover: "Unique flasks and charms, counted as if they were always active",
         },
     ]
 }
@@ -1943,14 +1941,14 @@ fn goal_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
             ui.horizontal(|ui| {
                 use pricer_core::pack_layout::{Layout, Preset};
                 ui.label("Where the enemies stand").on_hover_text(
-                    "The pack the rotation's DPS is counted on: one target, or dots on a grid \
-                     in metres, each step reaching the enemies within its area (so increased \
-                     Area of Effect counts). As in the Skill rotation window to start with.",
+                    "The pack the rotation's DPS is counted on: one target, or dots on a grid in \
+                     metres, each step reaching the enemies within its area (so increased Area of \
+                     Effect counts). As in the Skill rotation tab to start with.",
                 );
                 let own = o.rotation().map(|r| r.layout().label()).unwrap_or_default();
                 let shown = match o.layout {
                     Some(l) => l.label(),
-                    None => format!("as the rotation's ({own})"),
+                    None => format!("same as the rotation ({own})"),
                 };
                 egui::ComboBox::from_id_salt("optimizer-layout")
                     .selected_text(shown)
@@ -1958,7 +1956,7 @@ fn goal_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
                         if ui
                             .selectable_label(
                                 o.layout.is_none(),
-                                format!("as the rotation's ({own})"),
+                                format!("same as the rotation ({own})"),
                             )
                             .clicked()
                         {
@@ -2027,7 +2025,7 @@ fn balance_row(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
     let mut dps = was;
     let label = goal_short(o, facts);
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Full EHP").strong());
+        ui.label(RichText::new("All EHP").strong());
         ui.spacing_mut().slider_width = 220.0;
         // Steps of 5: finer places can't be told apart in the results.
         // No number box: the words under it say what the place means.
@@ -2036,14 +2034,15 @@ fn balance_row(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
                 .step_by(5.0)
                 .show_value(false),
         );
-        ui.label(RichText::new(format!("Full {label}")).strong());
+        ui.label(RichText::new(format!("All {label}")).strong());
         slider
             // Named in words, not by the label beside it (labelled_by): that
             // leaves the slider no text of its own, and with no number box
             // the harness then can't see it at all (Ches's PC, 2026-12-24).
             .accessible_name("DPS to EHP")
             .on_hover_text(
-                "Drag right for more damage, left to survive more. Kept for this build.",
+                "Drag right for more damage, left to survive more. EHP (effective hit pool) is \
+                 how much damage you can take. Remembered for this build.",
             );
         ui.label(RichText::new(format!("{dps}% {label} · {}% EHP", 100 - dps)).color(MUTED));
     });
@@ -2288,8 +2287,8 @@ fn rare_source(ui: &mut Ui, o: &mut Optimizer) {
             "buy on the trade site",
         )
         .on_hover_text(
-            "Each slot's listings from Path of Building's weighted search, as the Trader \
-             finds them; the best for your goal is picked",
+            "Real listings for each slot, found as Trade for items finds them. The best one for \
+             your goal is picked",
         );
         ui.radio_value(&mut o.ask.rares_from, RareSource::Craft, "craft from bases")
             .on_hover_text("Rares made from each base's own mods (slower)");
@@ -2353,7 +2352,7 @@ fn rules_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
                     .suffix(" min"),
             );
             ui.label(
-                RichText::new("(0: when a whole round of changes gains nothing)")
+                RichText::new("(0: when nothing more helps)")
                     .small()
                     .color(MUTED),
             );
@@ -2408,7 +2407,7 @@ fn rules_line(o: &Optimizer, facts: &OptimizeInfo) -> String {
     parts.push(if o.keep_searching {
         "runs until you stop it".into()
     } else if o.minutes == 0 {
-        "stops when nothing more gains".into()
+        "stops when nothing more helps".into()
     } else {
         format!("stops after {} min", o.minutes)
     });
@@ -2441,14 +2440,14 @@ fn passive_rules(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
         ui.label("Swap out up to");
         ui.add(egui::DragValue::new(&mut o.ask.respec).range(0..=200))
             .on_hover_text(
-                "Your allocated passives it may refund to take better ones instead \
-                 (the weakest first; a swap is kept only if it gains)",
+                "How many of your passives it may refund to take better ones (the weakest first). \
+                 A swap is kept only if it helps",
             );
         if let Some(used) = facts.used_points {
             ui.label(format!("of your {used}"));
         }
         ui.label(
-            RichText::new("(a swap is kept only if it gains)")
+            RichText::new("(a swap is kept only if it helps)")
                 .small()
                 .color(MUTED),
         );
@@ -2622,7 +2621,7 @@ fn slots_card(ui: &mut Ui, o: &mut Optimizer) {
 /// and a weapon slot's kinds ("Dagger only", "any kind").
 fn slot_summary(o: &Optimizer, slot: &str) -> String {
     if !o.slot_searched(slot) {
-        return "left alone".into();
+        return "not changed".into();
     }
     let price = match o.slot_budget(slot) {
         Some(b) => format!("up to {}", o.budget_shown(b)),
@@ -2994,7 +2993,7 @@ fn mode_card(ui: &mut Ui, o: &mut Optimizer) {
         Kind {
             title: "Quick",
             detail: "One good answer, usually in minutes. Then it stops.".into(),
-            hover: "Takes the change that gains most, one after another, until nothing more gains",
+            hover: "Takes the change that helps most, one after another, until nothing more helps",
         },
         Kind {
             title: "Keep searching",
@@ -3060,7 +3059,7 @@ fn setup(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, unsaved: bool, he
             long::start_button(ui, o, unsaved);
         } else {
             let why = if o.running() {
-                Some("A quick search is running: stop it first")
+                Some("A quick search is running. Stop it first")
             } else {
                 not_ready(o)
             };
@@ -3258,8 +3257,8 @@ fn progress_card(ui: &mut Ui, o: &mut Optimizer) {
                     .color(MUTED),
             )
             .on_hover_text(
-                "Each round tries every kind of change again (what's worth most moves \
-                 as the rest changes); it ends when a whole round gains nothing",
+                "Each round tries every kind of change again, because one change can make another \
+                 worth more. It ends when a whole round finds nothing better",
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(
@@ -3308,7 +3307,7 @@ fn progress_card(ui: &mut Ui, o: &mut Optimizer) {
         let ask = o.run_ask.as_ref().unwrap_or(&o.ask);
         let pressed = focus_row(ui, ask, focus, o.focus_asked, !stopping, |g| {
             format!(
-                "Only {} until nothing more of it gains, then everything again",
+                "Only {} until nothing more of that helps, then everything again",
                 g.label().to_lowercase()
             )
         });
@@ -3470,7 +3469,7 @@ fn ending_banner(
             DONE_FILL,
             Color32::from_rgb(63, 107, 63),
             format!(
-                "Finished. A whole round of every change ticked gained nothing more{}.",
+                "Finished. Nothing else it's allowed to change would help{}.",
                 if best.round > 1 {
                     format!(" (round {})", best.round)
                 } else {
@@ -3650,7 +3649,7 @@ fn other_numbers(ui: &mut Ui, best: &OptimizeInfo) {
 
 /// Why the quick result can't go in the plan while a long search's find is
 /// in it.
-const FIND_IN_PLAN: &str = "Save or drop the plan you have open first";
+const FIND_IN_PLAN: &str = "Save or discard the plan you have open first";
 
 impl Optimizer {
     /// The quick result's changes may go in the build's plan: something is
@@ -3699,7 +3698,7 @@ fn planner_button(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, busy: boo
         ui.spinner();
     }
     // Clearable at any time (Ches, 2026-12-19): the optimizer's build comes
-    // off the game's list (only the file the app wrote; "Drop plan" is for
+    // off the game's list (only the file the app wrote; "Discard plan" is for
     // the plan in the app). A plain file delete, done here.
     if ui
         .add_enabled(
@@ -3769,25 +3768,22 @@ fn save_or_drop(ui: &mut Ui, o: &mut Optimizer) {
             .strong()
             .color(PRICE),
     )
-    .on_hover_text(
-        "Every window shows the build with these changes; your build's file is as it was until \
-         you save",
-    );
+    .on_hover_text("Every window counts these changes. Nothing is changed for good until you save");
     if ui
         .button(RichText::new("Save plan").strong())
-        .on_hover_text("Write the plan into the build's file")
+        .on_hover_text("Save the planned changes to your build")
         .clicked()
     {
         o.edits.push(TraderAsk::Save { anyway: false });
         o.plan_done = Some("Saved in your build.");
     }
     if ui
-        .button("Drop plan")
-        .on_hover_text("Back to the build as its file has it")
+        .button("Discard plan")
+        .on_hover_text("Undo all the planned changes: back to the last saved build")
         .clicked()
     {
         o.edits.push(TraderAsk::DropPlan);
-        o.plan_done = Some("Plan dropped: your build is as its file has it.");
+        o.plan_done = Some("Plan discarded: your build is back to how it was last saved.");
         // It can go in again (with other ticks, say).
         o.put_in = false;
     }
@@ -3818,7 +3814,7 @@ fn plan_bar(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, unsaved: bool) 
                         .add_enabled(can, egui::Button::new(RichText::new(label).strong()))
                         .on_hover_text(
                             "Make the changes ticked below in the build's plan; you can save or \
-                         drop it here after",
+                             discard it here after",
                         )
                         .on_disabled_hover_text(if running {
                             "Once the search stops"
@@ -3892,8 +3888,9 @@ fn plan_bar(ui: &mut Ui, o: &mut Optimizer, best: &OptimizeInfo, unsaved: bool) 
             if !o.put_in && !running && (!o.left_out.is_empty() || o.tree_left_out) {
                 ui.label(
                     RichText::new(
-                        "Changes ticked off stay out. The numbers above are the search's, with \
-                     everything in; the build's own windows show it with what you put in.",
+                        "Changes you untick are left out. The numbers above are the search's, \
+                         with everything in; the build's own windows show it with what you put \
+                         in.",
                     )
                     .small()
                     .color(MUTED),
@@ -3920,7 +3917,7 @@ fn nothing_found(tried: u64) -> &'static str {
     if tried == 0 {
         "Nothing was tried, so there may still be something to gain."
     } else {
-        "Nothing it tried gains."
+        "Nothing it tried helps."
     }
 }
 
@@ -4047,7 +4044,7 @@ fn list(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, shown: &Shown, uns
                 .unwrap_or_default();
             ui.label(
                 RichText::new(format!(
-                    "against your build as it is: {} DPS{ehp}",
+                    "compared with your build now: {} DPS{ehp}",
                     pricer_core::pob::dps_number(b.score)
                 ))
                 .small()
@@ -4319,8 +4316,8 @@ fn quick_body(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, best: &Optim
                 ui.set_width(GAIN_W);
                 ui.label(head(&goal_units(best).to_uppercase()))
                     .on_hover_text(
-                        "What each change added on top of the ones above it, so they \
-                     add up to the whole gain; the percent is of where you started",
+                        "What each change adds on top of the ones above it. Together they make up \
+                         the whole gain. The percentages are of where you started",
                     );
             },
         );
@@ -4646,8 +4643,10 @@ fn row(
                             .color(colour),
                     )
                     .on_hover_text(match name {
-                        "DPS" => "What it adds to what you asked to go up, against the start",
-                        _ => "What it adds to your EHP, against the start",
+                        "DPS" => {
+                            "How much it raises what you asked for, compared with where you started"
+                        }
+                        _ => "How much it raises your EHP, compared with where you started",
                     });
                 }
                 // Only where it does something: most changes don't, and a
@@ -4694,15 +4693,14 @@ fn row(
             // is counted from where the refunds before it left the build.
             if let Some(net) = m.net {
                 ui.label(
-                    RichText::new(format!("{net:+.1}% in the plan"))
+                    RichText::new(format!("{net:+.1}% in the end"))
                         .small()
                         .color(MUTED),
                 )
                 .on_hover_text(
-                    "The finished plan with this change against the plan without it. \
-                         The number above counts from where the refunds before it left \
-                         the build, which can make a passive look worth far more (or less) \
-                         than it is.",
+                    "What this change is really worth once everything is in. The number above is \
+                     measured right after the refunds before it, so it can look much bigger (or \
+                     smaller) than it is.",
                 );
             }
             if m.wanted {
@@ -4954,7 +4952,7 @@ pub fn contents(ui: &mut Ui, o: &mut Optimizer, height: f32) {
     }
     long::strips(ui, o);
     if let Some(e) = &o.failed {
-        ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+        ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
     }
     if let Some(problem) = &o.problem {
         super::no_build::show(ui, problem);
@@ -4975,8 +4973,8 @@ pub fn contents(ui: &mut Ui, o: &mut Optimizer, height: f32) {
         // Another window's plan, or a find's.
         super::sheet::plan_buttons(
             ui,
-            "Planned changes not saved. A quick search starts from the build with them, a long \
-             one from the build as saved.",
+            "You have planned changes that aren't saved. A quick search starts from the build \
+             with them, a long one from the build as saved.",
             &mut o.edits,
         );
     } else if unsaved && o.editing == 0 && (o.setup_open() || !o.quick_row_open()) {
@@ -4997,7 +4995,7 @@ pub fn contents(ui: &mut Ui, o: &mut Optimizer, height: f32) {
 /// Until Path of Building has worked the build out (or why it can't).
 fn no_facts(ui: &mut Ui, o: &mut Optimizer) {
     if let Some(Err(e)) = &o.facts {
-        ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+        ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
         if ui.button("Try again").clicked() {
             o.facts = None;
             o.refresh();
@@ -5034,7 +5032,7 @@ mod tests {
         assert!(!o.plan_moved);
     }
 
-    /// Audit (2026-12-27): only this window's own "Drop plan" let its
+    /// Audit (2026-12-27): only this window's own "Discard plan" let its
     /// changes go in again; dropped in another window they stayed "already
     /// put in", though the build didn't have them.
     #[test]
@@ -5165,7 +5163,7 @@ mod tests {
             BTreeMap::from([("Helmet".to_owned(), 30.0)])
         );
         assert_eq!(ask.currency, "exalted");
-        assert_eq!(slot_summary(&o, "Ring 2"), "left alone");
+        assert_eq!(slot_summary(&o, "Ring 2"), "not changed");
         assert_eq!(slot_summary(&o, "Belt"), "any price");
         assert!(slot_summary(&o, "Helmet").starts_with("up to 30"));
     }

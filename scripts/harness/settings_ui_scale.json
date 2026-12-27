@@ -8,7 +8,7 @@
     {"shot": "scale-100.png"},
     "settings",
     {"wait": "ready"},
-    {"expect_text": "UI scale"},
+    {"expect_text": "Size on screen"},
     {"click": {"role": "SpinButton", "nth": 2}},
     {"key": "ctrl+a"},
     {"type": "150"},

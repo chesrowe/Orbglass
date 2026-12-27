@@ -121,7 +121,7 @@ fn kept_rotation(
         .get(&key)
         .filter(|r| !r.steps.is_empty())
         .cloned()
-        .context("no skill rotation is kept for this build: make one with `poe2-pricer rotation --step ... --save` or in the Skill rotation window")
+        .context("no skill rotation is kept for this build: make one with `poe2-pricer rotation --step ... --save` or in the Skill rotation tab")
 }
 
 /// Where weapon set 2's skill, named `name`, sits in the build.

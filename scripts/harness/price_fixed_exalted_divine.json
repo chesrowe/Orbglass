@@ -15,7 +15,7 @@
       "wait": "ready"
     },
     {
-      "expect_text": "likely price fixing"
+      "expect_text": "probably fake prices"
     },
     {
       "mock": {
@@ -37,7 +37,7 @@
       }
     },
     {
-      "expect_no_text": "likely price fixing"
+      "expect_no_text": "probably fake prices"
     }
   ]
 }

@@ -181,7 +181,9 @@ fn left(
     wanted(ui, m, kit, act);
     if !m.not_copied.is_empty() {
         ui.add_space(4.0);
-        ui.label(RichText::new("Not taken over, as nothing known rolls like it:").color(BAD));
+        ui.label(
+            RichText::new("Left out, because no known way of crafting can add it:").color(BAD),
+        );
         for line in &m.not_copied {
             ui.label(RichText::new(line).color(MUTED));
         }
@@ -195,7 +197,7 @@ fn left(
     let wide = vec2(ui.available_width(), 34.0);
     if m.in_hand().is_some()
         && button(ui, "button", wide, "I start with a new base")
-            .on_hover_text("Forgets the item you brought: the steps begin with a Normal base")
+            .on_hover_text("Forgets the item you brought and starts the steps from a Normal base")
             .clicked()
     {
         act.new_base = true;
@@ -217,7 +219,8 @@ fn left(
     if let Some(what) = answer.and_then(|a| a.left_out) {
         ui.label(
             RichText::new(format!(
-                "{what} weren't tried: with this many modifiers there is too much to work out."
+                "{what} weren't considered: with this many modifiers there are too many ways to \
+                 try them all."
             ))
             .small()
             .color(MUTED),
@@ -253,7 +256,7 @@ fn prices(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons) {
             } else if m.working() {
                 ui.spinner();
             } else if answer.is_some_and(|a| a.cannot.is_some()) {
-                ui.label(RichText::new("no way known").color(MUTED));
+                ui.label(RichText::new("no known way").color(MUTED));
             }
         });
     });
@@ -299,7 +302,7 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
             let words = ui.horizontal(|ui| {
                 if ui
                     .small_button("x")
-                    .on_hover_text("Not wanted after all")
+                    .on_hover_text("Take it off the list")
                     .clicked()
                 {
                     act.picks = Some(m.picks.iter().filter(|p| **p != d.id).cloned().collect());
@@ -443,7 +446,7 @@ fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act
                 answer
                     .cannot
                     .as_deref()
-                    .unwrap_or("No way to make it is known."),
+                    .unwrap_or("There is no known way to make it."),
             );
             if !answer.unpriced.is_empty() {
                 let missing = format!("Without a price: {}.", answer.unpriced.join(", "));
@@ -465,7 +468,7 @@ fn right(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons, act
         }
         if !way.mights.is_empty() {
             look::separator(ui);
-            ui.label(caps(ui, "What may come up", 15.0).color(MUTED));
+            ui.label(caps(ui, "What you might roll", 15.0).color(MUTED));
             for might in &way.mights {
                 may(ui, might);
             }
@@ -510,7 +513,7 @@ fn may(ui: &mut Ui, might: &words::Might) {
 fn shopping(ui: &mut Ui, m: &Maker, way: &Row, icons: &mut Icons) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(caps(ui, "What it takes", 17.0).color(HEADING));
+        ui.label(caps(ui, "What you'll need", 17.0).color(HEADING));
         ui.with_layout(right_side(), |ui| {
             ui.label(RichText::new("on average").color(MUTED));
             money(ui, icons, &m.money(way.average), WHITE, Some(15.0));
@@ -559,8 +562,8 @@ fn shopping(ui: &mut Ui, m: &Maker, way: &Row, icons: &mut Icons) {
         });
     }
     for (words, sum) in [
-        ("Half of all tries cost less than", way.half),
-        ("1 in 10 costs more than", way.most),
+        ("Half the time it costs less than", way.half),
+        ("1 time in 10 it costs more than", way.most),
     ] {
         ui.horizontal(|ui| {
             ui.label(RichText::new(words).color(MUTED));

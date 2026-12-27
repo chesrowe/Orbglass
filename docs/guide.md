@@ -190,7 +190,7 @@ yellow), the seller's note and whether they are online.
 Each listing row has a dot by its age: blue for an instant buyout, green for
 a seller online, orange for one away (AFK), red for one offline. Searches ask
 the trade site for one listing a seller (EE2's "collapse listings"), so each
-fetch reaches more sellers; untick "one a seller" (or set
+fetch reaches more sellers; untick "one per seller" (or set
 `collapse_listings = false`) to see repeats, where "×3" means the seller
 listed it three times at that price. When most listings are in person and
 ask a token price in some lesser currency, one worth less than a divine
@@ -213,7 +213,7 @@ same "Log in to pathofexile.com" button, under "pathofexile.com session".
 The window needs Microsoft Edge WebView2, which Windows 11 has.
 GGG's terms don't allow giving the session to tools, and
 GGG has reportedly locked an account over a tool that travelled this way:
-your account, your call. Each press sends three requests, all with the
+so this is your choice. Each press sends three requests, all with the
 session: a search for that listing alone, a fetch of it (the site gives
 the travel token only to a logged-in fetch) and the press itself. Price
 checks' own searches stay anonymous. When the site says the item is in
@@ -248,7 +248,7 @@ said so and stays a search term. `check` prints the same as `sockets:` and
 (weapon, armour, jewellery) gets a verdict from its mods' ratings (the
 same ones top mods searches by): "Worth a search" (green) or "Probably
 trash" (red), and why ("+241 total maximum Life (6.5), defence mods
-(3.5)", "rated 6.4, under the 10 a search needs: ..."). The mods top mods
+(3.5)", "its mods score 6.4, and it takes 10 to be worth a search: ..."). The mods top mods
 would search (rated 3.5 or more, the best four) are added up: a total of
 10 or more, or one mod rated 6.5 or more, is worth a search. Each weapon
 damage line counts on its own here, not the weapon's DPS. +3 skill levels
@@ -271,7 +271,7 @@ for each, most expensive first ("not on poe.ninja" when it has none), above the
 usual search, which now looks for unidentified ones: what it sells for as
 it is. `check` prints them as `could be:` lines.
 
-**What moves the price:** after a trade search, the panel names up to four
+**What makes the price go up:** after a trade search, the panel names up to four
 mods the more expensive listings have and the cheaper ones don't, with how much
 more those listings ask ("Listings with it ask 3.1x as much (4 of 10)").
 It compares the median asking price of the listings with each mod against
@@ -330,7 +330,7 @@ panel closed is still kept. "Price as a base" on a magic item isn't kept
 as the item's price (it is the base's); an item with no mods to search by,
 such as an unidentified one, is kept at its base's price.
 
-**UI scale:** "UI scale" in Settings (`ui_scale_pct`, 50 to 300 percent)
+**Size on screen:** "Size on screen" in Settings (`ui_scale_pct`, 50 to 300 percent)
 draws the panel, the Settings, Market at a glance, the menu button, and the
 crafting simulator bigger or smaller, text, buttons and pictures alike, on
 top of Windows' own display scaling. It applies when you press Save. The
@@ -638,8 +638,7 @@ of the game's screen when it finds one, in town or your hideout only, with
 - My shop and this list go together: say an item sold in one, and the other
   knows.
 
-**Currency exchange.** What costs less in one currency than another pays for
-it (such as an omen bought with exalted and sold for divines), in whole
+**Currency exchange.** Things you can buy with one currency and sell for another at a profit (such as an omen bought with exalted and sold for divines), in whole
 numbers you can type into the exchange: "Buy 23 for 812 exalted, then sell 23
 for 3 divine, to make about 100 exalted". The profit is worked out from those
 amounts, and what pays only in fractions is left out. A flip never costs more
@@ -882,8 +881,8 @@ essence's, a desecrated or a Bloodforged modifier. It shows
 - what buying one costs (one trade search for all of them together) beside
   what making one costs on average, and which is cheaper;
 - the cheapest way as numbered steps, starting with the Normal base to get;
-- "What may come up": how often, and what to do then;
-- "What it takes": how many of each orb and base on average, and what half of
+- "What you might roll": how often, and what to do then;
+- "What you'll need": how many of each orb and base on average, and what half of
   all tries, and 9 in 10, stay under;
 - "Other ways": the cheapest without desecration, essences, omens or
   fracturing, where that differs.
@@ -913,8 +912,7 @@ in its title row. Opened from the menu with no item, or with "New from a
 base...", the window finds any of the game's bases by name or class and
 starts on a Normal item of it, at the item level picked. "Put in build"
 puts the item as crafted into your Path of Building build, worn in its
-slot, as a plan (every PoB number in the app shows it until you save or
-drop it in the Items window). The item is drawn like
+slot, as a plan (every PoB number in the app shows it until you save or discard it in the Items window). The item is drawn like
 the game's item tooltip (its name in the rarity's header bar, the mods
 centred under the advanced copy's `{ Prefix Modifier "..." (Tier: N) }`
 lines, crafted and fractured mods in the game's colours), its prefixes
@@ -1191,7 +1189,7 @@ deals any. The small line under it says what it's made of (hits, ignite,
 burning ground, the skill's own damage over time), and hovering it splits
 the hits by element; poison, bleeding, impale and culling aren't in it.
 The numbers include the build's plan, with **Save plan** and
-**Drop plan** there too. It follows the build in use: when you switch
+**Discard plan** there too. It follows the build in use: when you switch
 characters, save in PoB, import or change the plan, it's worked out again.
 For a minion skill, the window also lists PoB's minion stats, and lets you
 pick which minion (for skills with a choice) and which of its skills PoB
@@ -1256,7 +1254,7 @@ supports and passives behind the change with their words before and after,
 the other things you use whose words changed, and every stat that moved.
 "Everything else" is what no one support or passive explains: the skill's
 own numbers, or something counted more exactly than before. "Not now" leaves
-the question in the History tab, "Skip this one" there ends it. Reports are
+the question in the History tab, "Don't compare this time" there ends it. Reports are
 kept, and the older ones are in the report's drop-down. For scripts,
 `poe2-pricer patch-report` prints one as JSON.
 
@@ -1337,7 +1335,7 @@ Strike's). A Viper's Bite step itself is its "Strike" part. The Duelist's
 stances: Gladiator's Prowess goes off with its blood explosion and sand
 disks and leaves you in Blood and Sand Stance (it is taken to have a Frenzy
 Charge every time), and a Cyclone after it sends out blood waves and sand
-disks for the first 6 s of the channel (each disk is taken to hit an enemy
+disks for the first 6 s of the channel (each disk is counted as hitting an enemy
 3 times as it flies past, a guess). "enemy Parried" as something a step
 leaves (Engage with Greentusk in the off hand) counts only on the enemies
 that step hit. Intimidate leaves the enemy Intimidated for 8 s and its next
@@ -1516,7 +1514,7 @@ a number and it is saved to your character's build at once (each
 character keeps their own), and every PoB number in the app (price
 checks, Character, Calcs, Next passives, the optimizer, the Trader)
 follows it. While a plan is open, the change joins the plan instead and
-goes with it when you save or drop it. Options set away from PoB's
+goes with it when you save or discard it. Options set away from PoB's
 default show in blue with a Reset button; "Find" narrows the list.
 Custom Modifiers, as in PoB: groups of mod lines (one per line, as on an
 item, e.g. "+100 to maximum Life") added to your character while their
@@ -1606,7 +1604,7 @@ share of the Life you are missing comes back before each Hit, for the first
 10 Hits that find you hurt (PoB takes every Hit as the same size, and
 without a limit small ones would never kill you). The biggest hit you can
 take from full doesn't change. The Configuration window lists them at the
-bottom ("The app's patches to Path of Building"), each with a tick box
+bottom ("What the app counts that Path of Building doesn't"), each with a tick box
 to turn it off (`pob_patches_off`) and the lines of your build it reads
 now. A patch never changes PoB's files, and it steps aside by itself: a
 line PoB reads is PoB's, and once PoB reads a patch's lines itself the
@@ -1626,7 +1624,7 @@ remove a group. "Weapon sets" picks the sets a skill is used in ("Set 1",
 and a skill not on every set says so on its row ("Set 2"). Importing your
 character keeps what you pick. Each change is a plan: every PoB number in the app
 (price checks, Character, Calcs...) shows it at once, until
-you "Save plan" into the build or "Drop plan"; Undo and Redo step
+you "Save plan" into the build or "Discard plan"; Undo and Redo step
 through it. The gems of a group an item gives can't be changed. Which
 supports to use is the build optimizer's to answer (below). Each gem shows
 its picture from the game's files (taken once into the cache, as the
@@ -1670,8 +1668,8 @@ can give, with its three Distilled Emotions, found by words in its name,
 lines or emotions; pick one to write PoB's "Allocates" line in. PoB's 1.0
 data has no anoint recipes, so the app reads the game's own from its
 files (the game must be installed). Each
-change is a plan, as in the Skills window: every PoB number in the app
-shows it until you save or drop it. Optional hotkey: `items_hotkey`.
+change is a plan, as in the Skills tab: every PoB number in the app
+shows it until you save or discard it. Optional hotkey: `items_hotkey`.
 
 **Passive tree (PoB's tree):** My character's Passive tree tab opens Path of Building's passive tree for the character
 you're playing, laid out and drawn by PoB's own art (each passive's icon,
@@ -1680,14 +1678,14 @@ glow; plain circles when zoomed far out), with PoB's
 points line (passives, weapon sets, ascendancy) and the build's DPS and
 life above it. "Re-import character" brings in the points you've just spent
 in game (with your items and skills) without waiting for the automatic
-import; with a plan on the build it reads "Drop plan and re-import" and does
+import; with a plan on the build it reads "Discard plan and re-import" and does
 both. GGG's copy of the character can lag behind the game: if points are
 still missing, change zone and press it again. Drag to move it, the mouse wheel zooms, "Fit" shows it
 all. Hover a passive for PoB's own tooltip (what taking it and the
 passives on the way would change; the way is lit green, or red for what
 taking an allocated one back would drop). "Numbers for" says what the DPS
 in this window is for, and changes it: one of your skills, or one of your
-skill rotations (made in the Skill rotation window). Ranking Next passives
+skill rotations (made in the Skill rotation tab). Ranking Next passives
 by "Skill rotation DPS" switches it to the rotation by itself; the
 tooltips, the list and the DPS above the tree then all tell that
 rotation's DPS, and one skill's is left out. A click plans it and the way to
@@ -1733,7 +1731,7 @@ menu, on its Optimizer tab, lets Path of Building search your character's build 
 changes that give the most of what you pick: the skill's damage, or any
 stat PoB counts (Poison DPS, Bleed DPS, Armour...;
 poison and the like are offered even before the build has any), or
-"Skill rotation DPS": each rotation you made in the Skill rotation window
+"Skill rotation DPS": each rotation you made in the Skill rotation tab
 is in the list by its name (picking one doesn't change that window's),
 each change worked out over all its steps (slower, as each try is
 several calculations). "Where the enemies stand" beside it starts at the
@@ -1877,7 +1875,7 @@ passive's), what it added in the goal's own units on top of the changes
 above it, and that as a share of where you started, so they add up; tabs
 show Gear, Gems or Passives alone. Untick a change to leave it out (the
 passives go in together, as one tree). "Put N changes in plan" makes the
-ones ticked in the build's plan, then Save plan and Drop plan are right
+ones ticked in the build's plan, then Save plan and Discard plan are right
 there.
 It never buys or crafts anything. Each unique it picks shows poe.ninja's
 price (its cheapest uncorrupted listing), with the total. A slot's budget
@@ -1910,7 +1908,7 @@ plan (if they aren't in yet) and sends the build with them to the game's
 own Build Planner (see Build above), as `<build> (optimizer)`, beside the
 build itself: pick it in the passive tree's "Build Planner" and the game
 highlights the passives to take. "Remove from in-game planner" takes it
-off the game's list again ("Drop plan" drops the changes in the app).
+off the game's list again ("Discard plan" undoes the changes in the app).
 "Compare with my build" lists every stat the ticked changes move, now and
 after, and your skill rotations' DPS on both.
 "Next five buys" puts the result in the order to buy it: at each step the
@@ -1940,7 +1938,7 @@ passives get each its own for one point. Each change says what it did for
 each set ("set 1 +4.2%, set 2 0%"), and set 2's numbers have a line of
 their own. Kept for each build. The skill picked for set 2 is turned on
 for set 2 in the plan if the build has it off there.
-A skill kept to one weapon set in the Skills window (a Duelist's Cyclone on
+A skill kept to one weapon set in the Skills tab (a Duelist's Cyclone on
 set 2 only) is worked out in that set: searched alone, its set's weapons
 are the ones tried, and a skill rotation step with it uses that set's
 weapons and passives, as the Skill rotation window does.
@@ -1994,8 +1992,7 @@ rares are searched once per slot and worker, a slot the site's limits
 held back again a minute later. It runs as its own program in the background, below normal
 priority, pauses while the game is in front (tick "Keep searching while
 I play" under "Keep searching" to have it go on; a running search takes the change by
-itself, and unticking it pauses it again), and goes on from where it
-was when started again (Continue), even after a restart. "Best builds
+itself, and unticking it pauses it again), and carries on from where it was when started again (Continue), even after a restart. "Best builds
 found" lists its best ten together with the quick answer of the same
 set-up, best first, a line each: what the build does to your DPS and to
 your EHP as two numbers (the DPS named for what it's of: Poison DPS, your
@@ -2033,8 +2030,7 @@ character as it's played: when the build changes (a level, passives,
 sockets or gear, from the app's import or a save) and stays so for 10
 minutes, the search moves to it by itself, runs the optimizer's own
 answer again, tries its best finds again on it (kept until each has been
-tried, whatever stops the search meanwhile), and goes on from where it
-was (its unique combinations start again only when a level lets new
+tried, whatever stops the search meanwhile), and carries on from where it was (its unique combinations start again only when a level lets new
 uniques into a slot). Passive points asked as "all of them" follow the
 new count. A save or import that changes nothing of the character doesn't
 count. It runs from its own copy of the program (in
@@ -2116,10 +2112,10 @@ the build ("+68.5%": the weighted change in Full DPS and Effective Hit
 Pool, PoB's default weights). Hover a listing for the change in each
 stat, PoB's own comparison lines and the item. "Sort by" orders them by
 most gain, gain for the price, cheapest, or the search's own weight;
-"Search weights..." changes what counts (any of PoB's stats, 0 to 1,
+"What matters most..." changes what counts (any of PoB's stats, 0 to 1,
 kept as `trader_weights`; "Add a stat" has a search box; "Skill rotation
 DPS" is offered when your build keeps a skill rotation: the one picked
-beside it (the Skill rotation window's at first) is played out for every
+beside it (the Skill rotation tab's at first) is played out for every
 mod PoB weighs and
 every listing it scores, so a search can look for what raises the damage
 of the skills you actually use in turn, which is slower than PoB's own
@@ -2133,8 +2129,7 @@ set I / II": the rows show that set's weapons, and every search and score
 is worked out with that set in use (its own skill when the main one isn't
 used in it), as PoB's Items tab's I / II buttons would; picking another
 set clears what was found. It opens on the set your main skill is used in.
-A line says so when the build keeps the skill to one set; change that in
-the Skills window. (GGG's data
+A line says so when the build keeps the skill to one set; change that in the Skills tab. (GGG's data
 doesn't say which set a skill is used in: importing takes a skill off a
 set whose weapon can't use it, and puts it back once the weapon fits. A
 set you took it off yourself stays off.) Your tree's allocated
@@ -2153,7 +2148,7 @@ site holds one back, the row says which kinds weren't searched.
 "Uniques too" (on at first) ranks uniques with the rares: Path of
 Building tries every unique the slot can take at your level, and the
 three that help your build most are looked up on the trade site by name,
-the five cheapest listings of each (one a seller) scored by their own
+the five cheapest listings of each (one per seller) scored by their own
 rolls. With a most to pay, uniques poe.ninja prices above it are passed
 over. In a jewel socket it goes with Regular jewels. It costs up to three
 more searches a "Find best", sent without your sign-in.
@@ -2246,7 +2241,7 @@ still be wrong about what they mean.
 - **Two models**: the best one, and a cheaper one for about half as much.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's
-  plan, which you can undo, save or drop in My character. A skill rotation is added
+  plan, which you can undo, save or discard in My character. A skill rotation is added
   beside your own. It can't touch the game, buy anything or message anyone.
 - **Found a fault in the app?** Tell Claude to report it. You see the whole
   report, can change it, and choose. Keys, email addresses, account and character
@@ -2370,7 +2365,7 @@ How long your bosses take to die.
   "Map boss" or "Pinnacle" in the list moves a kill to the other. "Remove"
   forgets one timed wrong.
 - **Your damage over your own average:** from 3 kills on, tick "Use my boss
-  timer" under "The fight" in the Skill rotation window (or beside the
+  timer" under "The fight" in the Skill rotation tab (or beside the
   optimizer's rotation goal). The fight's length then keeps up with your
   average, in whole seconds, once it has moved by a second or more.
 
@@ -2578,7 +2573,7 @@ misspelt name or base), `--category`,
 `--quality`, `--stat` (an id or words of the stat's text, with
 `=MIN..MAX`), `--status`, `--price-in`/`--price-max`, and `--query` for
 the site's own JSON (a whole request or its `query`), which the flags are
-laid over. It lists matching listings cheapest first, one a seller, with
+laid over. It lists matching listings cheapest first, one per seller, with
 their mods and the estimate a check would give; `--listings N` fetches
 more (up to 100), `--json` prints it all, and `--dry-run` only prints
 the request. It goes through the same rate limiter as the overlay, so
@@ -2643,7 +2638,7 @@ key (`alert_move_pct: invalid type …`).
 | `boss_timer_hotkey` | `""` | The key that starts and stops the boss timer, taken only while the game or one of the app's windows is in front; empty = none |
 | `menu_button` | `true` | Show the menu button, which opens the app's windows |
 | `game_look` | `true` | Draw the panel with the game's fonts and tooltip frames (read from its files) |
-| `ui_scale_pct` | `100` | How big the panel, the Settings, the Market (and its button) and the crafting window are drawn, 50 to 300 percent; "UI scale" in Settings |
+| `ui_scale_pct` | `100` | How big the panel, the Settings, the Market (and its button) and the crafting window are drawn, 50 to 300 percent; "Size on screen" in Settings |
 | `menu_x`, `menu_y` | `16`, `240` | Where the menu button is, in points; dragging it sets them (an older config's `market_x`, `market_y` are taken) |
 | `market_window_x`, `market_window_y` | `400`, `120` | Where Market at a glance opens (its top left, in pixels; kept on the nearest screen); moving the window sets them |
 | `market_window_width`, `market_window_height` | `0`, `0` | Its size in pixels (0: its own size); resizing the window sets them |
@@ -2681,7 +2676,7 @@ key (`alert_move_pct: invalid type …`).
 | `build_history_damage` | `""` | The skill rotation the build history's damage is of, by name, or `main skill` (picked in My character's History tab); empty = a boss rotation, if there is one |
 | `passives_rank` | `""` | What Next passives (beside the passive tree) ranks by: `both`, `damage`, `defence` or a Path of Building stat such as `PoisonDPS` (picked in its window); empty = both |
 | `campaign_hide_done` | `false` | The Campaign window's "Hide done" box: show only what's still to get (ticked there) |
-| `trader_weights` | `"FullDPS:1, TotalEHP:0.5"` | What the Trader's searches and scores weigh: Path of Building's stats, each 0 to 1 ("Search weights..." in its window) |
+| `trader_weights` | `"FullDPS:1, TotalEHP:0.5"` | What the Trader's searches and scores weigh: Path of Building's stats, each 0 to 1 ("What matters most..." in its window) |
 | `trader_listings` | `20` | Listings the Trader fetches for a slot, 1 to 100 |
 | `trader_uniques` | `true` | The Trader looks for uniques that help too, ranked with the rares ("Uniques too" in its window) |
 | `upgrade_watch` | `false` | Look for upgrades for sale in the background ("Tell me about upgrades" in the Trader's window) |

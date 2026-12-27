@@ -285,14 +285,14 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       square slot (`ingame/cosmetics/4k/listslotfilled`): brighter hovered,
       dimmed when refused (their tooltip still shows), an active omen
       gold-edged; plain image buttons with `game_look = false`.
-- [ ] UI scale (Settings, `ui_scale_pct`): at 150% and 75%, after Save,
+- [ ] Size on screen (Settings, `ui_scale_pct`): at 150% and 75%, after Save,
       the panel, the Settings, Market at a glance, the Market button and
       the crafting window are drawn bigger / smaller, text sharp; the
       panel opens at the same place, the Market button stays where it was
       and can still be dragged (and its place is kept at another scale).
       Ctrl+ and Ctrl- no longer zoom. Partly automated:
       `scripts/harness/settings_ui_scale.json`.
-- [ ] UI scale at 250-300% on a 1920-wide (or narrower) screen: the panel
+- [ ] Size on screen at 250-300% on a 1920-wide (or narrower) screen: the panel
       is no wider than the screen and scrolls across (bar along the bottom,
       Shift and the wheel); the Settings, Market, Trader, Campaign and
       crafting windows, made narrower than their rows, scroll across too.
@@ -354,7 +354,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       2026-12-12 the same ring search had the same total with and without
       it, 24 of the first 100 results differed, and the cheapest ten came
       from 10 sellers with it, 9 without (`collapse_by_account`).
-- [x] Unticking "one a seller" and searching shows "×N" repeats again.
+- [x] Unticking "one per seller" and searching shows "×N" repeats again.
       (automated: `filters_one_a_seller_off` script, 2026-12-15)
 - [x] The bulk exchange answers at `api/trade2/exchange/poe2/{league}` under
       its own limit (`trade-exchange-request-limit`, 5 per 15 s):
@@ -549,7 +549,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       item level base of a meta type, and a low one), and `good_base_min`
       sits right.
       Not automated: a judgement, for a person.
-- [x] What moves the price: the wand against the mock's varied listings
+- [x] What makes the price go up: the wand against the mock's varied listings
       (the dearer ones carry cast speed) shows "#% increased Cast Speed,
       not on yours, 3.1x (4 of 10)" (preview, 2026-12-12).
 - [ ] On real searches, the drivers make sense, and "Search with it" turns
@@ -962,7 +962,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       mod matched at the copy's tier. EE2's fixtures (older patches) keep 24
       mods unmatched: essence and desecrated ones, and values or bases that
       1.0 changed (crossbow attack speed, +7 projectile levels, bow flat
-      crit, wand chaos damage). They show as "not in the base's pool".
+      crit, wand chaos damage). They show as "can't roll on this base".
 - [ ] (Harness, `craft_chance`) Orb of Chance: on a Normal Iron Ring
       it lists the ring's uniques and Destroyed; a unique picked makes the
       item that unique (logged, named in the header); Undo takes it back;
@@ -1245,7 +1245,7 @@ Its list is a tab of Progress, beside the Road to 100.
       about a minute after the ranking does.
 - [ ] (Harness, `sheet`) On the fixture build the window shows Level 90
       Ranger, Total Life 1,248 (PoB 0.27) and PoB's requirement warnings; a level-1
-      plan shows at once, and Drop plan in the window takes it back;
+      plan shows at once, and Discard plan in the window takes it back;
       hovering Total Life shows PoB's breakdown (1096 from levels, then each source).
       Needs PoB.
 - [ ] (Harness, `sheet`) With Fire damage and ignite planned, Elemental DPS
@@ -1393,11 +1393,10 @@ Its list is a tab of Progress, beside the Road to 100.
       Bite after a Bite lures it while the enemy is still heavily
       Poisoned; its poison is Necrotic on every enemy in its 1.8 m bite.
 - [ ] The serpent's growing bite (2026-12-21): "5% more area for each
-      enemy it has killed in this area, up to 50%". In the Skill rotation
-      window with a layout and "Enemies die", a note says how many the
+      enemy it has killed in this area, up to 50%". In the Skill rotation tab with a layout and "Enemies die", a note says how many the
       serpent killed and how much more area it reached. Not checked in
       game: whether a kill by its poison (not only its two hits) counts.
-- [ ] A rotation against a boss (2026-12-22): in the Skill rotation window,
+- [ ] A rotation against a boss (2026-12-22): in the Skill rotation tab,
       "The fight" > "Fighting:" set to "Boss (unique)" or "Rare monster"
       raises the DPS of a build with Honed Blade over "Normal monster", the
       fold's summary says "against: boss (unique)", and Next passives ranked
@@ -1407,7 +1406,7 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] How long bosses last (2026-12-25): with the rotation goal in the
       build optimizer, "My bosses die in about" ticked and its number
       dragged or typed (the keys must not reach the game) shows the same
-      number in the Skill rotation window's "The fight", for that rotation
+      number in the Skill rotation tab's "The fight", for that rotation
       only. A longer poison duration then gains less than with it off.
 - [ ] The map tracker (2026-12-26): Progress's Maps lists the
       log's older maps at once, with believable times. In game, a waystone
@@ -1427,7 +1426,7 @@ Its list is a tab of Progress, beside the Road to 100.
       second. Another unique killed in the map isn't listed. The game runs
       as smoothly as with it off, and the log has no "a look at the boss's
       bar is slow". With HDR on, too.
-- [ ] Opening Blows (2026-12-22): in the Skill rotation window with
+- [ ] Opening Blows (2026-12-22): in the Skill rotation tab with
       "Enemies die", a clicked step's "Worked out with" says "Opening
       Blow" or "Opening Blow on N% of enemies hit", and Next passives ranked by
       that rotation gives First Approach a gain. Not checked against the
@@ -1459,8 +1458,7 @@ Its list is a tab of Progress, beside the Road to 100.
       grant Rage too (not counted). Not counted either: Rage from anything
       but a warcry, and being hit holding it up. The optimizer and the gem
       suggestions show no gain for adding a first Raging Cry.
-- [ ] Tough enemy and one target alone (2026-12-21): in the Skill rotation
-      window with Boss + adds and "Enemies die", "The boss is tougher"
+- [ ] Tough enemy and one target alone (2026-12-21): in the Skill rotation tab with Boss + adds and "Enemies die", "The boss is tougher"
       with x5 draws the boss large and yellow, says "The boss dies N s
       after its pack stands", and the pack dies less often; "On one target
       alone: ... DPS" shows under the pack's numbers on any pack layout,
@@ -1469,8 +1467,7 @@ Its list is a tab of Progress, beside the Road to 100.
       a normal monster (the x is your pick), and that damage "against Rare
       or Unique enemies" doesn't count on the tough one (Path of Building
       works every hit out against a map monster).
-- [ ] Enemies die, Bursting Plague (2026-12-20): in the Skill rotation
-      window, "Enemies die" with a pack of 5 shows "A pack of 5 dies every
+- [ ] Enemies die, Bursting Plague (2026-12-20): in the Skill rotation tab, "Enemies die" with a pack of 5 shows "A pack of 5 dies every
       N s" and a life box (Path of Building's normal monster at its enemy
       level until you type one). With Bursting Plague on Viper Strike, a
       "Plague Burst (when an enemy dies ...)" row appears and the pack dies
@@ -1487,7 +1484,7 @@ Its list is a tab of Progress, beside the Road to 100.
       and hovering it says why. In Next passives by such a rotation, no
       passive gains far more than its own damage (First Approach by
       "Mapping" read +45% before).
-- [ ] Pack layout (2026-12-20): in the Skill rotation window, "Where the
+- [ ] Pack layout (2026-12-20): in the Skill rotation tab, "Where the
       enemies stand" offers Boss alone, Tight clump, Loose pack, Line and
       Boss + adds; the picture shows 1 m squares, you in blue, the enemies,
       the main target ringed and the area of the step whose card was
@@ -1553,7 +1550,7 @@ Its list is a tab of Progress, beside the Road to 100.
       hideout, and the numbers above them match in a map from a Killstreak
       of 25.
 - [ ] Wearing Cospri's Will (or another unique that grants a Spirit skill):
-      after "Re-import character", the skill is in the Skills window once,
+      after "Re-import character", the skill is in the Skills tab once,
       with its supports, and Unreserved Spirit is what the game shows.
 - [ ] Dagger implicits (2026-12-19), checked against a clone of PoB 0.26
       by an ignored test only: with "Damage of Ambushing Hits with this
@@ -1614,7 +1611,7 @@ Its list is a tab of Progress, beside the Road to 100.
       Poisoned?" (or Blinded) changes the DPS on the Character window as
       it does in PoB, and the tick is still there after a restart and
       after switching characters and back (each keeps their own).
-- [ ] In game: typing in the Configuration window's Find or Custom
+- [ ] In game: typing in the Configuration tab's Find or Custom
       Modifiers box types there (the window takes the keyboard), and a
       click on a tick after gives the keyboard back to the game.
 - [ ] (Harness, `pob_patches`) On the fixture build with a plan open: a
@@ -1670,7 +1667,7 @@ Its list is a tab of Progress, beside the Road to 100.
       unticked leaves the main skill on set 2, whose box is then greyed
       out, and its row says "Set 2"; ticked again, both. The crossbow's own
       attack says why its boxes are greyed out. Needs PoB.
-- [ ] On your own character: untick a skill's set in the Skills window,
+- [ ] On your own character: untick a skill's set in the Skills tab,
       Save plan, import the character: it's still off that set, also after
       a support gem of it was changed in the game.
 - [ ] On your own character: each row's supports sit in the sockets
@@ -1679,7 +1676,7 @@ Its list is a tab of Progress, beside the Road to 100.
 
 - [ ] (Harness, `skills`) On the fixture build: Fragmentation Rounds'
       group is the main one; "brutality i" found and clicked adds Brutality
-      I as a plan, its tick turns it off, and Drop plan takes it out.
+      I as a plan, its tick turns it off, and Discard plan takes it out.
       Needs PoB.
 - [ ] On your own character: the groups and gems match PoB's Skills tab;
       adding a support changes the Character window's DPS as PoB does;
@@ -1690,7 +1687,7 @@ Its list is a tab of Progress, beside the Road to 100.
 
 - [ ] (Harness, `items`) On the fixture build: the slots' items; hovering
       Doom Loop shows PoB's tooltip ("Removing this item from Ring 1...");
-      Take off on the gloves joins a plan, Drop plan puts them back.
+      Take off on the gloves joins a plan, Discard plan puts them back.
       Needs PoB.
 - [ ] On your own character: the slots match PoB's Items tab; an item
       copied in game and pasted (Ctrl+V works while the box is typed in)
@@ -1706,18 +1703,18 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `items_edit`) On the fixture build: Edit on the gloves
       fills the editor with PoB's text; the edited text's tooltip shows on
       Save's hover; Save keeps them worn as "Harness Grip"; Remove from
-      build takes them off; Drop plan puts them back. Needs PoB.
+      build takes them off; Discard plan puts them back. Needs PoB.
 - [ ] (Harness, `items_mods`) On the fixture build: a typed line's roll
       shows at 25%; the Add modifier list offers Prefix and Suffix; Add
-      puts a prefix into the text; Save plans it; Drop plan takes it back.
+      puts a prefix into the text; Save plans it; Discard plan takes it back.
       Needs PoB.
 - [ ] (Harness, `items_sockets`) On the fixture build: PoB gives the
       gloves' socket limit; + adds an empty socket, - takes it away; Save
-      plans it, Drop plan takes it back. Needs PoB.
+      plans it, Discard plan takes it back. Needs PoB.
 - [ ] (Harness, `items_anoint`) On the fixture build: gloves can't be
       anointed; retyped as a Crimson Amulet they can, with the game's
       recipes; Flamekeeper picked writes "Allocates Flamekeeper", Remove anoint
-      takes it off; Save plans it, Drop plan takes it back. Needs PoB and
+      takes it off; Save plans it, Discard plan takes it back. Needs PoB and
       the game.
 - [ ] On your own character, an amulet with no anoint: the optimizer with
       only Anoints ticked and a budget on the Amulet finds an anoint within
@@ -1774,8 +1771,7 @@ Its list is a tab of Progress, beside the Road to 100.
 
 - [ ] Signed in, after spending a point in game (and changing zone):
       "Re-import character" shows it on the tree, with "Imported ..."
-      under the button. With a planned passive the button reads "Drop plan
-      and re-import" and does both.
+      under the button. With a planned passive the button reads "Discard plan and re-import" and does both.
 - [ ] (Harness, `pob_tree`) On the fixture build: the tree is laid out
       with nothing allocated; Fast Acting Toxins found and shown, hovered
       for PoB's tooltip (16 points to node); a click plans 16 passives,
@@ -1882,8 +1878,7 @@ Its list is a tab of Progress, beside the Road to 100.
       on: Passives" for a while, then Gear, then Auto. Each switch shows
       within half a minute (longer in the middle of a whole-tree step), the
       best never goes down, and its row has both the passives and the gear.
-- [ ] (Harness, `optimizer_rotation`) Every rotation made in the Skill
-      rotation window is offered as "Skill rotation DPS", picking one
+- [ ] (Harness, `optimizer_rotation`) Every rotation made in the Skill rotation tab is offered as "Skill rotation DPS", picking one
       leaves that window's pick alone, and a search for it finds passives.
       Needs PoB.
 - [ ] On your own character with a rotation picked: "Skill rotation DPS",
@@ -1986,7 +1981,7 @@ Its list is a tab of Progress, beside the Road to 100.
       sceptres and other one-handed weapons in the off-hand, never
       anything but a dagger in the main hand; the setting is still there
       after a restart, and not on another build.
-- [ ] (Harness, `optimizer_balance`) The slider from "Full EHP" to "Full
+- [ ] (Harness, `optimizer_balance`) The slider from "All EHP" to "All
       DPS" starts at 75% DPS, moves, says the trade in words, and the
       results show DPS and EHP, on top and on each change.
 - [ ] (Harness, `optimizer_life_regen`) "Look for life regen too" under
@@ -2069,7 +2064,7 @@ Its list is a tab of Progress, beside the Road to 100.
       optimizer with that skill and "Weapon set 2 too" off tries weapons
       in "weapon set 2's main hand", never set 1's; with the skill
       rotation goal and both sets on, the "Right now" rotation DPS
-      matches the Skill rotation window's.
+      matches the Skill rotation tab's.
 - [ ] On your own character: after a search with refunds, "Show on tree"
       rings the passives to take in green and to refund in red, matching
       the moves listed; clicking a passive there changes nothing. Put it
@@ -2082,7 +2077,7 @@ Its list is a tab of Progress, beside the Road to 100.
       it was stopped, each change shows what it added "of start", the
       Passives tab lists the passives alone, unticking the passives makes
       it "Put 0 changes in plan", and after "Put in plan" Save plan and
-      Drop plan show by the results. Needs PoB.
+      Discard plan show by the results. Needs PoB.
 - [ ] On your own character: the set-up is easy to read without help
       (goal sentence, toggles, Rules folded to a true one-line summary);
       a search left to finish says "Finished" and the round it ended on;
@@ -2132,7 +2127,7 @@ Its list is a tab of Progress, beside the Road to 100.
 ### The skill gem planner (`poe2-pricer gems`)
 
 - [ ] (Harness, `optimizer`, `skills`) The build optimizer has no tabs, and
-      a group in the Skills window no "Compare supports".
+      a group in the Skills tab no "Compare supports".
 - [ ] (By hand, `the_installed_pob_plans_support_gems`) PoB says what the
       fixture skill's Brutality I adds, tries Brutality's family only in
       its place, and keeps nothing.
@@ -2184,7 +2179,7 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] `pob-edit --file <build> '{"kind":"level","level":1}'` (no --save):
       price a ring in the overlay: the panel says "planned changes not
       saved" and PoB's numbers are the level-1 ones. The file is unchanged.
-- [ ] Restart the overlay: still there. Drop plan: the numbers go back.
+- [ ] Restart the overlay: still there. Discard plan: the numbers go back.
 - [ ] With a plan open, the 15-minute import doesn't run (the log says
       nothing about importing); Save plan writes it (a backup in
       `pob-calc\backups`) and the import runs again at its time.
@@ -2303,8 +2298,7 @@ that names are covered; it never touches the PC's clipboard. By hand:
       a note when its enemies die); with it as the only weight, "Find
       best" on a ring weighs mods that raise the rotation (slower than
       Full DPS), and each listing's tooltip has "+N% Skill rotation DPS".
-      Without a rotation, "Find best" says to make one in the Skill
-      rotation window. `poe2-pricer trader --slot "Ring 1" --weights
+      Without a rotation, "Find best" says to make one in the Skill rotation tab. `poe2-pricer trader --slot "Ring 1" --weights
       "RotationDPS:1"` does the same from the command line.
 - [ ] On a build with other weapons in weapon set II: the Trader shows
       "Weapon set I / II"; II lists "Weapon 1 Swap" / "Weapon 2 Swap"

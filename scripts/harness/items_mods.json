@@ -1,5 +1,5 @@
 {
-  "about": "The item editor's rolls and PoB's Add modifier list, on the fixture build's gloves: a typed line's roll shows; the list offers Prefix and Suffix; Add puts PoB's first prefix into the text; Save plans it (the fixture is never saved); Drop plan takes it back.",
+  "about": "The item editor's rolls and PoB's Add modifier list, on the fixture build's gloves: a typed line's roll shows; the list offers Prefix and Suffix; Add puts PoB's first prefix into the text; Save plans it (the fixture is never saved); Discard plan takes it back.",
   "needs": ["pob"],
   "steps": [
     "items",
@@ -26,7 +26,7 @@
     {"wait": "ready"},
     {"expect_state": {"path": "/items/planned", "equals": true}},
     {"expect_state": {"path": "/items/slots/Gloves", "equals": "Harness Grip, Cultist Gauntlets"}},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"expect_log": "the build's plan dropped"},
     {"wait": "ready"},
     {"expect_state": {"path": "/items/planned", "equals": false}},

@@ -19,7 +19,7 @@
     {"expect_text": "not this group"},
     {"expect_no_text": "Use Fragmentation Rounds"},
     {"expect_text": "An earlier group has Fragmentation Rounds too"},
-    {"click": "Drop plan"},
+    {"click": "Discard plan"},
     {"wait": "ready"},
     {"expect_state": {"path": "/skills/planned", "equals": false}}
   ]

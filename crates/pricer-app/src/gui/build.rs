@@ -221,7 +221,7 @@ impl BuildWindow {
                 self.held.clone_from(&info.text);
                 Ok(info)
             }
-            Ok(other) => Err(format!("unexpected answer {other:?}")),
+            Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         });
     }
@@ -300,7 +300,7 @@ pub fn contents(ui: &mut Ui, b: &mut BuildWindow, tab: Tab, height: f32) {
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 b.about.info = None;
                 b.refresh();
@@ -321,7 +321,7 @@ pub fn contents(ui: &mut Ui, b: &mut BuildWindow, tab: Tab, height: f32) {
         ui.colored_label(BAD, m);
     }
     if let Some(e) = &b.failed {
-        ui.colored_label(BAD, format!("Not done: {e}"));
+        ui.colored_label(BAD, format!("That didn't work: {e}"));
     }
     egui::ScrollArea::vertical()
         .max_height(height)
@@ -394,7 +394,7 @@ pub fn contents(ui: &mut Ui, b: &mut BuildWindow, tab: Tab, height: f32) {
                     });
                 }
                 Some(Err(e)) => {
-                    ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+                    ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
                 }
                 None => {}
             }
@@ -464,7 +464,7 @@ pub fn contents(ui: &mut Ui, b: &mut BuildWindow, tab: Tab, height: f32) {
 pub fn planner_line(answer: Result<TraderAnswer, String>) -> Result<String, String> {
     match answer {
         Ok(TraderAnswer::Planner(sent)) => Ok(sent.line()),
-        Ok(other) => Err(format!("unexpected answer {other:?}")),
+        Ok(other) => Err(crate::build_asks::unexpected(&other)),
         Err(e) => Err(e),
     }
 }

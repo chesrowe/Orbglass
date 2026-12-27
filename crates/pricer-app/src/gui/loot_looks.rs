@@ -280,7 +280,7 @@ fn controls(ui: &mut Ui, s: &mut Settings, picker: &mut Picker) {
                 g.dressed(),
                 pricer_core::loot_filter::settings::Group::default().dressed(),
                 g.name.clone(),
-                "Your own group: what it shows or how much it asks is set in Your groups.",
+                "Your own group. Choose its items or its price in \"Your groups\".",
                 "Your drop",
             )
         }
@@ -306,7 +306,7 @@ fn controls(ui: &mut Ui, s: &mut Settings, picker: &mut Picker) {
                 .num_columns(2)
                 .spacing([10.0, 6.0])
                 .show(ui, |ui| {
-                    colour_row(ui, "Words", now.text, &mut look.text);
+                    colour_row(ui, "Text", now.text, &mut look.text);
                     colour_row(ui, "Border", now.border, &mut look.border);
                     colour_row(ui, "Background", now.background, &mut look.background);
                     ui.label("Size");

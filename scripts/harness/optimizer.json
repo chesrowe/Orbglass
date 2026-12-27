@@ -1,5 +1,5 @@
 {
-  "about": "The build optimizer on the fixture build: its goals and PoB's count of unspent points; a search started (passives only, Stop pressed while its best so far shows), its best so far shown while it runs and still running while another window shows, stopped with that kept (its passives' rows with their icons); shown on the passive tree (the build's own tree back after); its changes put in the plan (the fixture is never saved), then the plan dropped; the redesign: the set-up folded to a line once it runs, the progress line naming what's tried, the banner saying it was stopped, each change's gain against the start, the results' tabs, the passives' one tick, and Save plan / Drop plan by the results.",
+  "about": "The build optimizer on the fixture build: its goals and PoB's count of unspent points; a search started (passives only, Stop pressed while its best so far shows), its best so far shown while it runs and still running while another window shows, stopped with that kept (its passives' rows with their icons); shown on the passive tree (the build's own tree back after); its changes put in the plan (the fixture is never saved), then the plan dropped; the redesign: the set-up folded to a line once it runs, the progress line naming what's tried, the banner saying it was stopped, each change's gain against the start, the results' tabs, the passives' one tick, and Save plan / Discard plan by the results.",
   "needs": [
     "pob"
   ],
@@ -51,7 +51,7 @@
       }
     },
     {
-      "expect_text": "Stops when nothing more gains"
+      "expect_text": "Stops when nothing more helps"
     },
     {
       "shot": "optimizer-settings.png"
@@ -412,7 +412,7 @@
       "expect_text": "In your plan, not saved yet."
     },
     {
-      "expect_text": "Drop plan"
+      "expect_text": "Discard plan"
     },
     {
       "pob_plan": "drop"

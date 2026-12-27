@@ -1,5 +1,5 @@
 {
-  "about": "Skills' icons and enemy debuffs' symbols wherever they're mentioned (Ches, 2026-12-21): in the Skill rotation window on the fixture build, a step's skill is drawn with its skill-bar icon from the game's ActiveSkills table (Art/2DArt/SkillIcons/), the step's 'enemy Poisoned' choice with Poisoned's symbol, and a condition a step leaves (enemy Hindered) with Hindered's; each asked of the worker, extracted into the cache, then shown.",
+  "about": "Skills' icons and enemy debuffs' symbols wherever they're mentioned (Ches, 2026-12-21): in the Skill rotation tab on the fixture build, a step's skill is drawn with its skill-bar icon from the game's ActiveSkills table (Art/2DArt/SkillIcons/), the step's 'enemy Poisoned' choice with Poisoned's symbol, and a condition a step leaves (enemy Hindered) with Hindered's; each asked of the worker, extracted into the cache, then shown.",
   "needs": ["pob", "game"],
   "steps": [
     "rotation",

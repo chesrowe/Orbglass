@@ -185,10 +185,10 @@ pub fn triage(item: &ParsedItem) -> Option<Triage> {
     Some(Triage {
         call: Call::Trash,
         why: if reasons.is_empty() {
-            format!("no mod rated {:.1} or more", quick::FLOOR)
+            "none of its mods are worth much".to_owned()
         } else {
             format!(
-                "rated {score:.1}, under the {SCORE:.0} a search needs: {}",
+                "its mods score {score:.1}, and it takes {SCORE:.0} to be worth a search: {}",
                 reasons.join(", ")
             )
         },
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(t.call, Call::Trash);
         assert_eq!(
             t.why,
-            "rated 6.4, under the 10 a search needs: +125 total maximum Life (6.4)"
+            "its mods score 6.4, and it takes 10 to be worth a search: +125 total maximum Life (6.4)"
         );
 
         let two = rare(

@@ -247,7 +247,7 @@ fn merge_saved(
                     tracing::info!(
                         ?policy,
                         wait = ?(until - now),
-                        "blocked by the trade site: another program of this app was refused"
+                        "blocked by the trade site: another copy of this app was refused"
                     );
                 }
             }

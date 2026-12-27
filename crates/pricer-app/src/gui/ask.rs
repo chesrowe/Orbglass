@@ -569,11 +569,13 @@ impl AskWindow {
         };
         if a.failed.is_empty() {
             self.note(
-                "Added to your build's plan. You can undo, save or drop it in My character.",
+                "Added to your build's plan. You can undo, save or discard it in My character.",
                 false,
             );
             let _ = a.reply.send(Ok(
-                "The player agreed and the changes are in the build's plan, not saved yet: they can undo, save or drop it in My character.".into(),
+                "The player agreed and the changes are in the build's plan, not saved yet: they \
+                 can undo, save or discard it in My character."
+                    .into(),
             ));
         } else {
             let why = a.failed.join("; ");

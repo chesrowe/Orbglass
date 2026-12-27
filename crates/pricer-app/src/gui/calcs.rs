@@ -305,7 +305,7 @@ pub fn contents(ui: &mut Ui, c: &mut Calcs, height: f32) {
             return;
         }
         Some(Err(e)) => {
-            ui.colored_label(BAD, format!("Path of Building couldn't: {e}"));
+            ui.colored_label(BAD, format!("Path of Building ran into a problem: {e}"));
             if ui.button("Try again").clicked() {
                 c.about.info = None;
                 c.refresh();
@@ -324,7 +324,7 @@ pub fn contents(ui: &mut Ui, c: &mut Calcs, height: f32) {
         let edits = &mut c.edits;
         super::sheet::plan_buttons(
             ui,
-            "Planned changes not saved; the numbers include them.",
+            "You have planned changes that aren't saved. The numbers include them.",
             edits,
         );
     }

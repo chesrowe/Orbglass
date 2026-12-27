@@ -3,7 +3,7 @@
   "config": "shop_account = \"Me#1234\"\nshop_auto_price = false",
   "steps": [
     {"market": "My shop"},
-    {"expect_text": "3 for sale, asking"},
+    {"expect_text": "3 for sale, priced at"},
     {"wait": "ready"},
     {"expect_state": {"path": "/market/shop/auto", "equals": false}},
     {"expect_text": "3 not priced yet."},

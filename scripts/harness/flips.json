@@ -17,7 +17,7 @@
     {"expect_state": {"path": "/market/flips/finds/0/profit", "equals": "1.92 div"}},
     {"expect_state": {"path": "/market/flips/finds/0/others", "equals": 3}},
     {"expect_state": {"path": "/market/flips/unseen", "equals": 0}},
-    {"expect_text": "The next cheapest ask"},
+    {"expect_text": "The next cheapest ones cost"},
     {"expect_text": "See all 7 like it"},
     {"tree": "flips.txt"},
     {"shot": "flips.png"},

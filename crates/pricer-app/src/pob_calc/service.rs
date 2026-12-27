@@ -469,7 +469,8 @@ pub(super) fn run_trader(
                     match picked {
                         None => {
                             info.rotation_problem = Some(
-                                "no skill rotation is kept for this build: make one in the Skill rotation window"
+                                "no skill rotation is kept for this build: make one in the Skill \
+                                 rotation tab"
                                     .into(),
                             );
                         }
@@ -479,7 +480,8 @@ pub(super) fn run_trader(
                         // "working out" for ever.
                         Some((r, _)) if r.steps.is_empty() => {
                             info.rotation_problem = Some(format!(
-                                "the rotation \"{}\" has no steps: add some in the Skill rotation window",
+                                "the rotation \"{}\" has no steps: add some in the Skill rotation \
+                                 tab",
                                 r.shown_name()
                             ));
                         }
@@ -585,7 +587,7 @@ pub(super) fn run_trader(
 fn equip(c: &mut Calc, build: &Path, calc_dir: &Path, slot: &str, item: &str) -> Result<PathBuf> {
     // Saving the build would save the plan with it.
     if c.edits().unsaved {
-        bail!("the build has planned changes not saved: save or drop them first");
+        bail!("the build has planned changes not saved: save or discard them first");
     }
     let before =
         std::fs::read_to_string(build).with_context(|| format!("reading {}", build.display()))?;

@@ -833,7 +833,7 @@ fn points(facts: &Facts, missed: &[Missed], r: &mut Report) {
         r.findings.push(Finding {
             id: "spare-points".into(),
             weight: Weight::Missing,
-            title: format!("{} not spent", count(spare, "passive point")),
+            title: format!("{} to spend", count(spare, "passive point")),
             details: Vec::new(),
             fix: "Next passives, beside the tree, ranks where to put them. If the game shows \
                   fewer, the others are campaign rewards you haven't collected."
@@ -893,12 +893,12 @@ fn points(facts: &Facts, missed: &[Missed], r: &mut Report) {
                 id: "set-points".into(),
                 weight: Weight::Polish,
                 title: format!(
-                    "{} free for weapon set {fewer}",
+                    "{} you can take for free for weapon set {fewer}",
                     count(free, "more passive")
                 ),
                 details: Vec::new(),
-                fix: "Each passive taken for one weapon set only lets you take one for the other \
-                      at no cost."
+                fix: "For each passive you take for one weapon set only, you can take one for the \
+                      other set without spending a point."
                     .into(),
                 place: Some(Place::Tree),
             });
@@ -1543,7 +1543,7 @@ mod tests {
             check(&f, &m)
                 .findings
                 .iter()
-                .any(|f| f.title == "1 passive point not spent")
+                .any(|f| f.title == "1 passive point to spend")
         );
         // Still in act 3: act 1's are behind, act 3's and 5's are not.
         c.level = 30;

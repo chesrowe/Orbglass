@@ -76,7 +76,7 @@ pub fn picker(ui: &mut Ui, rotation: &mut Rotation) -> bool {
                 if rotation.pack > 1 {
                     let on = rotation.layout.is_none();
                     let text = format!(
-                        "{} enemies on one spot (reached by count, as before)",
+                        "{} enemies on one spot (each step reaches as many as you set for it)",
                         rotation.pack
                     );
                     if ui.selectable_label(on, text).clicked() && !on {

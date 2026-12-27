@@ -283,7 +283,7 @@ pub enum FlipKind {
 }
 
 /// Why the Trader can't search the real site: the sign-in it needs.
-pub const TRADER_SIGN_IN: &str = "the trade site only takes these searches signed in: sign in again under Settings > Character import to give the Trader trade access";
+pub const TRADER_SIGN_IN: &str = "the trade site only takes these searches signed in: sign in again under Settings > Character import to allow trade searches";
 
 /// Now, in Unix seconds.
 fn unix_now() -> u64 {
@@ -832,7 +832,7 @@ impl Pricer {
                 // found anything: otherwise the error says more).
                 Err(e) if found.total > 0 => {
                     tracing::warn!(error = %e, "the widened search failed; showing instant buyout's");
-                    note = Some(format!("not widened to \"available\": {e}"));
+                    note = Some(format!("in-person listings couldn't be searched too: {e}"));
                     plan.status = ListingStatus::Securable;
                     widened = false;
                 }
@@ -1599,7 +1599,7 @@ impl Pricer {
                 Err(e) if i == 0 && earlier.is_empty() => return Err(e),
                 Err(e) => {
                     tracing::warn!(error = %e, "a later fetch failed; showing what was found");
-                    note.get_or_insert_with(|| format!("not all fetched: {e}"));
+                    note.get_or_insert_with(|| format!("some listings couldn't be loaded: {e}"));
                     break;
                 }
             }

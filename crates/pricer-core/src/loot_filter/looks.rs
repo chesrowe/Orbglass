@@ -442,7 +442,7 @@ impl Kind {
         match self {
             Kind::Divine => "Divine Orb",
             Kind::Apex => "Worth a divine or more",
-            Kind::High => "Above your threshold",
+            Kind::High => "Worth your minimum or more",
             Kind::Unique => "Valuable uniques",
             Kind::Exceptional => "Valuable bases",
             Kind::Dim => "Dimmed drops",
@@ -468,14 +468,17 @@ impl Kind {
                  keeps its own colours until you pick one here for all of them."
             }
             Kind::High => {
-                "Currency and other stackables worth your threshold or more. Each kind of \
-                 currency keeps its own colours until you pick one here for all of them."
+                "Currency and other stackables worth your \"Worth at least\" price or more. Each \
+                 kind of currency keeps its own colours until you pick one here for all of them."
             }
-            Kind::Unique => "Uniques whose base can be one worth your threshold.",
+            Kind::Unique => "Uniques whose base could be one worth your \"Worth at least\" price.",
             Kind::Exceptional => {
-                "Gear with extra sockets or 21%+ quality worth your threshold or more."
+                "Gear with extra sockets or 21%+ quality worth your \"Worth at least\" price or \
+                 more."
             }
-            Kind::Dim => "What is worth less than your threshold, with cheaper drops on \"Dim\".",
+            Kind::Dim => {
+                "What is worth less than your \"Worth at least\" price, with cheaper drops on \"Dim\"."
+            }
             Kind::Rare => "Unidentified rares of the tier you picked and up.",
             Kind::RareJewel => "Rare jewels of the tier you picked and up.",
             Kind::Waystone => "Waystones of the tier you picked and up.",

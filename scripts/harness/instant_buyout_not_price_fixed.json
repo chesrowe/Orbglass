@@ -9,7 +9,7 @@
     {"expect_state": {"path": "/panel/content/quote/summary/listings/0/price/currency", "equals": "regal"}},
     {"expect_state": {"path": "/panel/content/quote/summary/listings/0/instant", "equals": true}},
     {"expect_state": {"path": "/panel/content/quote/summary/price_fixed", "equals": false}},
-    {"expect_no_text": "price fixing"},
+    {"expect_no_text": "fake prices"},
     {"expect_no_text": "not counted"}
   ]
 }

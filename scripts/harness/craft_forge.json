@@ -10,7 +10,7 @@
     {"click": "Roll"},
     {"expect_state": {"path": "/craft/session/rarity", "equals": "Rare"}},
     {"expect_text": "Reforging"},
-    {"expect_state": {"path": "/craft/session/materials/Vermilion Gold", "equals": "Takes items of level 64 at most"}},
+    {"expect_state": {"path": "/craft/session/materials/Vermilion Gold", "equals": "Only works on items of level 64 or lower"}},
     {"expect_state": {"path": "/craft/session/materials/Auric Gold", "equals": null}},
     {"expect_state": {"path": "/craft/session/materials/Crimson Iron", "exists": false}},
     {"wait_ms": 1000},

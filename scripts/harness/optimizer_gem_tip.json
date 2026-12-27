@@ -8,7 +8,7 @@
     {"wait": "ready"},
     {"pob_plan": {"kind": "add_gem", "group": 1, "name": "Brutality I"}},
     {"wait": "ready"},
-    {"expect_text": "Planned changes not saved"},
+    {"expect_text": "planned changes that aren't saved"},
     {"click": {"label": "Uniques", "role": "CheckBox", "exact": true}},
     {"click": "Passives"},
     {"click": {"label": "Rares", "role": "CheckBox", "exact": true}},

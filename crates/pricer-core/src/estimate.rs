@@ -56,9 +56,9 @@ pub enum LeftOut {
 impl LeftOut {
     pub fn text(self) -> &'static str {
         match self {
-            Self::TokenPrice => "a token price in a lesser currency",
-            Self::FarBelow => "far below the next listings, and only just listed",
-            Self::NoRate => "no rate for its currency",
+            Self::TokenPrice => "a tiny price in a cheap currency, probably fake",
+            Self::FarBelow => "far cheaper than the rest, and only just listed",
+            Self::NoRate => "the app doesn't know what its currency is worth",
         }
     }
 }
@@ -284,7 +284,10 @@ pub fn estimate(
         cap(Confidence::Medium, "listings' rolls differ from yours");
     }
     if facts.relaxed {
-        cap(Confidence::Low, "searched without a stat");
+        cap(
+            Confidence::Low,
+            "one of your mods was left out of the search",
+        );
     }
     if facts.widened {
         cap(Confidence::Medium, "few instant-buyout listings");
@@ -772,7 +775,10 @@ mod tests {
         assert!(e.at_least);
         assert_eq!(
             e.why,
-            ["searched without a stat", "few instant-buyout listings"],
+            [
+                "one of your mods was left out of the search",
+                "few instant-buyout listings"
+            ],
             "the reason that lowers it most comes first"
         );
     }
