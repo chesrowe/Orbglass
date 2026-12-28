@@ -251,6 +251,7 @@ crates/
                                        are worked out next (Ruler)
     patch_report.rs                    the patch day report: what a build says of itself in two versions
                                        of PoB, which support or passive the change came from
+    misread.rs                         words misread or mistyped, compared (how many letters apart)
     boss_watch.rs                      the boss timer by itself: where the boss's bar and "Map
                                        Completed" are on any screen, the life left read off a
                                        picture, a fight followed from look to look

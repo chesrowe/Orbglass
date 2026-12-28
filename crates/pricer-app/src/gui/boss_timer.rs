@@ -18,7 +18,7 @@ use eframe::egui::{self, Color32, Rect, RichText, Ui, pos2, vec2};
 use pricer_core::boss_times::{
     AVERAGE_OVER, Average, Averages, BossTimes, Dropped, ENOUGH, Kill, Kind, Showing, Timer, shown,
 };
-use pricer_core::boss_watch::{self, Seen, Watch};
+use pricer_core::boss_watch::{self, Bar, Name, Seen, Watch, Who};
 
 use super::menu::{ButtonUse, Floating};
 use super::panel::{BAD, MUTED, PRICE};
@@ -72,9 +72,49 @@ struct Known {
     unsure: bool,
     /// This map is completed: whatever is fought in it now isn't its boss.
     done: bool,
+    /// This map's boss, once the list of objectives has named it. Kept: the
+    /// list stops naming it at its death.
+    boss: Option<String>,
+    /// The names met on bars in this area.
+    met: Vec<Met>,
 }
 
+/// A name seen on a bar, and whose it is: read as text once, then known by
+/// its look, as reading takes far longer than there is between two looks.
+struct Met {
+    name: Name,
+    who: Who,
+    /// When it was last read, and how often.
+    read: Instant,
+    reads: u32,
+}
+
+/// The least time between two readings of a name: a bar fading in looks like
+/// another name at every look.
+const READ_EVERY: Duration = Duration::from_secs(1);
+
+/// How often a name is read that can't be made out, or that nothing names
+/// the boss to compare with (the list is covered by a window, or turned off).
+const READS: u32 = 5;
+
 impl Known {
+    /// Whether the clock that runs is one the player shouldn't see
+    /// ([`Watch::quiet`]).
+    fn quiet(&self, at: Instant) -> bool {
+        self.by_itself && self.timer.running() && self.watch.quiet(at)
+    }
+
+    /// Whose bar has `name` on it, as far as it's known.
+    fn who(&self, name: &Name) -> Who {
+        let id = self.place.as_ref().map_or("", |(id, _)| id);
+        if Kind::of(id) == Kind::Pinnacle {
+            // Nobody else is in there.
+            return Who::Boss;
+        }
+        let met = self.met.iter().find(|m| m.name.like(name));
+        met.map_or(Who::Unknown, |m| m.who)
+    }
+
     /// A kill `seconds` long, here and now.
     fn kill(&mut self, seconds: f64) {
         let (id, name) = self.place.clone().unwrap_or_default();
@@ -116,6 +156,7 @@ impl Teller {
         k.playing = playing.map(str::to_owned);
         k.place = place.map(|(id, name)| (id.to_owned(), name.map(str::to_owned)));
         let moved = std::mem::replace(&mut k.moves, moves) != moves;
+        let quiet = k.quiet(Instant::now());
         if moved || died {
             // The bar seen there is of no fight here.
             k.watch.reset();
@@ -123,6 +164,13 @@ impl Teller {
         if moved {
             // Perhaps back into the same map: the list is read again.
             k.done = false;
+            k.boss = None;
+            k.met.clear();
+        }
+        if quiet && (moved || died) {
+            // The player never saw it run: nothing to say of its end.
+            k.timer.forget();
+            k.by_itself = false;
         }
         let why = match (died, moved) {
             (true, _) => Dropped::Died,
@@ -155,15 +203,73 @@ impl Teller {
         k.watching.clone().filter(|_| fights && !by_hand)
     }
 
-    /// The boss's bar as looked at `at` ([`boss_watch::life_left`]);
-    /// whether the notice is to be looked for now.
-    fn saw(&self, at: Instant, life: Option<f64>) -> bool {
+    /// Finds out whose the bar with `name` is, when that isn't known yet.
+    /// `read` reads the name as text and `list` the objectives; both are
+    /// called only then, and with nothing locked, as they take a while.
+    fn identify(
+        &self,
+        at: Instant,
+        name: &Name,
+        read: impl FnOnce() -> String,
+        list: impl FnOnce() -> Vec<String>,
+    ) {
+        let (moves, mut boss) = {
+            let k = self.known.lock().unwrap();
+            let known = k.met.iter().find(|m| m.name.like(name));
+            let settled = known.is_some_and(|m| m.who != Who::Unknown || m.reads >= READS);
+            let last = k.met.iter().map(|m| m.read).max();
+            let soon = last.is_some_and(|last| at.saturating_duration_since(last) < READ_EVERY);
+            // After the map's boss nobody's name matters: nothing counts.
+            if k.done || settled || soon || k.who(name) == Who::Boss {
+                return;
+            }
+            (k.moves, k.boss.clone())
+        };
+        let read = read();
+        let mut done = false;
+        if boss.is_none() {
+            let lines = list();
+            done = lines.iter().any(|l| boss_watch::says_completed(l));
+            boss = boss_watch::boss_named(&lines);
+        }
+        let who = boss_watch::whose(&read, boss.as_deref());
+        tracing::info!(name = read, boss, ?who, "a boss's bar");
+        let mut k = self.known.lock().unwrap();
+        if k.moves != moves {
+            // Another area by now.
+            return;
+        }
+        k.done |= done;
+        k.boss = boss;
+        if let Some(m) = k.met.iter_mut().find(|m| m.name.like(name)) {
+            (m.who, m.read, m.reads) = (who, at, m.reads + 1);
+        } else {
+            k.met.push(Met {
+                name: name.clone(),
+                who,
+                read: at,
+                reads: 1,
+            });
+        }
+    }
+
+    /// The boss's bar as looked at `at` ([`boss_watch::bar_in`]); whether the
+    /// notice is to be looked for now.
+    fn bar(&self, at: Instant, bar: Option<&Bar>) -> bool {
+        self.look(at, |k| {
+            let bar = bar.map(|b| (b, k.who(&b.name)));
+            k.watch.see(at, bar)
+        })
+    }
+
+    /// What a look at `at` changes; `see` gives it to the [`Watch`].
+    fn look(&self, at: Instant, see: impl FnOnce(&mut Known) -> Option<Seen>) -> bool {
         let mut k = self.known.lock().unwrap();
         // Pressed, or turned off, since the picture was taken.
         if k.watching.is_none() || (k.timer.running() && !k.by_itself) {
             return false;
         }
-        match k.watch.look(at, life) {
+        match see(&mut k) {
             // The list of objectives says so too, but it can be covered.
             Some(Seen::Start(_)) if k.done => k.watch.skip(at),
             Some(Seen::Start(start)) => {
@@ -280,9 +386,22 @@ pub fn watch(tell: Teller) {
                 slow = true;
                 tracing::warn!(?took, "a look at the boss's bar is slow");
             }
-            let life = boss_watch::life_in_bars(bar.width as usize, &bar.rgba);
-            tracing::trace!(?life, ?took, "the boss's bar");
-            let notice_too = tell.saw(at, life);
+            let bar = boss_watch::bar_in(bar.width as usize, &bar.rgba);
+            tracing::trace!(?bar, ?took, "the boss's bar");
+            if let Some(bar) = &bar {
+                // Mostly while it's still talking, before the first hit.
+                tell.identify(
+                    at,
+                    &bar.name,
+                    || crate::recap::bar_name(&bar.name),
+                    || {
+                        picture(boss_watch::list_spot(width, height))
+                            .map(|p| crate::recap::objectives(&p))
+                            .unwrap_or_default()
+                    },
+                );
+            }
+            let notice_too = tell.bar(at, bar.as_ref());
             let listed = || {
                 picture(boss_watch::list_spot(width, height))
                     .is_some_and(|p| crate::recap::list_completed(&p))
@@ -360,6 +479,11 @@ impl BossTimer {
     /// stops it and keeps the kill.
     pub fn press(&mut self, at: Instant) {
         let mut k = self.tell.known.lock().unwrap();
+        if k.quiet(at) {
+            // No clock is shown, so this press starts one.
+            k.timer.forget();
+            k.by_itself = false;
+        }
         // The player pressed for the start, as always, and the screen was
         // quicker: that press must not end the fight it meant to begin.
         if k.by_itself
@@ -398,7 +522,7 @@ impl BossTimer {
     pub fn cancel(&mut self) {
         let mut k = self.tell.known.lock().unwrap();
         let now = Instant::now();
-        if k.timer.drop_it(Dropped::Cancelled, now) {
+        if !k.quiet(now) && k.timer.drop_it(Dropped::Cancelled, now) {
             k.by_itself = false;
             k.watch.skip(now);
         }
@@ -411,12 +535,12 @@ impl BossTimer {
     }
 
     fn showing(&self) -> Showing {
-        self.tell
-            .known
-            .lock()
-            .unwrap()
-            .timer
-            .showing(Instant::now())
+        let mut k = self.tell.known.lock().unwrap();
+        let now = Instant::now();
+        if k.quiet(now) {
+            return Showing::Idle;
+        }
+        k.timer.showing(now)
     }
 
     /// The clock runs, or has just stopped.
@@ -851,6 +975,107 @@ mod tests {
         let t0 = Instant::now() - Duration::from_secs(60);
         assert!(!b.teller().saw(t0, Some(1.0)));
         (b, t0)
+    }
+
+    impl Teller {
+        /// A look that saw a bar with this much life, and no name.
+        fn saw(&self, at: Instant, life: Option<f64>) -> bool {
+            self.look(at, |k| k.watch.look(at, life))
+        }
+
+        /// A look at a bar whose name, set in letters `letter` pixels wide,
+        /// reads `name`, with `list` at the right of the screen.
+        fn met(&self, at: Instant, letter: usize, name: &str, list: &[&str], life: f64) {
+            let width = 975;
+            let pixel = |x: usize| match x as f64 / width as f64 {
+                at if (0.38..0.62).contains(&at) && x % letter < letter / 3 => [214, 150, 80, 255],
+                at if at < life => [150, 20, 20, 255],
+                _ => [8, 8, 8, 255],
+            };
+            let strip: Vec<u8> = (0..60).flat_map(|_| (0..width).flat_map(pixel)).collect();
+            let bar = boss_watch::bar_in(width, &strip).expect("a bar");
+            let list = || list.iter().map(|l| (*l).to_owned()).collect();
+            self.identify(at, &bar.name, || name.to_owned(), list);
+            self.bar(at, Some(&bar));
+        }
+    }
+
+    /// Ches, 2026-12-28: rogue exiles and league bosses started the clock,
+    /// and nothing stopped it.
+    #[test]
+    fn only_the_maps_own_boss_starts_the_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut b, t0) = watching(dir.path());
+        let tell = b.teller();
+        let list = ["Map Objectives", "Defeat Hask, the Fallen Son"];
+        let exile = |t, life| tell.met(at(t0, t), 31, "DRUSIAN THE ARTILLERIST", &list, life);
+        let boss = |t, life| tell.met(at(t0, t), 23, "HASK, THE FALLEN SON", &list, life);
+        exile(5.0, 1.0);
+        exile(5.5, 0.8);
+        assert_eq!(b.showing(), Showing::Idle);
+        assert!(!b.showing_something());
+        // It dies, and the boss is met half a second later.
+        exile(9.0, 0.1);
+        tell.bar(at(t0, 9.25), None);
+        boss(9.5, 1.0);
+        boss(10.0, 0.9);
+        assert!(matches!(b.showing(), Showing::Running(_)));
+        boss(18.0, 0.1);
+        assert!(tell.bar(at(t0, 18.5), None));
+        tell.completed(at(t0, 19.0));
+        let kills = crate::boss_times::load(dir.path()).kills;
+        assert_eq!((kills.len(), kills[0].seconds), (1, 8.5));
+
+        // In the next map: a press during an exile's fight starts a clock,
+        // as none is seen to run.
+        tell.tell(Some("Hero"), Some(("MapChannel", None)), 2, false);
+        exile(30.0, 1.0);
+        exile(30.5, 0.8);
+        b.press(at(t0, 31.0));
+        assert!(matches!(b.showing(), Showing::Running(_)));
+        assert_eq!(crate::boss_times::load(dir.path()).kills.len(), 1);
+    }
+
+    /// With the list covered it can't be known, so the clock runs; it goes
+    /// soon after an enemy whose death completes nothing, and leaving the
+    /// map says nothing of it.
+    #[test]
+    fn a_clock_for_who_knows_whom_does_not_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let (b, t0) = watching(dir.path());
+        let tell = b.teller();
+        let seen = |t, life| tell.met(at(t0, t), 31, "DRUSIAN THE ARTILLERIST", &[], life);
+        seen(5.0, 1.0);
+        seen(5.5, 0.8);
+        assert!(matches!(b.showing(), Showing::Running(_)));
+        tell.bar(at(t0, 9.0), None);
+        // Now is most of a minute later.
+        assert_eq!(b.showing(), Showing::Idle);
+        tell.tell(Some("Hero"), Some(("MapChannel", None)), 2, false);
+        assert_eq!(b.showing(), Showing::Idle);
+        assert!(crate::boss_times::load(dir.path()).kills.is_empty());
+    }
+
+    /// Reading takes long: a name is read once, and one that can't be told a
+    /// few times.
+    #[test]
+    fn a_name_is_not_read_at_every_look() {
+        let dir = tempfile::tempdir().unwrap();
+        let (b, t0) = watching(dir.path());
+        let tell = b.teller();
+        let reads = |k: &BossTimer| k.tell.known.lock().unwrap().met[0].reads;
+        for look in 0..80 {
+            let t = at(t0, 5.0 + f64::from(look) * 0.25);
+            tell.met(t, 31, "DRUSIAN THE ARTILLERIST", &[], 1.0);
+        }
+        assert_eq!(reads(&b), READS);
+        tell.tell(Some("Hero"), Some(("MapChannel", None)), 2, false);
+        for look in 0..80 {
+            let t = at(t0, 30.0 + f64::from(look) * 0.25);
+            let list = ["Map Objectives", "Defeat Hask, the Fallen Son"];
+            tell.met(t, 31, "DRUSIAN THE ARTILLERIST", &list, 1.0);
+        }
+        assert_eq!(reads(&b), 1);
     }
 
     #[test]

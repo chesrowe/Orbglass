@@ -1444,7 +1444,10 @@ Its list is a tab of Progress, beside the Road to 100.
       while it talks) and stops at the kill, and is listed once "Map
       Completed" shows. Compare three with a recording: each within half a
       second. Another unique killed in the map isn't listed, before the
-      boss or after it. A poisoned boss (green bar) is timed to its death. A
+      boss or after it. A rogue exile and a league's boss start no clock
+      (2026-12-28), also when one joins the boss's fight; a map with two bosses
+      is one time, to the second one's death. The log has a line "a boss's
+      bar" for each, with the names as read. A poisoned boss (green bar) is timed to its death. A
       kill with the inventory open is listed once it's closed. The game runs
       as smoothly as with it off, and the log has no "a look at the boss's
       bar is slow". With HDR on, too.

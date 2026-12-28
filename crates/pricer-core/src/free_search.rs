@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::config::ListingStatus;
+use crate::misread::distance;
 use crate::query::status_option;
 use crate::trade::TradeStatList;
 
@@ -492,7 +493,7 @@ fn close_to<'a>(asked: &str, names: impl Iterator<Item = &'a str>) -> Vec<String
     let mut scored: Vec<(usize, &str)> = names
         .filter_map(|n| {
             let lower = n.to_lowercase();
-            let distance = edit_distance(&asked, &lower);
+            let distance = distance(&asked, &lower);
             let shares = words.iter().any(|w| lower.contains(w));
             (shares || distance <= 3).then_some((distance, n))
         })
@@ -504,26 +505,6 @@ fn close_to<'a>(asked: &str, names: impl Iterator<Item = &'a str>) -> Vec<String
         .take(5)
         .map(|(_, n)| n.to_owned())
         .collect()
-}
-
-/// Levenshtein distance over chars: small, and only run over a few
-/// hundred names, so the plain table is fine.
-fn edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.iter().enumerate() {
-        let mut prev = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let here = row[j + 1];
-            row[j + 1] = (row[j + 1] + 1)
-                .min(row[j] + 1)
-                .min(prev + usize::from(ca != cb));
-            prev = here;
-        }
-    }
-    row[b.len()]
 }
 
 #[cfg(test)]
