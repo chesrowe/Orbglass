@@ -207,12 +207,10 @@ pub fn objectives(picture: &Picture) -> Vec<String> {
     lines.into_iter().map(|line| line.text).collect()
 }
 
-/// Whether that list says "Map Completed".
+/// Whether that list says that the map's boss is dead.
 #[cfg(windows)]
-pub fn list_completed(picture: &Picture) -> bool {
-    objectives(picture)
-        .iter()
-        .any(|line| pricer_core::boss_watch::says_completed(line))
+pub fn list_boss_dead(picture: &Picture) -> bool {
+    pricer_core::boss_watch::boss_dead(&objectives(picture))
 }
 
 /// The name on a boss's bar, as text; empty when it can't be read.
@@ -271,8 +269,8 @@ pub fn boss_names(
 }
 
 /// What a picture of the whole screen says of a boss fight, as the overlay
-/// sees it: the life left, if a boss's bar is up, and whether the map is
-/// completed, by the notice or by the list of objectives.
+/// sees it: the life left, if a boss's bar is up, and whether the map's
+/// boss is dead, by the notice or by the list of objectives.
 #[cfg(windows)]
 pub fn boss_fight(screen: &Picture) -> (Option<f64>, bool) {
     use pricer_core::boss_watch::{bars_spot, life_in_bars, list_spot, notice_spot};
@@ -280,7 +278,7 @@ pub fn boss_fight(screen: &Picture) -> (Option<f64>, bool) {
     let cut = |spot| cut_spot(screen, spot);
     let life = cut(bars_spot(width, height)).and_then(|p| life_in_bars(p.width as usize, &p.rgba));
     let completed = cut(notice_spot(width, height)).is_some_and(|p| map_completed(&p))
-        || cut(list_spot(width, height)).is_some_and(|p| list_completed(&p));
+        || cut(list_spot(width, height)).is_some_and(|p| list_boss_dead(&p));
     (life, completed)
 }
 
@@ -585,6 +583,22 @@ mod tests {
             assert!(completed, "the list isn't read at {by}");
             let png = include_bytes!("../../../fixtures/boss_watch/drawn-list-before-1440p.png");
             assert!(!read(png, by).1, "not completed yet, at {by}");
+        }
+    }
+
+    /// The boss died before enough of the map's rares had.
+    #[cfg(windows)]
+    #[test]
+    fn rares_left_to_kill_are_read_at_every_size() {
+        let png = include_bytes!("../../../fixtures/boss_watch/drawn-rares-1440p.png");
+        let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+        let whole = Picture {
+            width,
+            height,
+            rgba,
+        };
+        for by in [1.5, 1.0, 0.75] {
+            assert!(boss_fight(&whole.scaled(by)).1, "at {by}");
         }
     }
 

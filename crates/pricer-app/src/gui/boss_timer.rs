@@ -70,7 +70,7 @@ struct Known {
     by_itself: bool,
     /// It isn't known yet whether the map was completed before this fight.
     unsure: bool,
-    /// This map is completed: whatever is fought in it now isn't its boss.
+    /// This map's boss is dead: whatever is fought in it now isn't its boss.
     done: bool,
     /// This map's boss, once the list of objectives has named it. Kept: the
     /// list stops naming it at its death.
@@ -229,7 +229,7 @@ impl Teller {
         let mut done = false;
         if boss.is_none() {
             let lines = list();
-            done = lines.iter().any(|l| boss_watch::says_completed(l));
+            done = boss_watch::boss_dead(&lines);
             boss = boss_watch::boss_named(&lines);
         }
         let who = boss_watch::whose(&read, boss.as_deref());
@@ -297,7 +297,7 @@ impl Teller {
         k.by_itself && k.unsure
     }
 
-    /// Whether the list said "Map Completed" at `at`, when the fight had
+    /// Whether the list said that the map's boss is dead at `at`, when the fight had
     /// only begun. If so it isn't the map's boss, and its clock goes.
     fn began(&self, at: Instant, completed: bool) {
         let mut k = self.known.lock().unwrap();
@@ -318,7 +318,7 @@ impl Teller {
         k.by_itself && k.watch.wants_list(at)
     }
 
-    /// "Map Completed" showed at `at`, as the notice or in the list: the
+    /// The notice or the list ([`boss_watch::boss_dead`]) said so at `at`: the
     /// fight that just ended was the map's boss, and counts.
     fn completed(&self, at: Instant) {
         let mut k = self.known.lock().unwrap();
@@ -404,7 +404,7 @@ pub fn watch(tell: Teller) {
             let notice_too = tell.bar(at, bar.as_ref());
             let listed = || {
                 picture(boss_watch::list_spot(width, height))
-                    .is_some_and(|p| crate::recap::list_completed(&p))
+                    .is_some_and(|p| crate::recap::list_boss_dead(&p))
             };
             if tell.unsure() {
                 // Right after the look that saw the first hit, before the
@@ -1034,6 +1034,23 @@ mod tests {
         b.press(at(t0, 31.0));
         assert!(matches!(b.showing(), Showing::Running(_)));
         assert_eq!(crate::boss_times::load(dir.path()).kills.len(), 1);
+    }
+
+    /// The boss died first, and the map wants its rares killed: one with a
+    /// bar of its own isn't the boss.
+    #[test]
+    fn nobody_is_timed_once_only_rares_are_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let (b, t0) = watching(dir.path());
+        let tell = b.teller();
+        let list = ["Map Objectives", "Kill all Rare Monsters", "Map Content"];
+        let seen = |t, life| tell.met(at(t0, t), 31, "DRUSIAN THE ARTILLERIST", &list, life);
+        seen(5.0, 1.0);
+        seen(5.5, 0.8);
+        assert_eq!(b.showing(), Showing::Idle);
+        tell.bar(at(t0, 9.0), None);
+        tell.completed(at(t0, 9.5));
+        assert!(crate::boss_times::load(dir.path()).kills.is_empty());
     }
 
     /// With the list covered it can't be known, so the clock runs; it goes

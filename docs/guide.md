@@ -2476,9 +2476,9 @@ How long your bosses take to die.
   only the boss your map objectives name ("Defeat ...") starts it. If a window covers
   that list, any unique's bar can start it, and the clock goes away by itself a few
   seconds after that enemy dies. A time is kept only if "Map Completed" follows, in
-  the big notice or in the list of objectives at the right of the screen, so
-  other unique enemies don't count, nor does one you fight after the map is
-  completed. Your own presses still work, and go first. The game must be in English, and Windowed or Windowed Fullscreen.
+  the big notice or in the list of objectives at the right of the screen, or that
+  list changes to "Kill all Rare Monsters" (the boss died before enough rares
+  did). Other unique enemies don't count, nor does one you fight after that. Your own presses still work, and go first. The game must be in English, and Windowed or Windowed Fullscreen.
 
 The game's log never says when a boss fight starts or ends, or that a map
 was completed, which is why this reads the screen. The pictures are ordinary
