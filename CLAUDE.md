@@ -186,7 +186,8 @@ crates/
                                        command, or a Proposal to put to the player), compact.rs (its
                                        answer made short), goods.rs (the items an answer names, as
                                        links and as listings to travel to: from the tools' answers and the game's list, never
-                                       an address of Claude's), coins.rs (the currency a price in
+                                       an address of Claude's), rotation.rs (a skill rotation in the words
+                                       Claude reads and sets one up in, and in the player's), coins.rs (the currency a price in
                                        words is in, for its orb), cost.rs, report.rs (bug reports, what's
                                        taken out of them)
     links.rs                           poe2db and wiki links

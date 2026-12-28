@@ -146,6 +146,27 @@ impl Kept {
         rotation.name
     }
 
+    /// `rotation` in the place of the build's rotation named `old`, and
+    /// picked; its name. With no rotation of that name any more (renamed or
+    /// removed since it was looked at) it is added beside the others:
+    /// writing over whichever is picked would lose one nobody named.
+    ///
+    /// A code carries neither whose timer the fight's length is from nor
+    /// that the traps before it are switched off, so a change to something
+    /// else keeps both.
+    pub fn replace(&mut self, key: &str, old: &str, mut rotation: Rotation) -> String {
+        self.pick(key, old);
+        let Some(was) = self.builds.get(key).filter(|r| r.shown_name() == old) else {
+            return self.add_pasted(key, rotation);
+        };
+        rotation.fight_timed = was.fight_timed && rotation.fight == was.fight;
+        if rotation.opener.is_none() && was.opener_given().is_none() {
+            rotation.opener = was.opener.clone();
+        }
+        self.builds.insert(key.to_owned(), rotation.clone());
+        rotation.shown_name()
+    }
+
     /// Sets how long the fight of the build's rotation `name` lasts
     /// ([`Rotation::fight`], [`Rotation::fight_timed`]), wherever it's
     /// kept, leaving which one is picked alone. False if there's none by
@@ -428,6 +449,16 @@ impl Enemy {
             Enemy::Rare => "Rare monster",
             Enemy::Boss => "Boss (unique)",
             Enemy::Pinnacle => "Pinnacle boss",
+        }
+    }
+
+    /// Its name on the command line, as [`Enemy::parse`] reads it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Enemy::Normal => "normal",
+            Enemy::Rare => "rare",
+            Enemy::Boss => "boss",
+            Enemy::Pinnacle => "pinnacle",
         }
     }
 

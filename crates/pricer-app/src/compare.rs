@@ -104,6 +104,8 @@ pub struct VariantSpec {
     /// A number, or `"all"`.
     #[serde(default)]
     pub serpent_targets: Option<Value>,
+    #[serde(default)]
+    pub serpent_threshold: bool,
     /// As `rotation --kills`: a life, `"pob"` or `"off"`.
     #[serde(default)]
     pub kills: Option<Value>,
@@ -134,6 +136,7 @@ impl VariantSpec {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             }),
+            serpent_threshold: self.serpent_threshold,
             kills: self.kills.as_ref().map(|v| match v {
                 Value::String(s) => s.clone(),
                 Value::Bool(true) => "pob".into(),
@@ -179,6 +182,7 @@ pub fn parse_variant_arg(arg: &str) -> Result<VariantSpec> {
             layout: None,
             no_triggers: false,
             serpent_targets: None,
+            serpent_threshold: false,
             kills: None,
             tough: None,
             enemy: None,
@@ -419,6 +423,7 @@ pub fn run(req: Request) -> Result<ExitCode> {
         layout: None,
         no_triggers: false,
         serpent_targets: None,
+        serpent_threshold: false,
         kills: None,
         tough: None,
         enemy: None,

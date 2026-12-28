@@ -3,6 +3,7 @@
  "ask_changes": 30.0,
  "ask_links": 14.0,
  "ask_listing": 25.0,
+ "ask_rotation": 40.0,
  "ask_rules": 25.0,
  "below_fold_scrolled": 1.2,
  "build_window": 6.4,

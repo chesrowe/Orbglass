@@ -1502,7 +1502,7 @@ From the command line: `poe2-pricer rotation --step Shroud --step "Viper
 Strike" --step "Pestilent Volley" --step "Viper's Bite" --save` (a step is
 the skill's name then `+ambush`, `+not-poisoned`, `+x2`, `+triggered`,
 `+then=conditionEnemyHindered/4` (`/next`, `/after4`), `+targets=all`,
-`+spread=2`, `+distance=7` (metres)...; `--filler <skill>` or `--wait` for cooldowns, `--filler-unpoisoned "Viper Strike"`; `--layout loose` (`boss`, `clump`, `loose`, `line`, `adds`; `loose@1.5` for spacing 1.5); `--pack 5` for N enemies on one spot; `--serpent-targets 3` (or `all`); `--kills` (or `--kills 5000`, an enemy's life; `--kills off`); `--tough 8` (with `--kills`: the nearest enemy, the boss on `adds`, has 8 times the life); `--enemy boss` (`normal`, `rare`, `pinnacle`, `config`); `--name Bossing` picks a rotation, or with `--step ... --save` makes one). Optional hotkey:
+`+spread=2`, `+distance=7` (metres)...; `--filler <skill>` or `--wait` for cooldowns, `--filler-unpoisoned "Viper Strike"`; `--layout loose` (`boss`, `clump`, `loose`, `line`, `adds`; `loose@1.5` for spacing 1.5); `--pack 5` for N enemies on one spot; `--serpent-targets 3` (or `all`); `--serpent-threshold`; `--kills` (or `--kills 5000`, an enemy's life; `--kills off`); `--tough 8` (with `--kills`: the nearest enemy, the boss on `adds`, has 8 times the life); `--enemy boss` (`normal`, `rare`, `pinnacle`, `config`); `--name Bossing` picks a rotation, or with `--step ... --save` makes one). Optional hotkey:
 `rotation_hotkey`.
 
 **Comparing build variants (command line, for agents):** `poe2-pricer
@@ -2283,8 +2283,15 @@ still be wrong about what they mean.
   and has to think again.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's
-  plan, which you can undo, save or discard in My character. A skill rotation is added
-  beside your own. It can't touch the game, buy anything or message anyone.
+  plan, which you can undo, save or discard in My character. A skill rotation is
+  worked out first and shown with its damage. It can't touch the game, buy anything or message anyone.
+- **It can set up your skill rotations.** Tell it how you play ("on bosses I throw
+  my traps, then Shroud, then Viper Strike three times") and it makes the rotation,
+  with what you fight, how long the fight lasts, what you use while a cooldown runs
+  and the rest of the Skill rotation tab's settings. It can also look at the ones you
+  have, try other orders, and change one: you see the new steps and settings, its
+  damage beside the old one's, and choose. A new one is added beside your own; a
+  changed one takes the old one's place. It only uses skills your build has.
 - **Found a fault in the app?** Tell Claude to report it. You see the whole
   report, can change it, and choose. Keys, email addresses, account and character
   names and build codes are taken out first. (The service that receives reports

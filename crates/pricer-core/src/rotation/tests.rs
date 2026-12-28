@@ -5649,3 +5649,40 @@ fn a_melee_skill_with_an_area_is_used_from_as_far_as_it_reaches() {
         assert!(close(r.you(0.0).distance(r.enemies[0].at), away));
     }
 }
+
+#[test]
+fn a_changed_rotation_takes_the_old_ones_place_only() {
+    let named = |name: &str| Rotation {
+        name: name.into(),
+        steps: vec![step("A")],
+        ..Rotation::default()
+    };
+    let mut kept = Kept::default();
+    kept.set_picked(
+        "b",
+        &Rotation {
+            fight: Some(10.0),
+            fight_timed: true,
+            ..named("Bossing")
+        },
+    );
+    kept.add_pasted("b", named("Maps"));
+    // It follows the boss timer still: the change was to something else.
+    let new = Rotation {
+        fight: Some(10.0),
+        ..named("Bossing")
+    };
+    assert_eq!(kept.replace("b", "Bossing", new.clone()), "Bossing");
+    assert_eq!(kept.names("b"), ["Bossing", "Maps"]);
+    assert!(kept.builds["b"].fight_timed);
+    // A length of Claude's or the player's is not the timer's.
+    let new = Rotation {
+        fight: Some(12.0),
+        ..new
+    };
+    kept.replace("b", "Bossing", new.clone());
+    assert!(!kept.builds["b"].fight_timed);
+    // Gone since: nothing else is written over.
+    assert_eq!(kept.replace("b", "Gone", named("Maps")), "Maps 2");
+    assert_eq!(kept.names("b"), ["Maps 2", "Maps", "Bossing"]);
+}

@@ -985,6 +985,11 @@ enum Command {
         /// default: it hits in an area around the bitten enemy).
         #[arg(long, value_name = "N|all")]
         serpent_targets: Option<String>,
+        /// Viper's Bite lures its serpent only on a heavily Poisoned enemy
+        /// (the gem's rule, by Path of Building's threshold), not on any
+        /// Poisoned one.
+        #[arg(long)]
+        serpent_threshold: bool,
         /// The enemies die, a fresh pack following each one killed (for
         /// Bursting Plague's Plague Burst, which goes off on a death): each
         /// one's life (`--kills 5000`), or `pob` (the default with no value:
@@ -1068,7 +1073,7 @@ enum Command {
     /// "group":0,"name":"Poison Trap"}]', or a variant object: {"name":
     /// "trap","changes":[...],"steps":["Poison Trap","Viper Strike"],
     /// "filler":"..","filler_unpoisoned":"..","wait":false,"pack":5,
-    /// "no_triggers":false,"serpent_targets":"all","kills":"pob"|5000|"off",
+    /// "no_triggers":false,"serpent_targets":"all","serpent_threshold":false,"kills":"pob"|5000|"off",
     /// "tough":8|"off","enemy":"rare","fight":10|"off",
     /// "opener":"Shrapnel Trap x4"|"off"}. Exits 1 if a variant failed (its error is in the output; the others still run).
     Compare {
@@ -1124,6 +1129,9 @@ enum Command {
         /// As `rotation --serpent-targets`.
         #[arg(long, value_name = "N|all")]
         serpent_targets: Option<String>,
+        /// As `rotation --serpent-threshold`.
+        #[arg(long)]
+        serpent_threshold: bool,
         /// As `rotation --kills`.
         #[arg(long, value_name = "LIFE|pob|off", num_args = 0..=1, default_missing_value = "pob")]
         kills: Option<String>,
@@ -2233,6 +2241,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             layout,
             no_triggers,
             serpent_targets,
+            serpent_threshold,
             kills,
             tough,
             enemy,
@@ -2257,6 +2266,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 layout,
                 no_triggers,
                 serpent_targets,
+                serpent_threshold,
                 kills,
                 tough,
                 enemy,
@@ -2291,6 +2301,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             layout,
             no_triggers,
             serpent_targets,
+            serpent_threshold,
             kills,
             tough,
             enemy,
@@ -2321,6 +2332,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     layout,
                     no_triggers,
                     serpent_targets,
+                    serpent_threshold,
                     kills,
                     tough,
                     enemy,
@@ -2925,7 +2937,14 @@ mod tests {
                 }),
             ),
         ];
-        for part in ["skills", "items", "stats", "passives", "configuration"] {
+        for part in [
+            "skills",
+            "items",
+            "stats",
+            "passives",
+            "configuration",
+            "rotations",
+        ] {
             inputs.push(("build_part", json!({ "part": part, "words": "poison" })));
         }
         for of in ["deaths", "maps", "boss_times"] {
@@ -2938,9 +2957,12 @@ mod tests {
                 Step::Ask(Proposal::Build { changes, .. }) => {
                     runs.extend([Run::describe(&changes), Run::try_out(&changes)]);
                 }
-                Step::Ask(Proposal::Rotation { rotation, .. }) => {
-                    runs.push(rotation.code_command())
-                }
+                Step::Ask(Proposal::Rotation { rotation, .. }) => runs.extend([
+                    Run::rotations(),
+                    Run::rotation_code(&rotation),
+                    Run::work_code("poe2rotation1-x"),
+                    Run::work_kept("Boss"),
+                ]),
                 Step::Ask(Proposal::Report(_)) => {}
             }
         }

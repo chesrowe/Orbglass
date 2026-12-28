@@ -2237,7 +2237,7 @@ Its list is a tab of Progress, beside the Road to 100.
 ### Ask Claude
 
 The harness scripts `ask`, `ask_changes`, `ask_links`, `ask_listing`,
-`ask_rules` and `ask_travel` run the window against a stand-in
+`ask_rotation`, `ask_rules` and `ask_travel` run the window against a stand-in
 Claude. What needs a person, and a real key (it costs money):
 
 - [ ] The key page opens in the browser, and a new key pasted into the window
@@ -2261,6 +2261,10 @@ Claude. What needs a person, and a real key (it costs money):
       the pages it used, and the cost goes up by a cent or a few a search.
 - [ ] Ask it to change a support gem: the box shows the change and its effect;
       after Yes the Skills tab of My character shows it as planned.
+- [ ] "Set up a boss rotation for me": it asks how you play or tries a few orders,
+      then the box shows the steps, the settings and the damage; after Yes it is
+      in the Skill rotation tab. Then "my bosses last 8 seconds": it changes that
+      one and leaves the rest of it as it was.
 - [ ] Copy an item in the game (Ctrl+Alt+C) and paste it into the question: it
       becomes its name, and Claude's answer is about that item. A long text
       pasted there scrolls in its box, with the wheel too.

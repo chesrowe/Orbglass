@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use pricer_core::Config;
+use pricer_core::ask::rotation::Rotations;
 use pricer_core::pob::{Change, NewItem, SkillAt};
 use pricer_core::pob_items::{BuildItem, ItemsInfo};
 use pricer_core::pob_skills::{SkillGem, SkillGroup, SkillsInfo};
@@ -31,6 +32,9 @@ pub enum Part {
     Stats,
     Passives,
     Configuration,
+    /// The skill rotations kept for it, in the words the chat sets one up
+    /// in (`pricer_core::ask::rotation`).
+    Rotations,
     /// `--changes` in words.
     Changes,
 }
@@ -52,16 +56,25 @@ const MOST_FOUND: usize = 40;
 
 pub fn run(req: Request) -> Result<()> {
     let path = crate::trader::build_path(req.file.as_deref())?;
+    let words = Words::new(req.words.as_deref());
+    // They are the app's own, in a file: PoB isn't started for them.
+    if req.part == Part::Rotations {
+        let kept = crate::rotation::read_kept(&crate::rotation::store(&req.cache_dir));
+        let mut all = Rotations::of(&kept, &crate::rotation::build_key(&path));
+        all.rotations.retain(|r| words.fit(&json!(r).to_string()));
+        println!("{}", serde_json::to_string_pretty(&all)?);
+        return Ok(());
+    }
     let dir = crate::pob_calc::resolve(&req.cache_dir)?;
     let mut calc = Calc::start(&dir, &req.cache_dir.join("pob-calc"))?;
     let main = calc.load(&path)?.skill_named(&req.config.pob_skill);
-    let words = Words::new(req.words.as_deref());
     let out = match req.part {
         Part::Skills => skills(&calc.skills(main)?, &words),
         Part::Items => items(&calc.items(main)?, &words),
         Part::Stats => stats(&mut calc, main, &words)?,
         Part::Passives => passives(&mut calc, main, &words)?,
         Part::Configuration => configuration(&mut calc, main, &words)?,
+        Part::Rotations => unreachable!("answered above"),
         Part::Changes => {
             let from = req.changes.context("--part changes needs --changes")?;
             let text = if from.as_os_str() == "-" {

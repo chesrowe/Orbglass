@@ -9,7 +9,8 @@
 //! command line. This module is the pure half: what the tools are
 //! ([`tools`]), what a call to one becomes ([`step`]), how an answer is cut
 //! down to size ([`compact`]), what is
-//! said beside a rune that can never be taken out ([`bound`]), which items it names ([`goods`]) and which
+//! said beside a rune that can never be taken out ([`bound`]), which items it names ([`goods`]), a skill
+//! rotation in Claude's words ([`rotation`]), which
 //! currencies ([`coins`]), what it
 //! all costs ([`cost`]) and what a bug report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
 //! `pricer-app`'s `ask` runs the commands.
@@ -24,8 +25,8 @@
 //! - Claude names a tool and its values, never a command line: each value
 //!   is checked and put after its own flag ([`step`]), so none can become
 //!   another flag, a file to read or a place to write.
-//! - Looking is free, changing asks: a change to the build, a new rotation
-//!   and a bug report come out as a [`Proposal`], which the player sees and
+//! - Looking is free, changing asks: a change to the build, a new or
+//!   changed rotation and a bug report come out as a [`Proposal`], which the player sees and
 //!   answers. There is no tool that saves anything.
 //! - Nothing here can reach the game, the POESESSID or GGG's sign-in.
 
@@ -35,6 +36,7 @@ pub mod compact;
 pub mod cost;
 pub mod goods;
 pub mod report;
+pub mod rotation;
 mod tools;
 
 pub use tools::{Proposal, Run, Step, Tool, doing, step, tools};

@@ -342,7 +342,8 @@ impl RotationWindow {
     }
 
     /// Another of the build's rotations shown (`New`: a new empty one;
-    /// `Remove`: the shown one dropped; `Pasted`: someone else's, added),
+    /// `Remove`: the shown one dropped; `Pasted`: someone else's, added;
+    /// `Instead`: one of them changed from outside this window),
     /// kept, and worked out.
     fn switch(&mut self, to: Switch) {
         // Before the switch: read after it, the file would undo it.
@@ -364,6 +365,9 @@ impl RotationWindow {
             Switch::Remove => self.kept.remove_picked(&key),
             Switch::Pasted(rotation) => {
                 self.kept.add_pasted(&key, rotation);
+            }
+            Switch::Instead(old, rotation) => {
+                self.kept.replace(&key, &old, rotation);
             }
         }
         self.rotation = self.kept.builds.get(&key).cloned().unwrap_or_default();
@@ -410,6 +414,18 @@ impl RotationWindow {
                     format!("Added {:?} to this build.", self.rotation.shown_name()),
                     false,
                 );
+            }
+            Err(e) => self.say(e.to_string(), true),
+        }
+    }
+
+    /// The rotation in this code in the place of the build's `old`, and
+    /// shown: a change the player agreed to in the chat with Claude.
+    pub fn replaced(&mut self, old: &str, code: &str) {
+        match Rotation::from_code(code) {
+            Ok(rotation) => {
+                self.switch(Switch::Instead(old.to_owned(), rotation));
+                self.say(format!("Changed {:?}.", self.rotation.shown_name()), false);
             }
             Err(e) => self.say(e.to_string(), true),
         }
@@ -1005,6 +1021,8 @@ enum Switch {
     New,
     Remove,
     Pasted(Rotation),
+    /// In the place of the one named.
+    Instead(String, Rotation),
 }
 
 /// The room kept in the rotations' row for what follows the picker:
@@ -2618,6 +2636,31 @@ mod tests {
             assert!(to.note.as_ref().is_some_and(|n| n.bad));
             assert_eq!(to.names(), ["Bossing 2", "Bossing"]);
         }
+    }
+
+    /// A change agreed to in the chat with Claude: it takes the place of the
+    /// one named, picked or not, and the others stay.
+    #[test]
+    fn a_rotation_changed_elsewhere_takes_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = RotationWindow::new();
+        w.set_store(dir.path().join("mine.json"));
+        w.set_build(Path::new("build.xml"));
+        let named = |name: &str, skill: &str| Rotation {
+            name: name.into(),
+            steps: vec![Step::new(skill)],
+            ..Rotation::default()
+        };
+        w.rotation = named("Bossing", "Viper Strike");
+        w.edited();
+        w.pasted(Some(&named("Maps", "Cyclone").code().unwrap()));
+        w.replaced("Bossing", &named("Bosses", "Shroud").code().unwrap());
+        assert_eq!(w.names(), ["Bosses", "Maps"]);
+        assert_eq!(w.rotation.steps[0].skill, "Shroud");
+        let kept = crate::rotation::read_kept(&dir.path().join("mine.json"));
+        let key = crate::rotation::build_key(Path::new("build.xml"));
+        assert_eq!(kept.builds[&key].name, "Bosses");
+        assert_eq!(kept.others[&key], [named("Maps", "Cyclone")]);
     }
 
     /// Closed while Path of Building worked, and the build changed: the

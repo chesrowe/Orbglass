@@ -16,9 +16,11 @@ use pricer_core::ask::cost::{Brain, dollars_text};
 #[cfg_attr(not(windows), allow(unused_imports))]
 use pricer_core::ask::goods::{Good, Goods};
 use pricer_core::ask::report::redact;
+use pricer_core::ask::rotation::{RotationAsk, Rotations, settings_words, step_words};
 use pricer_core::ask::{Proposal, Run, Step, doing};
 use pricer_core::ask::{bound, compact::compact};
 use pricer_core::pob::Change;
+use pricer_core::rotation::{Rotation, RotationWorked};
 use pricer_net::claude::{API, Chat, Claude, Event, Hands, Key};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -61,13 +63,6 @@ impl Tools {
     pub async fn run_and_learn(&self, run: &Run) -> Result<(String, Vec<Good>), String> {
         let out = self.raw(run).await?;
         Ok((for_claude(&out), Goods::learn(&out)))
-    }
-
-    /// [`Tools::run`], whole and as it is: for the app's own use (a
-    /// rotation's code is long, and must stay whole).
-    #[cfg_attr(not(windows), allow(dead_code))]
-    pub async fn run_whole(&self, run: &Run) -> Result<String, String> {
-        self.raw(run).await.map(|out| out.trim().to_owned())
     }
 
     async fn raw(&self, run: &Run) -> Result<String, String> {
@@ -147,6 +142,114 @@ impl Tools {
             .map_err(|e| format!("the changes couldn't be put in words: {e}"))?;
         Ok(Preview { lines, effects })
     }
+
+    /// The rotation Claude proposes, worked out by the app, for the player
+    /// to look at. `Err`: it can't be set up, and why, for Claude to put
+    /// right; the player isn't asked.
+    ///
+    /// Everything shown is read back from the code the player would get,
+    /// never from what Claude said.
+    pub async fn preview_rotation(
+        &self,
+        rotation: &RotationAsk,
+        replaces: Option<&str>,
+    ) -> Result<RotationPreview, String> {
+        let (code, kept) = (Run::rotation_code(rotation), Run::rotations());
+        let (code, kept) = tokio::join!(self.raw(&code), self.raw(&kept));
+        let code = code?.trim().to_owned();
+        let kept: Rotations =
+            serde_json::from_str(&kept?).map_err(|e| format!("the rotations kept: {e}"))?;
+        let rotation = Rotation::from_code(&code).map_err(|e| e.to_string())?;
+        // By the name it will have (a long one is cut in the code).
+        let was = kept.place(&rotation.name, replaces)?.cloned();
+        // One after the other: each is a Path of Building of its own, and
+        // the player may be in the game.
+        let now = worked(&self.raw(&Run::work_code(&code)).await?)?;
+        let (dps, pack) = damage(&rotation, now)?;
+        // The old one may no longer work (a gem taken out since): then only
+        // the new one's damage is shown.
+        let before = match replaces {
+            Some(old) => self
+                .raw(&Run::work_kept(old))
+                .await
+                .and_then(|out| worked(&out))
+                .ok()
+                .and_then(|w| w.result),
+            None => None,
+        };
+        let mut effects = vec![format!("Damage: {} per second", whole(dps))];
+        if let Some(pack) = pack {
+            effects.push(format!("Damage to them all: {} per second", whole(pack)));
+        }
+        if let Some(b) = before {
+            effects.push(format!("As it is now: {} per second", whole(b.dps)));
+        }
+        Ok(RotationPreview {
+            steps: rotation
+                .steps
+                .iter()
+                .map(|s| step_words(&rotation, s))
+                .collect(),
+            settings: settings_words(&rotation),
+            // "Viper Strike x3": the plus signs are for the tools.
+            was: was
+                .map(|w| w.steps.iter().map(|s| s.replace('+', " ")).collect())
+                .unwrap_or_default(),
+            name: rotation.name,
+            effects,
+            code,
+        })
+    }
+}
+
+fn worked(answer: &str) -> Result<RotationWorked, String> {
+    serde_json::from_str(answer).map_err(|e| format!("the rotation's numbers can't be read: {e}"))
+}
+
+/// The damage of a rotation worked out, to the main enemy and, against
+/// several, to them all; or why the build can't use it.
+fn damage(rotation: &Rotation, worked: RotationWorked) -> Result<(f64, Option<f64>), String> {
+    let skills: Vec<&str> = worked
+        .build
+        .skills
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    // The traps set before a fight too: one the build lacks counts for
+    // nothing there, without a word.
+    let traps = rotation.opener.iter().flat_map(|o| &o.traps);
+    let mut missing = rotation.missing_skills(&skills);
+    missing.extend(
+        traps
+            .map(|t| t.skill.as_str())
+            .filter(|t| !skills.contains(t)),
+    );
+    if !missing.is_empty() {
+        return Err(format!(
+            "The build doesn't have {}, so the player was not asked. Its skills, spelled as they must be: {}.",
+            missing.join(", "),
+            skills.join(", ")
+        ));
+    }
+    match (worked.result, worked.problem) {
+        (Some(r), _) => Ok((r.dps, (r.pack > 1).then_some(r.pack_dps))),
+        (None, problem) => Err(problem.unwrap_or_else(|| "it couldn't be worked out".into())),
+    }
+}
+
+/// What the player is shown before a rotation is set up.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RotationPreview {
+    pub name: String,
+    /// Each step in words, its skill in double brackets.
+    pub steps: Vec<String>,
+    /// The other settings, a line each.
+    pub settings: Vec<String>,
+    /// The steps of the one it replaces.
+    pub was: Vec<String>,
+    pub effects: Vec<String>,
+    /// The rotation itself ([`Rotation::code`]).
+    pub code: String,
 }
 
 /// A command's answer as Claude gets it: the runes that can never be taken
@@ -284,9 +387,16 @@ impl Hands for Cli {
                         let preview = self.0.preview(changes).await?;
                         format!("{why}\n{:#?}", preview)
                     }
-                    Proposal::Rotation { why, rotation } => {
-                        let code = self.0.raw(&rotation.code_command()).await?;
-                        format!("{why}\n{}: {}", rotation.name, code.trim())
+                    Proposal::Rotation {
+                        why,
+                        replaces,
+                        rotation,
+                    } => {
+                        let preview = self
+                            .0
+                            .preview_rotation(rotation, replaces.as_deref())
+                            .await?;
+                        format!("{why}\nreplaces: {replaces:?}\n{preview:#?}")
                     }
                     Proposal::Report(report) => {
                         format!(
@@ -371,6 +481,30 @@ mod tests {
             why.contains("the player was not asked: You do not meet the Strength"),
             "{why}"
         );
+    }
+
+    /// A skill the build lacks, a step's or a trap's, goes back to Claude
+    /// with the ones it has; the player isn't asked.
+    #[test]
+    fn a_rotation_the_build_cant_use_goes_back_to_claude() {
+        let build = serde_json::json!({ "build": {
+            "level": 90, "main": null,
+            "skills": [{ "name": "Viper Strike", "group": 1, "active": 1 }],
+        }, "result": null, "problem": null, "alone": [], "unknown_settings": [], "skill_parts": [] });
+        let build = || worked(&build.to_string()).unwrap();
+        let mut rotation = Rotation {
+            steps: vec![pricer_core::rotation::Step::new("Cyclone")],
+            ..Rotation::default()
+        };
+        let why = damage(&rotation, build()).unwrap_err();
+        assert!(
+            why.contains("doesn't have Cyclone") && why.contains("must be: Viper Strike"),
+            "{why}"
+        );
+        rotation.steps[0].skill = "Viper Strike".into();
+        rotation.opener = Some(pricer_core::rotation::Opener::parse("Poison Trap").unwrap());
+        let why = damage(&rotation, build()).unwrap_err();
+        assert!(why.contains("doesn't have Poison Trap"), "{why}");
     }
 
     #[test]
