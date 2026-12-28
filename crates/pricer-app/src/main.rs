@@ -60,6 +60,8 @@ mod self_update;
 // What a picture shows is decided here, tested everywhere; only the overlay
 // has windows to take one of.
 #[cfg_attr(not(windows), allow(dead_code))]
+mod sale_signs;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod share_picture;
 mod shop;
 mod story;

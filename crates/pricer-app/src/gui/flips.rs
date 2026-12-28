@@ -381,6 +381,9 @@ impl FlipsTab {
         for (item, got) in shop.take_sold() {
             changed |= self.book.sold_in_shop(&item, got, rates, unix_now());
         }
+        for item in shop.take_unsold() {
+            changed |= self.book.unsold_in_shop(&item);
+        }
         while let Some(at) = self.book.next_answered(shop.gone()) {
             shop.sold_elsewhere(at);
             // The answer was given here: not a second sale.

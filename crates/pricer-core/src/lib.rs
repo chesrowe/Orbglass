@@ -72,6 +72,7 @@ pub mod road;
 pub mod rotation;
 pub mod route;
 pub mod runeshape;
+pub mod sale_signs;
 pub mod sheet;
 pub mod shop;
 pub mod socketables;

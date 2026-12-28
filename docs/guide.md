@@ -598,6 +598,13 @@ whispers is left out.
   **Sold** is kept as a real sale; from five sales on, the prices suggested
   here move towards what your items really go for. (The price panel's own
   numbers don't change.)
+- **Sold today** needs no answer. The game's log never names what sold, but it
+  has Ange announcing a sale ("Sold it!") and the buyer leaving your hideout. The
+  app then reads your shop again, about a minute later and with the tab closed
+  too, and an item that is gone is kept as sold. **It didn't sell** takes that back, for a day.
+  When it can't be sure (you were away, or more items left than were
+  announced), the item is still asked about, marked "Ange announced a sale".
+  This works with the game in English, once the tab has read your shop.
 
 It finds your shop by the account you're signed in to GGG with (Settings,
 "Character import"), or asks for your account name, like `Name#1234`. The
@@ -605,8 +612,8 @@ search is a public one, so it needs no password or session, and works while
 you're offline. An item just put up can take a few minutes to show.
 
 It is slow on purpose, as it shares the trade site's limits with your price
-checks, which go first. Only while the tab is open, the shop is read at most
-every 15 minutes by itself, and about one item a minute is priced, the
+checks, which go first. Only while the tab is open (a sale announced aside),
+the shop is read at most every 15 minutes by itself, and about one item a minute is priced, the
 most expensive first, each good for 12 hours: 20 items take about 20 minutes. If the
 trade site blocks the app even so, it carries on more slowly.
 

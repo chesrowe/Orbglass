@@ -162,6 +162,18 @@ impl Book {
         true
     }
 
+    /// The shop took `item` for sold and it wasn't: nor is the flip. Whether
+    /// it was one.
+    pub fn unsold_in_shop(&mut self, item: &FetchedItem) -> bool {
+        let same = |s: &&Sold| s.in_shop && same_thing(&s.bought.listing.item, item);
+        let Some(id) = (self.sold.iter().rev().find(same)).map(|s| s.bought.listing.id.clone())
+        else {
+            return false;
+        };
+        self.unsell(&id);
+        true
+    }
+
     /// Of the items the shop asks about, the first one sold here already
     /// (its place among `gone`). It counts once: a second item just like it
     /// is asked about.

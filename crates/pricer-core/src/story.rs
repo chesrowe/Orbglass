@@ -780,6 +780,7 @@ mod tests {
                 fair: None,
                 took: 60,
                 at: at(day),
+                noticed: None,
             };
             shops.shops.push(Shop {
                 divine: Some(100.0),

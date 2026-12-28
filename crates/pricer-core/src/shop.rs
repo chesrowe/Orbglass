@@ -16,7 +16,8 @@
 //! What is done with the list: each item is priced as a price check would
 //! ([`parsed`], [`Worth`]) and its asking price judged against that
 //! ([`Shop::judge`]). An item that leaves the shop is asked about once
-//! ([`Shop::gone`]): only the user knows whether it sold. Their answers
+//! ([`Shop::gone`]): only the user knows whether it sold, unless the game's
+//! log shows a buyer coming and going ([`Shop::take_signs`]). These sales
 //! ([`Sale`]) are the one place the app sees real sales, not asking prices,
 //! and move its suggestions ([`Shop::lean`]).
 
@@ -170,6 +171,13 @@ const LEAN: std::ops::RangeInclusive<f64> = 0.6..=1.4;
 const SOLD_AT_ONCE: Duration = Duration::from_secs(3600);
 /// Items asked about at most; the oldest are let go unanswered.
 const GONE_KEPT: usize = 40;
+/// The site may still show an item for a while after it sold: a sign this
+/// long before the last reading that had the item can be of its sale.
+const SITE_LAG: Duration = Duration::from_secs(15 * 60);
+/// A sale the log gave away can be taken back for a day. It is kept twice as
+/// long, so that its sign stays known while the log's end still has it.
+const NOTICED_SHOWN: Duration = Duration::from_secs(24 * 3600);
+const NOTICED_KEPT: Duration = Duration::from_secs(48 * 3600);
 /// Sales kept.
 const SALES_KEPT: usize = 500;
 
@@ -371,9 +379,20 @@ pub struct Gone {
     /// Between these two readings, Unix seconds.
     pub last_seen: u64,
     pub missed: u64,
+    /// The game's log hints that something sold in that time.
+    #[serde(default)]
+    pub hinted: bool,
 }
 
-/// A sale the user confirmed.
+/// Something seems to have sold: [`crate::sale_signs::Sign`], by the clock
+/// the shop goes by (Unix seconds).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sign {
+    pub at: u64,
+    pub sure: bool,
+}
+
+/// A sale: the user said so, or the game's log did.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sale {
     pub title: String,
@@ -385,6 +404,10 @@ pub struct Sale {
     /// missed it.
     pub took: u64,
     pub at: u64,
+    /// For one the game's log gave away, the item, while the user may still
+    /// say it hadn't sold ([`Shop::unsell`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noticed: Option<Box<Item>>,
 }
 
 /// What to say of an asking price.
@@ -459,6 +482,10 @@ pub struct Shop {
     pub gone: Vec<Gone>,
     #[serde(default)]
     pub sales: Vec<Sale>,
+    /// When the log's signs were that the user said were of no sale: they
+    /// must not be taken for another item's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<u64>,
     /// Read since only instant buyouts are asked for ([`request`]). Before
     /// that (0.1.284 and older) a shop also held its whispers' tabs.
     #[serde(default)]
@@ -533,6 +560,7 @@ impl Shop {
                     item,
                     last_seen: self.read,
                     missed: now,
+                    hinted: false,
                 });
             }
             let over = self.gone.len().saturating_sub(GONE_KEPT);
@@ -578,19 +606,108 @@ impl Shop {
             return;
         };
         let gone = self.gone.remove(at);
-        if !sold {
-            return;
+        if sold {
+            let when = gone.missed;
+            self.sold(gone.item, when, false);
         }
-        let worth = gone.item.worth.clone().flatten();
+    }
+
+    /// Goes through the items asked about with what the game's log gave away
+    /// (`signs`, any order, old ones included: each counts once). Those it
+    /// says sold are kept as sales, and returned.
+    ///
+    /// The log never says which item sold, so it is believed only when there
+    /// is nothing to choose: as many sure signs as items that left between
+    /// the same two readings. With fewer, one of them was taken out by hand,
+    /// and a guess would teach the suggestions a price nobody paid: those are
+    /// still asked about, marked as [`Gone::hinted`].
+    pub fn take_signs(&mut self, signs: &[Sign]) -> Vec<Item> {
+        let mut out = Vec::new();
+        let mut readings: Vec<u64> = self.gone.iter().map(|g| g.missed).collect();
+        readings.dedup();
+        for missed in readings {
+            let left = |g: &Gone| g.missed == missed;
+            let Some(seen) = self.gone.iter().find(|g| left(g)).map(|g| g.last_seen) else {
+                continue;
+            };
+            let known: Vec<u64> = self.known_signs().collect();
+            let mut about: Vec<Sign> = (signs.iter().copied())
+                .filter(|s| (seen.saturating_sub(SITE_LAG.as_secs())..=missed).contains(&s.at))
+                .filter(|s| !known.contains(&s.at))
+                .collect();
+            if about.is_empty() {
+                continue;
+            }
+            about.sort_by_key(|s| s.at);
+            let sure: Vec<u64> = about.iter().filter(|s| s.sure).map(|s| s.at).collect();
+            let count = self.gone.iter().filter(|g| left(g)).count();
+            if sure.len() < count {
+                self.gone
+                    .iter_mut()
+                    .filter(|g| left(g))
+                    .for_each(|g| g.hinted = true);
+                continue;
+            }
+            let (sold, kept): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut self.gone).into_iter().partition(left);
+            self.gone = kept;
+            // Which of several is which isn't known, only that all sold: the
+            // latest signs, as an earlier one may be of something listed and
+            // sold between the readings.
+            let times = &sure[sure.len() - count..];
+            for (gone, at) in sold.into_iter().zip(times) {
+                out.push(gone.item.clone());
+                self.sold(gone.item, *at, true);
+            }
+        }
+        out
+    }
+
+    /// The signs already taken for a sale, so that none counts twice (the
+    /// log's end is read again at each start).
+    fn known_signs(&self) -> impl Iterator<Item = u64> {
+        let noticed = self.sales.iter().filter(|s| s.noticed.is_some());
+        noticed.map(|s| s.at).chain(self.refused.iter().copied())
+    }
+
+    /// The sales the log gave away that the user may still take back, the
+    /// latest first.
+    pub fn noticed(&self, now: SystemTime) -> impl Iterator<Item = (&Item, u64)> {
+        let since = unix(now).saturating_sub(NOTICED_SHOWN.as_secs());
+        let sales = self.sales.iter().rev().filter(move |s| s.at >= since);
+        sales.filter_map(|s| Some((s.noticed.as_deref()?, s.at)))
+    }
+
+    /// An item the log said sold hadn't: the sale is forgotten. The item, if
+    /// there was such a sale.
+    pub fn unsell(&mut self, id: &str) -> Option<Item> {
+        let of = |s: &Sale| s.noticed.as_ref().is_some_and(|i| i.listing.id == id);
+        let at = self.sales.iter().rposition(of)?;
+        let sale = self.sales.remove(at);
+        let old = sale.at.saturating_sub(NOTICED_KEPT.as_secs());
+        self.refused.retain(|at| *at >= old);
+        self.refused.push(sale.at);
+        sale.noticed.map(|i| *i)
+    }
+
+    /// Keeps a sale.
+    fn sold(&mut self, item: Item, at: u64, noticed: bool) {
+        // Whole items are kept only as long as they can be shown.
+        let old = at.saturating_sub(NOTICED_KEPT.as_secs());
+        for s in self.sales.iter_mut().filter(|s| s.at < old) {
+            s.noticed = None;
+        }
+        let worth = item.worth.clone().flatten();
         self.sales.push(Sale {
-            title: gone.item.title(),
-            ask: gone.item.ask,
+            title: item.title(),
+            ask: item.ask,
             // An unsure figure would teach nothing about real sales.
             fair: worth
                 .filter(|w| !w.unsure && !w.at_least && !w.worthless)
                 .map(|w| w.fair),
-            took: gone.missed.saturating_sub(gone.item.since),
-            at: gone.missed,
+            took: at.saturating_sub(item.since),
+            at,
+            noticed: noticed.then(|| Box::new(item)),
         });
         let over = self.sales.len().saturating_sub(SALES_KEPT);
         self.sales.drain(..over);
@@ -985,6 +1102,73 @@ mod tests {
         assert_eq!((shop.gone.len(), shop.sales.len()), (0, 1));
     }
 
+    fn sure(at: u64) -> Sign {
+        Sign { at, sure: true }
+    }
+
+    /// A shop that had these rings, and the next reading two hours later
+    /// that has only the last.
+    fn all_but_the_last_left(names: &[&str]) -> Shop {
+        let all = || names.iter().map(|n| listing(n, n, 50.0));
+        let mut shop = Shop::default();
+        shop.update(reading(all().collect()), at(NOW));
+        shop.update(
+            reading(all().next_back().into_iter().collect()),
+            at(NOW + 2 * HOUR),
+        );
+        shop
+    }
+
+    #[test]
+    fn a_buyer_seen_and_an_item_gone_is_a_sale() {
+        let mut shop = all_but_the_last_left(&["Ruby Ring", "Gold Ring"]);
+        // Of another time: before the item was last seen, and not just.
+        assert_eq!(shop.take_signs(&[sure(NOW - HOUR)]), []);
+        assert!(!shop.gone[0].hinted);
+        let signs = [sure(NOW + HOUR)];
+        let sold = shop.take_signs(&signs);
+        assert_eq!(sold[0].title(), "Ruby Ring");
+        assert_eq!((shop.gone.len(), shop.sales.len()), (0, 1));
+        // When it sold, not when it was missed.
+        assert_eq!((shop.sales[0].at, shop.sales[0].took), (NOW + HOUR, HOUR));
+
+        // The same line read again is no second sale.
+        shop.update(reading(vec![]), at(NOW + 2 * HOUR + 60));
+        assert_eq!(shop.take_signs(&signs), []);
+        assert_eq!((shop.gone.len(), shop.sales.len()), (1, 1));
+
+        // Taken back, within the day.
+        let noticed = |s: &Shop, h| s.noticed(at(NOW + h * HOUR)).count();
+        assert_eq!((noticed(&shop, 3), noticed(&shop, 30)), (1, 0));
+        assert_eq!(shop.unsell("Ruby Ring").unwrap().title(), "Ruby Ring");
+        assert_eq!(shop.unsell("Ruby Ring"), None);
+        assert_eq!(shop.sales, []);
+        // Nor is its sign another item's.
+        assert_eq!(shop.take_signs(&signs), []);
+        assert!(!shop.gone[0].hinted);
+    }
+
+    /// One buyer and two items gone: which one sold is the user's to say.
+    /// Nor is a line heard with nobody seen enough.
+    #[test]
+    fn what_the_log_leaves_open_is_asked() {
+        let mut shop = all_but_the_last_left(&["Ruby Ring", "Iron Ring", "Gold Ring"]);
+        assert_eq!(shop.take_signs(&[sure(NOW + HOUR)]), []);
+        assert_eq!(shop.gone.iter().filter(|g| g.hinted).count(), 2);
+        assert_eq!(shop.sales, []);
+        // The second sign comes later: then both sold.
+        let both = [sure(NOW + HOUR), sure(NOW + HOUR + 60)];
+        assert_eq!(shop.take_signs(&both).len(), 2);
+
+        let mut shop = all_but_the_last_left(&["Ruby Ring", "Gold Ring"]);
+        let heard = Sign {
+            at: NOW + HOUR,
+            sure: false,
+        };
+        assert_eq!(shop.take_signs(&[heard]), []);
+        assert!(shop.gone[0].hinted);
+    }
+
     /// A shop an older version kept, whispers' tab and all: the first
     /// reading of instant buyouts alone asks only about what was one.
     #[test]
@@ -1080,6 +1264,7 @@ mod tests {
             fair: Some(fair),
             took,
             at: NOW,
+            noticed: None,
         }
     }
 
