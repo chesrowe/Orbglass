@@ -718,10 +718,18 @@ fn item_picture(ui: &mut Ui, picture: Option<&egui::TextureHandle>) {
     };
     let size = egui::vec2(ui.available_width(), PICTURE);
     let (row, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let at = egui::Rect::from_center_size(row.center(), egui::Vec2::splat(PICTURE));
+    let mut at = egui::Rect::from_center_size(row.center(), egui::Vec2::splat(PICTURE));
+    // Without the game's look the lines under it start at the left
+    // ([`super::look::line`]), so it does too.
+    if super::look::current(ui.ctx()).is_none() {
+        at = at.translate(egui::vec2(row.left() - at.left(), 0.0));
+    }
     let handle = ui.interact(at, ui.scope_id().with("item picture"), egui::Sense::drag());
     drag_handle(ui, handle);
-    ui.painter().rect_filled(at, 4.0, CELL);
+    // A shade of the section itself: the listings' own blue-grey square
+    // stood out against its brown.
+    ui.painter()
+        .rect_filled(at, 4.0, Color32::from_black_alpha(90));
     // In its own shape inside the square.
     let [w, h] = texture.resolution().map(|v| v as f32);
     let scale = (PICTURE - 2.0 * PICTURE_PAD) / w.max(h);
@@ -974,6 +982,20 @@ fn title(item: &ParsedItem) -> String {
 
 /// The size headline prices are drawn at.
 const BIG: f32 = 22.0;
+/// A headline's row, as tall as its number and that number's orb.
+const HEADLINE: f32 = 30.0;
+
+/// [`super::look::line`] for a headline: small words beside a [`BIG`] number.
+/// egui sets each word in the middle of the row as tall as it is so far, so
+/// in a row of the usual height the words come first and end up higher than
+/// the number that then makes it taller.
+fn headline<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let usual = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = HEADLINE;
+    let out = super::look::line(ui, add);
+    ui.spacing_mut().interact_size.y = usual;
+    out
+}
 
 /// An amount followed by its currency's icon (from the game's files), or
 /// the amount and the currency's short name when there is no icon.
@@ -1011,7 +1033,7 @@ pub(super) fn money(
 }
 
 fn price(ui: &mut Ui, label: &str, m: &Money, icons: &mut Icons) {
-    super::look::line(ui, |ui| {
+    headline(ui, |ui| {
         ui.label(RichText::new(label).color(MUTED));
         money(ui, icons, m, PRICE, Some(BIG));
     });
@@ -1280,7 +1302,7 @@ const UNSURE: Color32 = Color32::from_rgb(230, 190, 90);
 /// estimate: the lowest price is the headline then.
 fn worth(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
     if s.worthless {
-        super::look::line(ui, |ui| {
+        headline(ui, |ui| {
             ui.label(RichText::new("Worth:").color(MUTED));
             ui.label(RichText::new("Trash").size(BIG).strong().color(UNSURE))
                 .on_hover_text("It won't sell for anything worth the trouble: vendor it");
@@ -1288,7 +1310,7 @@ fn worth(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
     } else if let Some(e) = &s.estimate {
         // "Label: value", grey then the value, as the game writes an item's
         // properties ("Item Level: 80").
-        super::look::line(ui, |ui| {
+        headline(ui, |ui| {
             let worth = if e.at_least {
                 "Worth at least:"
             } else {
@@ -1302,9 +1324,17 @@ fn worth(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
 
 /// Under the headline: what it sells fast at, and the lowest listing.
 fn other_prices(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
-    // The headline is the estimate, or "Trash", when there is one.
-    let headline = s.estimate.is_some() || s.worthless;
-    super::look::line(ui, |ui| {
+    // The headline is the estimate, or "Trash", when there is one; the
+    // lowest price is when there is neither.
+    let has_headline = s.estimate.is_some() || s.worthless;
+    let row = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        if has_headline {
+            super::look::line(ui, add);
+        } else {
+            headline(ui, add);
+        }
+    };
+    row(ui, &mut |ui| {
         if let Some(e) = s
             .estimate
             .as_ref()
@@ -1317,7 +1347,7 @@ fn other_prices(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons)
         match &s.lowest {
             Some(lowest) => {
                 ui.label(RichText::new("Lowest:").color(MUTED));
-                let size = (!headline).then_some(BIG);
+                let size = (!has_headline).then_some(BIG);
                 money(ui, icons, lowest, PRICE, size);
             }
             None => {
@@ -2531,7 +2561,9 @@ fn versus_worn(ui: &mut Ui, y: &Yours) {
                 .small()
                 .color(MUTED),
         );
-        ui.label(RichText::new(y.item.title()).small())
+        // The colon is part of the name: a word of its own had a space before it.
+        let colon = if y.deltas.is_empty() { "" } else { ":" };
+        ui.label(RichText::new(format!("{}{colon}", y.item.title())).small())
             .on_hover_ui(|ui| {
                 ui.label(RichText::new(y.item.title()).strong());
                 ui.label(RichText::new("in your build").small().color(MUTED));
@@ -2562,8 +2594,9 @@ fn versus_worn(ui: &mut Ui, y: &Yours) {
             );
         }
         for (i, d) in y.deltas.iter().enumerate() {
-            let sep = if i == 0 { ":" } else { "·" };
-            ui.label(RichText::new(sep).small().color(MUTED));
+            if i > 0 {
+                ui.label(RichText::new("·").small().color(MUTED));
+            }
             // Each piece whole on a line: "-18% cold res" never splits.
             let whole =
                 |text: RichText| egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend);
