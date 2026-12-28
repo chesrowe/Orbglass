@@ -18,6 +18,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::client_log::LogTime;
+use crate::misread::{distance, letters};
 
 /// The kinds of damage, in the summary's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -262,31 +263,6 @@ pub struct Found {
     /// Windows passes over a digit standing alone, so the app shows it the
     /// two side by side.
     pub hits: Option<[Area; 2]>,
-}
-
-/// The letters of a text, as capitals: what is left to compare once the
-/// marks and stray digits of a misread are gone.
-fn letters(text: &str) -> String {
-    text.chars()
-        .filter(char::is_ascii_alphabetic)
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
-}
-
-/// How many letters to change, add or drop to get from `a` to `b`.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, ca) in a.chars().enumerate() {
-        let mut corner = row[0];
-        row[0] = i + 1;
-        for (j, cb) in b.iter().enumerate() {
-            let changed = corner + usize::from(ca != *cb);
-            corner = row[j + 1];
-            row[j + 1] = changed.min(corner + 1).min(row[j] + 1);
-        }
-    }
-    row[b.len()]
 }
 
 /// Whether `text` is `word` (capitals, no spaces), give or take a misread

@@ -14,6 +14,9 @@ up and part green, as poison paints it, at 83% life, and the list of the
 map's objectives at the right says "Map Completed", or still names the boss
 (an invented one).
 
-`recap.rs` reads the notice in it with Windows' text reading, at the sizes
+`drawn-exile-1440p.png` is the second of those with another name on the bar
+(invented too), as a rogue exile has it.
+
+`recap.rs` reads the names and the notice in it with Windows' text reading, at the sizes
 4K, 1440p and 1080p screens show, and `poe2-pricer boss-times --picture`
 reads the whole of it.
