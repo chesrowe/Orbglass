@@ -1739,22 +1739,13 @@ impl Optimizer {
 const ON_EDGE: Color32 = Color32::from_rgb(184, 149, 74);
 const ON_FILL: Color32 = Color32::from_rgb(45, 42, 32);
 const OFF_FILL: Color32 = Color32::from_rgb(38, 33, 26);
-const CARD_FILL: Color32 = Color32::from_rgb(32, 28, 22);
+const CARD_FILL: Color32 = super::look::CARD;
 const DONE_FILL: Color32 = Color32::from_rgb(30, 42, 30);
 const WARN_FILL: Color32 = Color32::from_rgb(46, 36, 26);
 
 /// A box around a part of the window, as the mockup's cards.
 fn card<R>(ui: &mut Ui, fill: Color32, edge: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Frame::new()
-        .fill(fill)
-        .stroke(egui::Stroke::new(1.0, edge))
-        .corner_radius(6.0)
-        .inner_margin(10.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            add(ui)
-        })
-        .inner
+    super::look::card(ui, fill, edge, egui::Margin::same(10), add)
 }
 
 fn edge(ui: &Ui) -> Color32 {

@@ -394,28 +394,24 @@ pub fn art_icon(ui: &mut Ui, name: &str, side: f32) -> Option<egui::Response> {
     Some(response)
 }
 
-/// A button of the game's art: the piece `plate` over `size`, brighter under
-/// the pointer and darker while pressed, with the icon `icon` on it, or else
-/// `label` written on it if there is room for words (`button`; a round or
-/// square plate says it by its picture). `label` is its name for screen
-/// readers and the harness either way. `None` without the art: draw egui's
-/// own button instead.
-pub fn art_button(
+/// The plate `plate` drawn over `size` as a button named `label` (for screen
+/// readers and the harness), brighter under the pointer (or reached with the
+/// keyboard) and darker while pressed. Gives the button, its look and the
+/// tint for what goes on it. `None` without the art.
+fn plate_button(
     ui: &mut Ui,
     plate: &str,
-    icon: Option<&str>,
     size: egui::Vec2,
     label: &str,
-) -> Option<egui::Response> {
+) -> Option<(egui::Response, &'static str, Color32)> {
     let f = frame(ui.ctx())?;
-    let piece = ui_art::piece(plate)?;
-    piece_slices(ui.ctx(), &f.art, piece, "normal", size)?;
+    piece_slices(ui.ctx(), &f.art, ui_art::piece(plate)?, "normal", size)?;
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let on = ui.is_enabled();
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, label));
     let state = if response.is_pointer_button_down_on() {
         "down"
-    } else if response.hovered() {
+    } else if response.hovered() || response.has_focus() {
         "hover"
     } else {
         "normal"
@@ -427,22 +423,123 @@ pub fn art_button(
         Color32::from_gray(110)
     };
     paint_piece(ui, plate, state, rect, tint);
+    Some((response, state, tint))
+}
+
+/// The game's own colour for a button's words, dimmed while it can't be
+/// pressed.
+fn button_words(ui: &Ui) -> Color32 {
+    Color32::from_rgb(186, 173, 134).gamma_multiply(if ui.is_enabled() { 1.0 } else { 0.5 })
+}
+
+/// A button of the game's art: the piece `plate` over `size`, with the icon
+/// `icon` on it, or else `label` written on it if there is room for words
+/// (`button`; a round or square plate says it by its picture). `label` is its
+/// name for screen readers and the harness either way. `None` without the
+/// art: draw egui's own button instead.
+pub fn art_button(
+    ui: &mut Ui,
+    plate: &str,
+    icon: Option<&str>,
+    size: egui::Vec2,
+    label: &str,
+) -> Option<egui::Response> {
+    let shape = ui_art::piece(plate)?.shape;
+    let (response, state, tint) = plate_button(ui, plate, size, label)?;
+    let rect = response.rect;
     if let Some(icon) = icon {
         let side = rect.width().min(rect.height());
         let at = Rect::from_center_size(rect.center(), vec2(side, side));
         paint_piece(ui, icon, state, at, tint);
-    } else if piece.shape != ui_art::Shape::Picture {
-        // The game's own colour for a button's words.
-        let colour = Color32::from_rgb(186, 173, 134).gamma_multiply(if on { 1.0 } else { 0.5 });
+    } else if shape != ui_art::Shape::Picture {
         ui.painter().text(
             rect.center(),
             egui::Align2::CENTER_CENTER,
             label,
             egui::TextStyle::Button.resolve(ui.style()),
-            colour,
+            button_words(ui),
         );
     }
     Some(response)
+}
+
+/// How large a [`word_button`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    /// In a row of a list, or beside a line of small text.
+    Small,
+    /// One of a section's own buttons.
+    Usual,
+}
+
+/// A button with words, as wide as they need: the game's plate `plate`
+/// (`button`, `button-green`...), with `icon` before the words, or egui's
+/// own button (its words alone) without the art. Greyed out unless
+/// `enabled`.
+///
+/// Laid out as any one widget is, never in a scope of its own, so a row of
+/// them wraps in [`line`] when it doesn't fit.
+pub fn word_button(
+    ui: &mut Ui,
+    enabled: bool,
+    plate: &str,
+    icon: Option<&str>,
+    size: Size,
+    label: &str,
+) -> egui::Response {
+    let (height, font) = match size {
+        // As egui's small text, a little larger: it is there to be pressed.
+        Size::Small => (21.0, egui::FontId::proportional(11.5)),
+        Size::Usual => (30.0, egui::TextStyle::Button.resolve(ui.style())),
+    };
+    // The icons' files have a wide empty edge, so little is left between.
+    let icon_side = height * 0.75;
+    let art = |ui: &mut Ui| {
+        let words = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), font, button_words(ui));
+        // Asked for as it is painted: a missing icon leaves no hole.
+        let icon = icon.filter(|name| {
+            frame(ui.ctx())
+                .zip(ui_art::piece(name))
+                .and_then(|(f, piece)| {
+                    piece_slices(
+                        ui.ctx(),
+                        &f.art,
+                        piece,
+                        "normal",
+                        vec2(icon_side, icon_side),
+                    )
+                })
+                .is_some()
+        });
+        let before = if icon.is_some() { icon_side } else { 0.0 };
+        let inside = before + words.size().x;
+        // The plate's ornate ends are some half its height wide each.
+        let whole = vec2(inside + height * 1.1, height);
+        let (response, state, tint) = plate_button(ui, plate, whole, label)?;
+        let c = response.rect.center();
+        let left = c.x - inside / 2.0;
+        if let Some(icon) = icon {
+            let at = Rect::from_min_size(
+                pos2(left - 2.0, c.y - icon_side / 2.0),
+                vec2(icon_side, icon_side),
+            );
+            paint_piece(ui, icon, state, at, tint);
+        }
+        let at = pos2(left + before, c.y - words.size().y / 2.0);
+        ui.painter().galley(at, words, button_words(ui));
+        Some(response)
+    };
+    ui.add_enabled(enabled, |ui: &mut Ui| {
+        art(ui).unwrap_or_else(|| {
+            let plain = egui::Button::new(label);
+            ui.add(match size {
+                Size::Small => plain.small(),
+                Size::Usual => plain,
+            })
+        })
+    })
 }
 
 /// A window's main button ("Find improvements"): the game's green one, as
@@ -500,6 +597,41 @@ pub fn visuals() -> egui::Visuals {
         state.bg_stroke = egui::Stroke::new(1.0, Color32::from_rgb(98, 80, 52));
     }
     v
+}
+
+/// Behind a section's box: a little lighter than [`GROUND`].
+pub const CARD: Color32 = Color32::from_rgb(32, 28, 22);
+
+/// A section of a window in a box of its own, as wide as the window, `pad`
+/// points inside its edge.
+pub fn card<R>(
+    ui: &mut Ui,
+    fill: Color32,
+    edge: Color32,
+    pad: egui::Margin,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    egui::Frame::new()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0, edge))
+        .corner_radius(6.0)
+        .inner_margin(pad)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A section's name in the colour of the windows' titles, after the game's
+/// icon for it when its art is there.
+pub fn section_name(ui: &mut Ui, icon: &str, name: &str) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        art_icon(ui, icon, 18.0);
+        ui.label(egui::RichText::new(name).color(TITLE))
+    })
+    .inner
 }
 
 /// A scroll area inside another (a list in a scrolling window): drawn on
@@ -629,16 +761,6 @@ pub fn line<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         ui.ctx().request_discard("centring a line of the panel");
     }
     out.inner
-}
-
-/// The colour a tooltip-style frame's edge is drawn in for `dress`: the
-/// rarity's colour, dimmed, as the game edges an item's tooltip in a
-/// darker shade of its name's colour (a full-strength edge drew the eye
-/// away from the price).
-pub fn edge(dress: Dress) -> Color32 {
-    let dim = |c: u8| (f32::from(c) * 0.55).round() as u8;
-    let [r, g, b, _] = dress.colour.to_array();
-    Color32::from_rgb(dim(r), dim(g), dim(b))
 }
 
 /// A header bar `width` points wide holding `lines` (a name, and its base

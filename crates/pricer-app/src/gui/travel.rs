@@ -169,7 +169,16 @@ impl Travels {
                     "Travel to the seller's hideout needs you logged in to pathofexile.com: \
                      press to log in, in a window that opens."
                 };
-                if ui.small_button(label).on_hover_text(hint).clicked() {
+                // The game's portal on the game's plate, in every window.
+                let press = super::look::word_button(
+                    ui,
+                    true,
+                    "button",
+                    Some("icon-portal"),
+                    super::look::Size::Small,
+                    label,
+                );
+                if press.on_hover_text(hint).clicked() {
                     self.press(result, false);
                 }
             }

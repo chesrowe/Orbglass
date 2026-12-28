@@ -2015,38 +2015,29 @@ impl App {
             }
         }
 
-        // An item's price check, with the game's look on, is framed as the
-        // game frames an item's tooltip (Ches's ask, 2026-12-19): square
-        // corners, a near-black body and an edge in the rarity's colour.
-        // Every other window drawn in the panel (the Market, the menu, the
-        // PoB windows) keeps the rounded gold-edged frame it had.
-        let tooltip = open
-            .item
-            .as_ref()
-            .filter(|_| {
-                matches!(
-                    open.content,
-                    Content::Pricing
-                        | Content::Error(_)
-                        | Content::Ninja { .. }
-                        | Content::Planned { .. }
-                        | Content::Trade { .. }
-                )
-            })
-            .filter(|_| look::current(&ctx).is_some())
-            .map(|item| look::dress(&item.rarity));
-        let frame = match tooltip {
+        // A price check (and a word from the app) is a window like the
+        // app's others: their ground and thin gold outline, up to the edges
+        // (Ches's ask, 2026-12-28; before, it was drawn as the game's item
+        // tooltips are). `panel::draw` adds the title bar and the frame.
+        // Every other window drawn in the panel (a harness run's) keeps the
+        // rounded gold-edged frame it had.
+        let own_window = panel::is_own_window(&open.content);
+        let frame = if own_window {
             // Opaque: even a little see-through lets bright game text show.
-            Some(dress) => egui::Frame::new()
-                .fill(Color32::from_rgb(8, 8, 10))
-                .stroke(egui::Stroke::new(1.0, look::edge(dress)))
-                .corner_radius(0.0)
-                .inner_margin(10.0),
-            None => egui::Frame::new()
+            egui::Frame::new()
+                .fill(look::GROUND)
+                .stroke(egui::Stroke::new(1.0, title_bar::LINE))
+        } else {
+            egui::Frame::new()
                 .fill(Color32::from_rgb(18, 18, 22))
-                .stroke(egui::Stroke::new(1.0, Color32::from_rgb(120, 96, 50)))
+                .stroke(egui::Stroke::new(1.0, title_bar::LINE))
                 .corner_radius(8.0)
-                .inner_margin(10.0),
+                .inner_margin(10.0)
+        };
+        let width = if own_window {
+            panel::OUTER_WIDTH
+        } else {
+            panel::WIDTH
         };
         // Laid out with room to spare below, not in the window's height: the
         // window is sized to the panel, so a panel limited by the window (the
@@ -2077,7 +2068,7 @@ impl App {
                 .id_salt("panel across")
                 .show(ui, |ui| {
                     frame.show(ui, |ui| {
-                        ui.set_width(panel::WIDTH);
+                        ui.set_width(width);
                         if matches!(open.content, Content::Market) {
                             // The title, and the gear the window's bar has.
                             let gear = ui

@@ -157,8 +157,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       screen ending at 6000), it stays through 9 s and the pointer coming
       and going, a second check reuses it, and only its x closes it. The old
       exe failed the place check (it opened by the cursor, x 216).
-- [ ] In game: drag the panel by its title row (picture, name, or the room
-      before the links): it follows, and the next check opens it where it
+- [ ] In game: drag the panel by its title bar (the room between its links
+      and buttons), the item's name or its picture: it follows, and the next check opens it where it
       was dropped (saved in the config). The harness can't drag a real
       window, so this is unchecked. (Since 2026-12-13 the app moves the
       window itself while the button is held, as for the Market button
