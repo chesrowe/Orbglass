@@ -1283,6 +1283,11 @@ Its list is a tab of Progress, beside the Road to 100.
       about, and a reading that failed takes nothing for gone.
 - [ ] (Harness, `shop_by_hand`) With "Price them by itself" off, the shop is
       listed and nothing is priced until an item's "Price it" is pressed.
+- [ ] (Harness, `shop_sold`) Ange announces a sale and the buyer leaves: the
+      item gone is under "Sold today", and "It didn't sell" forgets it. With
+      no buyer seen, the item is asked about with a hint.
+- [ ] A real sale while you're in your hideout, the tab closed: some minutes
+      later the item is under "Sold today" at the price it asked.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every
       item you have for sale on instant buyout, nobody else's, and nothing
       from a tab priced for whispers.

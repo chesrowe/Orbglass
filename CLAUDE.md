@@ -146,6 +146,7 @@ crates/
                                        a raw query -> the site's JSON; stats by their words
     stash_search.rs                    Stash search: text for the game's search box (250 characters),
                                        waystones and gear; each mod by its shortest telling words
+    sale_signs.rs                      the log's signs of a sale: Ange's line, a buyer in and out
     shop.rs                            My shop: the seller search, what each listing is worth,
                                        too cheap / too dear / sitting, what left and what sold
                                        (cache shop.json), how sales move the suggestions
@@ -414,6 +415,7 @@ crates/
                                        continued or restarted by an agent (`--json`), dead ones too
     long_start.rs                      a long search started as its own program, out of the job
                                        of whatever started it (the window's Start too)
+    sale_signs.rs                      the log followed for those signs, for My shop
     shop.rs                            `shop`: an account's items for sale from the command line
     flips.rs                           `flips`: the flip finder's looks from the command line
     checkup.rs                         `checkup`: the Check-up from the command line; what's hidden

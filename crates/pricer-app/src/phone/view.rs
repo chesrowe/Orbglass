@@ -802,6 +802,7 @@ mod tests {
                 item: item("b", 5.0, None),
                 last_seen: NOW - 7200,
                 missed: NOW - 3600,
+                hinted: false,
             }],
             ..Shop::default()
         }

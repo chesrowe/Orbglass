@@ -1,0 +1,28 @@
+{
+  "about": "My shop and the game's log: Ange says something sold and the buyer leaves, so the shop is read again by itself, and the one item gone is kept as sold without asking. 'It didn't sell' forgets that. With nobody seen, the item that left is asked about, with a hint.",
+  "config": "shop_account = \"Me#1234\"\nshop_auto_price = false",
+  "steps": [
+    {"market": "My shop"},
+    {"expect_text": "3 for sale, priced at"},
+    {"wait": "ready"},
+    {"mock": {"shop": [1, 2]}},
+    {"client_log": [": Some_Buyer has joined the area.", "Ange: Sold it!", ": Some_Buyer has left the area."]},
+    {"expect_text": "Sold today"},
+    {"expect_state": {"path": "/market/shop/noticed/0", "exists": true}},
+    {"expect_state": {"path": "/market/shop/sales/0", "exists": true}},
+    {"expect_state": {"path": "/market/shop/gone", "equals": []}},
+    {"expect_no_text": "Did these sell?"},
+    {"expect_text": "2 for sale, priced at"},
+    {"shot": "shop-sold.png"},
+    {"click": "It didn't sell"},
+    {"expect_state": {"path": "/market/shop/sales", "equals": []}},
+    {"expect_no_text": "Sold today"},
+    {"mock": {"shop": [2]}},
+    {"client_log": ["Ange: I have a buyer!"]},
+    {"expect_text": "Did these sell?"},
+    {"expect_text": "Ange announced a sale"},
+    {"expect_state": {"path": "/market/shop/hinted", "equals": 1}},
+    {"expect_state": {"path": "/market/shop/sales", "equals": []}},
+    {"shot": "shop-hinted.png"}
+  ]
+}

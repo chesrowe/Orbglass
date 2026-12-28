@@ -696,12 +696,18 @@ impl Worker {
 
     /// Reads the account's own listings, beside any check. Its few requests
     /// are spaced out as the command line's are (`crate::shop::PAUSE`).
-    pub fn read_shop(self: &Arc<Self>, account: String, setting: String) {
+    ///
+    /// `by_itself`: nobody asked, so it goes only when it is such a look's
+    /// turn: else [`NetError::RateLimited`], with nothing sent.
+    pub fn read_shop(self: &Arc<Self>, account: String, setting: String, by_itself: bool) {
         let pricer = self.pricer();
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
             let result = match pricer {
-                Ok(p) => p.shop(&account, crate::shop::pause()).await.map(Box::new),
+                Ok(p) => match p.watch_room() {
+                    Err(e) if by_itself => Err(e),
+                    _ => p.shop(&account, crate::shop::pause()).await.map(Box::new),
+                },
                 Err(message) => Err(NetError::NotReady(message)),
             };
             worker.send(ToUi::ShopRead {
