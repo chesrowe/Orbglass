@@ -13,8 +13,8 @@
 //! new modifiers are read and the next steps show. Nothing waits for a
 //! Path of Building import.
 //!
-//! Nothing here draws or touches the network, so its rules are tested on
-//! any system.
+//! Nothing here draws, and only [`Ask::answer`] touches the network, so its
+//! rules are tested on any system.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,8 +30,10 @@ use pricer_core::craft::pool;
 use pricer_core::craft::session::Session;
 use pricer_core::item::Rarity;
 use pricer_core::price::{Money, Rates};
+use pricer_core::shop::Worth;
 use pricer_core::upgrade_watch::Budget;
 use pricer_core::{ParsedItem, craft::priced};
+use pricer_net::{NetError, Pricer};
 
 /// How many real prices the answer for a base rests on at most. Each is a
 /// whole price check, against limits that hold for all the player does. It
@@ -214,6 +216,57 @@ pub struct Refused {
     pub wait: Option<Duration>,
     /// It is about this item alone: the others are still worth asking for.
     pub this_item: bool,
+}
+
+impl From<&NetError> for Refused {
+    fn from(e: &NetError) -> Refused {
+        Refused {
+            why: e.to_string(),
+            wait: match e {
+                NetError::RateLimited { retry_in }
+                | NetError::Penalized { retry_in, .. }
+                | NetError::FailedRecently { retry_in, .. } => Some(*retry_in),
+                _ => None,
+            },
+            this_item: crate::shop::about_the_item(e),
+        }
+    }
+}
+
+/// The network's answer to an [`Ask`].
+pub enum Reply {
+    Costs(Result<(Costs, Rates), NetError>),
+    /// With the question's number; `None` inside: nothing like it is on sale.
+    Worth(u64, Result<Option<Worth>, NetError>),
+}
+
+impl Ask {
+    /// Asks poe.ninja or the trade site. The one place that says which
+    /// question goes where, for the window and for `make-item`. `Err`: no
+    /// request can be sent, and why.
+    pub async fn answer(self, pricer: Result<&Pricer, String>) -> Reply {
+        let pricer = pricer.map_err(NetError::NotReady);
+        match self {
+            Ask::Costs(names) => Reply::Costs(match pricer {
+                Ok(p) => p.exalted_prices(&names).await,
+                Err(e) => Err(e),
+            }),
+            Ask::Buy(n, item) => Reply::Worth(
+                n,
+                match pricer {
+                    Ok(p) => p.buy_worth(&item).await,
+                    Err(e) => Err(e),
+                },
+            ),
+            Ask::Price(n, item) => Reply::Worth(
+                n,
+                match pricer {
+                    Ok(p) => p.craft_worth(&item).await,
+                    Err(e) => Err(e),
+                },
+            ),
+        }
+    }
 }
 
 /// What the currencies cost.

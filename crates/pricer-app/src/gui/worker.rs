@@ -510,34 +510,14 @@ impl Worker {
     /// A question of the crafting advisor's or of "Make an item" (`tab`: which
     /// the answer is for), beside any check.
     pub fn craft_ask(self: &Arc<Self>, tab: super::menu::Entry, ask: crate::craft_advisor::Ask) {
-        use crate::craft_advisor::Ask;
-        let pricer = self.pricer().map_err(NetError::NotReady);
+        use crate::craft_advisor::Reply;
+        let pricer = self.pricer();
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
-            worker.send(match ask {
-                Ask::Costs(names) => ToUi::CraftCosts {
-                    tab,
-                    result: match pricer {
-                        Ok(p) => p.exalted_prices(&names).await,
-                        Err(e) => Err(e),
-                    },
-                },
-                Ask::Buy(n, item) => ToUi::CraftWorth {
-                    tab,
-                    n,
-                    result: match pricer {
-                        Ok(p) => p.buy_worth(&item).await,
-                        Err(e) => Err(e),
-                    },
-                },
-                Ask::Price(n, item) => ToUi::CraftWorth {
-                    tab,
-                    n,
-                    result: match pricer {
-                        Ok(p) => p.craft_worth(&item).await,
-                        Err(e) => Err(e),
-                    },
-                },
+            let pricer = pricer.as_deref().map_err(String::clone);
+            worker.send(match ask.answer(pricer).await {
+                Reply::Costs(result) => ToUi::CraftCosts { tab, result },
+                Reply::Worth(n, result) => ToUi::CraftWorth { tab, n, result },
             });
         });
     }

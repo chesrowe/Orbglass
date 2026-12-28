@@ -4,7 +4,7 @@
 //! finds the item (a text, or what the character wears in a slot) and, only
 //! when a craft is asked about, the simulator's data.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use pricer_core::Config;
@@ -24,20 +24,12 @@ pub struct Request {
 }
 
 pub fn run(req: Request) -> Result<()> {
-    let (item, runes) = match &req.slot {
-        Some(slot) => worn(&req, slot)?,
-        None => {
-            let path = req.item.as_deref().context("give --item or --slot")?;
-            let text = if path.as_os_str() == "-" {
-                std::io::read_to_string(std::io::stdin()).context("reading standard input")?
-            } else {
-                std::fs::read_to_string(path)
-                    .with_context(|| format!("reading {}", path.display()))?
-            };
-            let item = takes::read(&text).map_err(anyhow::Error::msg)?;
-            (item, takes::runes_named(&text))
-        }
-    };
+    let (item, runes) = given(
+        req.item.as_deref(),
+        req.slot.as_deref(),
+        req.file.as_deref(),
+        &req.cache_dir,
+    )?;
     let kit = if takes::needs_kit(&item, &req.uses) {
         let pob = crate::pob_calc::resolve(&req.cache_dir).ok();
         tokio::runtime::Runtime::new()?.block_on(crate::craft_data::kit(
@@ -55,12 +47,37 @@ pub fn run(req: Request) -> Result<()> {
     Ok(())
 }
 
+/// The item asked about, and its runes by name: from its text at `item` (`-`:
+/// standard input), or what is worn in `slot` in the build `file`.
+pub fn given(
+    item: Option<&Path>,
+    slot: Option<&str>,
+    file: Option<&Path>,
+    cache_dir: &Path,
+) -> Result<(ParsedItem, Option<Vec<Option<String>>>)> {
+    if let Some(slot) = slot {
+        return worn(cache_dir, file, slot);
+    }
+    let path = item.context("give --item or --slot")?;
+    let text = if path.as_os_str() == "-" {
+        std::io::read_to_string(std::io::stdin()).context("reading standard input")?
+    } else {
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?
+    };
+    let item = takes::read(&text).map_err(anyhow::Error::msg)?;
+    Ok((item, takes::runes_named(&text)))
+}
+
 /// What's worn in `slot`, with its runes by name. The build as the app's
 /// windows show it: with its plan, if it has one.
-fn worn(req: &Request, slot: &str) -> Result<(ParsedItem, Option<Vec<Option<String>>>)> {
-    let path = crate::trader::build_path(req.file.as_deref())?;
+fn worn(
+    cache_dir: &Path,
+    file: Option<&Path>,
+    slot: &str,
+) -> Result<(ParsedItem, Option<Vec<Option<String>>>)> {
+    let path = crate::trader::build_path(file)?;
     let path = std::path::absolute(&path).unwrap_or(path);
-    let xml = match crate::pob_calc::plan_text(&req.cache_dir.join("pob-calc"), &path) {
+    let xml = match crate::pob_calc::plan_text(&cache_dir.join("pob-calc"), &path) {
         Some(plan) => plan,
         None => {
             std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?

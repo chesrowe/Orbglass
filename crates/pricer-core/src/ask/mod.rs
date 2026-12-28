@@ -12,7 +12,8 @@
 //! said beside a rune that can never be taken out ([`bound`]), which items it names ([`goods`]), a skill
 //! rotation in Claude's words ([`rotation`]), which
 //! currencies ([`coins`]), what it
-//! all costs ([`cost`]) and what a bug report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
+//! all costs ([`cost`]), what is remembered of the player ([`memory`]) and
+//! what a bug report says ([`report`]). `pricer-net`'s `claude` talks to the API, and
 //! `pricer-app`'s `ask` runs the commands.
 //!
 //! One tool isn't the app's: Anthropic's own web search ([`WEB_SEARCH`]),
@@ -26,8 +27,8 @@
 //!   is checked and put after its own flag ([`step`]), so none can become
 //!   another flag, a file to read or a place to write.
 //! - Looking is free, changing asks: a change to the build, a new or
-//!   changed rotation and a bug report come out as a [`Proposal`], which the player sees and
-//!   answers. There is no tool that saves anything.
+//!   changed rotation, something to remember and a bug report come out as a
+//!   [`Proposal`], which the player sees and answers. There is no tool that saves anything.
 //! - Nothing here can reach the game, the POESESSID or GGG's sign-in.
 
 /// What a player reads this chat called: its window, the menu, the hotkeys
@@ -41,6 +42,7 @@ pub mod coins;
 pub mod compact;
 pub mod cost;
 pub mod goods;
+pub mod memory;
 pub mod report;
 pub mod rotation;
 mod tools;

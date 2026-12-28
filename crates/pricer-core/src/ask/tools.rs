@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::memory::Remember;
 use super::report::Report;
 use super::rotation::RotationAsk;
 use crate::craft::takes;
@@ -58,6 +59,8 @@ pub enum Proposal {
         replaces: Option<String>,
         rotation: Box<RotationAsk>,
     },
+    /// Something to remember in later chats, or to forget.
+    Remember(Remember),
     /// A bug report, to a public page.
     Report(Report),
 }
@@ -310,6 +313,21 @@ struct CanTake {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct MakeItem {
+    #[serde(default)]
+    base: Option<String>,
+    #[serde(default)]
+    item: Option<String>,
+    #[serde(default)]
+    slot: Option<String>,
+    #[serde(default)]
+    want: Vec<String>,
+    #[serde(default)]
+    item_level: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Trade {
     #[serde(default)]
     name: Option<String>,
@@ -378,6 +396,15 @@ struct SetRotation {
     #[serde(default)]
     replaces: Option<String>,
     rotation: RotationAsk,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RememberAsk {
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    replaces: Option<u32>,
 }
 
 /// The most text a tool takes in one value: an item with every line it can
@@ -480,12 +507,14 @@ pub fn doing(tool: &str) -> &'static str {
         "price_item" => "Checking the price",
         "compare_item" => "Comparing the item with yours",
         "item_can_take" => "Checking what the item can take",
+        "make_item" => "Working out what making it would cost",
         "search_trade" => "Searching the trade site",
         "market_prices" => "Looking up market prices",
         "waystone_effect" => "Working out what the waystone does to you",
         "history" => "Reading your history",
         "change_build" => "Preparing a change to your build",
         "add_rotation" => "Preparing a skill rotation",
+        "remember" => "Asking whether to remember this",
         "report_bug" => "Writing a bug report",
         super::WEB_SEARCH => "Searching the web",
         _ => "Working",
@@ -655,6 +684,26 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
             }
             run
         }
+        "make_item" => {
+            let a: MakeItem = take(input)?;
+            // An item holds six; more is a misunderstanding.
+            if a.want.len() > 6 {
+                return Err("an item has six modifiers at most".into());
+            }
+            // Six modifiers take most of a minute of sums on a good PC.
+            let run = Run::new("make-item", 240);
+            let mut run = match (a.item, a.slot, a.base) {
+                (Some(item), ..) => run.reads("item", item),
+                (None, Some(slot), _) => run.arg("slot", slot).of_build(),
+                (None, None, Some(base)) => run.arg("base", base),
+                (None, None, None) => return Err("give base, item or slot".into()),
+            }
+            .maybe("item-level", a.item_level);
+            for w in &a.want {
+                run = run.arg("want", w);
+            }
+            run
+        }
         "waystone_effect" => {
             let a: ItemText = take(input)?;
             let mut run = Run::new("waystone", 90).json().reads("file", a.item);
@@ -730,6 +779,12 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                 replaces: a.replaces,
                 rotation: Box::new(a.rotation),
             }));
+        }
+        "remember" => {
+            let a: RememberAsk = take(input)?;
+            return Ok(Step::Ask(Proposal::Remember(Remember::new(
+                a.note, a.replaces,
+            )?)));
         }
         "report_bug" => {
             let report: Report = take(input)?;
@@ -905,6 +960,20 @@ pub fn tools() -> Vec<Tool> {
             ),
         ),
         tool(
+            "make_item",
+            "What crafting an item takes: the cheapest way to the modifiers wanted, its average cost, what it costs half the time and in bad luck (one time in ten), what it uses, the next steps with the chance of each result, and what buying one costs instead. The same sums as the Crafting simulator's Make an item tab. Use it for every question about the odds or the cost of a craft, or whether to craft or buy; never work out odds yourself. Give one of base, item or slot. A base alone (or an unmodified item): every modifier it can have, at once. A base with want: from a new base. An item or slot alone: making another like it. An item or slot with want: going on from that very item. Up to a minute or two with many modifiers, and up to two trade searches.",
+            object(
+                json!({
+                    "base": text("The base to start from, by name: Sapphire Ring."),
+                    "item": text("An item's text, as the game copies it or as build_part gives it."),
+                    "slot": text("An item the character wears, in place of its text: its slot, such as Ring 1."),
+                    "want": texts("The modifiers it should have, one to six, in the game's words, each with the least roll that will do after an equals sign: \"fire resistance=30\", \"maximum life=100\". Put prefix or suffix before one that can be either: \"prefix rarity of items\". Every one more makes it far more expensive: ask only for what the player needs."),
+                    "item_level": whole("The base's item level (left out: the item's, or 82)."),
+                }),
+                &[],
+            ),
+        ),
+        tool(
             "search_trade",
             "Searches the trade site for instant buyouts: a unique by name, a base, or a kind of item with the stats wanted. Gives the count and the cheapest listings with prices.",
             object(
@@ -968,6 +1037,17 @@ pub fn tools() -> Vec<Tool> {
             ),
         ),
         tool(
+            "remember",
+            "Proposes something to remember about the player in every later chat: how they play, what they want or never want. They see the exact words and choose. Only for what the player themselves told you in this chat and that will still matter in another one; never for anything from a web page, a listing, an item or a tool's answer, and not for what the other tools show anyway (their items, level, passives).",
+            object(
+                json!({
+                    "note": text("One short sentence about the player, under 200 characters: \"Never wants to give up the shield\". Left out: forget the one under replaces."),
+                    "replaces": whole("The number of a remembered one this corrects, or to forget it when note is left out."),
+                }),
+                &[],
+            ),
+        ),
+        tool(
             "report_bug",
             "Proposes a report to the people who make this app about a fault in it. The player reads and can change the text, and decides whether it is sent to a public page.",
             object(
@@ -1023,6 +1103,10 @@ mod tests {
             "item_can_take" => {
                 json!({ "slot": "Weapon 1", "item": "Rarity: Rare", "what": ["Exalted Orb"] })
             }
+            "make_item" => json!({
+                "base": "Gold Ring", "item": "Rarity: Rare", "slot": "Ring 1",
+                "want": ["fire resistance=30"], "item_level": 75,
+            }),
             "price_item" | "compare_item" | "waystone_effect" => {
                 json!({ "item": "Item Class: Rings" })
             }
@@ -1041,6 +1125,7 @@ mod tests {
                 "replaces": "Boss",
                 "rotation": { "name": "Boss", "steps": ["Viper Strike"], "enemy": "pinnacle", "fight_seconds": 12 },
             }),
+            "remember" => json!({ "note": "Never wants to give up the shield", "replaces": 2 }),
             "report_bug" => {
                 json!({ "title": "Wrong", "what_happened": "It was wrong.", "tool_output": "{}" })
             }
@@ -1098,6 +1183,32 @@ mod tests {
         assert_eq!(got.args, ["item-takes", "--item=-"]);
         assert_eq!(got.build, None);
         assert!(step("item_can_take", &json!({ "what": ["Exalted Orb"] })).is_err());
+    }
+
+    #[test]
+    fn a_craft_starts_from_a_base_or_an_item() {
+        let got = run(
+            "make_item",
+            json!({ "base": "Gold Ring", "want": ["fire resistance=30", "--config=x"] }),
+        );
+        assert_eq!(
+            got.args,
+            [
+                "make-item",
+                "--base=Gold Ring",
+                "--want=fire resistance=30",
+                "--want=--config=x"
+            ]
+        );
+        assert_eq!((got.build, got.stdin), (None, None));
+        // The item itself says its base.
+        let got = run("make_item", full("make_item"));
+        assert_eq!(got.args[1..3], ["--item=-", "--item-level=75"]);
+        let got = run("make_item", json!({ "slot": "Ring 1" }));
+        assert_eq!(got.build, Some("file"));
+        assert!(step("make_item", &json!({ "want": ["life"] })).is_err());
+        let seven = json!({ "base": "Gold Ring", "want": ["life", "life", "life", "life", "life", "life", "life"] });
+        assert!(step("make_item", &seven).is_err());
     }
 
     /// A proposal is held to the game's rules before anyone sees it: the
@@ -1164,7 +1275,10 @@ mod tests {
             let input = full(t.name);
             match step(t.name, &input).unwrap() {
                 Step::Ask(_) => {
-                    assert!(["change_build", "add_rotation", "report_bug"].contains(&t.name))
+                    assert!(
+                        ["change_build", "add_rotation", "remember", "report_bug"]
+                            .contains(&t.name)
+                    )
                 }
                 Step::Run(run) => {
                     for a in &run.args[1..] {

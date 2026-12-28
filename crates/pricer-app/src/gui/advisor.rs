@@ -8,19 +8,18 @@
 
 use eframe::egui::{self, Color32, RichText, Ui, vec2};
 use pricer_core::craft::Affix;
-use pricer_core::craft::advisor_words::{self as words, Outcome, Picture, Step};
+use pricer_core::craft::advisor_words::{self as words, ODDS, Outcome, Picture, Step};
 use pricer_core::craft::kit::Kit;
 use pricer_core::craft::orbs::{self, CraftItem};
 use pricer_core::item::Rarity;
 use pricer_core::price::Money;
 use pricer_core::shop::Worth;
-use pricer_net::NetError;
 
 use super::craft::{self, Craft, item_art};
 use super::look;
 use super::panel::{BAD, MUTED, PRICE, money};
 use super::textures::Icons;
-use crate::craft_advisor::{Advisor, Answer, Refused};
+use crate::craft_advisor::{Advisor, Answer};
 
 /// What was pressed, for the app to do.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,20 +41,6 @@ pub(super) const SIDE_BY_SIDE: f32 = 740.0;
 const TWO_LINES: f32 = 560.0;
 /// How many other ways are listed.
 const OTHERS: usize = 5;
-
-/// Why the network didn't answer, as the advisor waits it out.
-pub fn refused(e: &NetError) -> Refused {
-    Refused {
-        why: e.to_string(),
-        wait: match e {
-            NetError::RateLimited { retry_in }
-            | NetError::Penalized { retry_in, .. }
-            | NetError::FailedRecently { retry_in, .. } => Some(*retry_in),
-            _ => None,
-        },
-        this_item: crate::shop::about_the_item(e),
-    }
-}
 
 /// What an item sells for, in one number.
 pub fn worth(w: &Worth) -> f64 {
@@ -619,9 +604,7 @@ fn others(
 pub(super) fn secret_odds(ui: &mut Ui) {
     ui.horizontal(|ui| {
         look::art_icon(ui, "info", 20.0);
-        let words = RichText::new(
-            "The chances are players' estimates (Craft of Exile): the game keeps the real ones secret.",
-        );
+        let words = RichText::new(ODDS);
         ui.add(egui::Label::new(words.small().color(MUTED)).wrap());
     });
 }
