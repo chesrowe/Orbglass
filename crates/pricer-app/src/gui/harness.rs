@@ -2665,6 +2665,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "flip_spend": c.flip_spend,
             "flip_profit": c.flip_profit,
             "pob_skill": c.pob_skill,
+            "pob_rotation": c.pob_rotation,
             "pob_patches_off": c.pob_patches_off,
         });
         for (key, value) in c.window_hotkeys() {
