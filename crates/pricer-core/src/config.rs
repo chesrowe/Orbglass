@@ -105,7 +105,7 @@ pub struct Config {
     pub sheet_window_y: i32,
     pub sheet_window_width: i32,
     pub sheet_window_height: i32,
-    /// Where the Ask Claude window opens, and its size.
+    /// Where the Orbglass Agent window opens, and its size.
     pub ask_window_x: i32,
     pub ask_window_y: i32,
     pub ask_window_width: i32,
@@ -252,7 +252,7 @@ pub struct Config {
     /// The Trader looks for uniques that help too, ranked with the rares
     /// (its window's "Uniques too").
     pub trader_uniques: bool,
-    /// "Ask Claude" asks the best Claude rather than the one that costs half
+    /// "Orbglass Agent" asks the best Claude rather than the one that costs half
     /// as much.
     pub ask_best: bool,
     /// The Trader keeps looking for upgrades by itself, a few searches an
@@ -644,7 +644,7 @@ const KEYS: &[(&str, &str)] = &[
     ("sheet_window_height", ""),
     (
         "ask_window_x",
-        "where the Ask Claude window opens (pixels); move it to change",
+        "where the Orbglass Agent window opens (pixels); move it to change",
     ),
     ("ask_window_y", ""),
     (
@@ -814,7 +814,7 @@ const KEYS: &[(&str, &str)] = &[
         "market_hotkey",
         "opens/closes Market at a glance (e.g. Ctrl+M); empty = none",
     ),
-    ("ask_hotkey", "the Ask Claude window"),
+    ("ask_hotkey", "the Orbglass Agent window"),
     ("loot_filter_hotkey", "the Loot filter window"),
     ("campaign_hotkey", "the campaign tracker"),
     ("checkup_hotkey", "the Check-up window"),
@@ -873,7 +873,7 @@ const KEYS: &[(&str, &str)] = &[
     ),
     (
         "ask_best",
-        "Ask Claude uses the best Claude, at twice the price (pick it in its window)",
+        "the Orbglass Agent uses Claude Opus 5.6 instead of Sonnet 5.6, at twice the price (pick it in its window)",
     ),
     (
         "upgrade_watch",
@@ -1260,6 +1260,16 @@ pub fn is_valid_contact(email: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// The config file's comments are fixed text, so they can't be made from
+    /// the chat's name: this holds them to it.
+    #[test]
+    fn the_chat_is_called_by_its_name() {
+        for key in ["ask_hotkey", "ask_best"] {
+            let (_, says) = KEYS.iter().find(|(k, _)| *k == key).unwrap();
+            assert!(says.contains(crate::ask::NAME), "{key}: {says}");
+        }
+    }
+
     #[test]
     fn keys_are_changed_and_checked_like_a_file() {
         let base = Config::default();
@@ -1485,7 +1495,7 @@ overlay_timeout_secs = 8
     }
 
     /// The old key's `false` was in every file, picked or not (Ches,
-    /// 2026-12-27: Ask Claude on Sonnet unless Opus is picked).
+    /// 2026-12-27: Orbglass Agent on Sonnet unless Opus is picked).
     #[test]
     fn a_file_from_before_starts_ask_claude_on_the_cheaper_model() {
         for old in ["ask_cheaper = false\n", "ask_cheaper = true\n"] {

@@ -57,7 +57,7 @@ The art in the windows is Grinding Gear Games', read from your own copy of the g
   and can tell you when one comes up for sale.
 - **After a patch:** what an update did to your damage, and which gem or passive
   it came from.
-- **Ask Claude:** a chat that answers using the app's tools and the web, with
+- **Orbglass Agent:** a chat that answers using the app's tools and the web, with
   the items it names as links (needs your own Anthropic key, which costs money
   to use).
 

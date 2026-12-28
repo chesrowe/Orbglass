@@ -296,7 +296,7 @@ impl Entry {
         match self {
             Entry::Market => "poe.ninja's prices by category, your favourites and recent checks",
             Entry::Ask => {
-                "Chat with Claude, an AI that can look at your character, try changes and check prices"
+                "Chat with an AI that can look at your character, try changes and check prices"
             }
             Entry::LootFilter => {
                 "NeverSink's loot filter with poe.ninja's prices on top: valuable drops \

@@ -148,7 +148,7 @@ const PANEL_ROOM: f32 = 4000.0;
 /// The name the build optimizer's "Open on trade site" goes by, where the
 /// Trader's go by their slot: the listing's page comes back to it.
 const OPTIMIZER_LISTING: &str = "(build optimizer)";
-/// And the one an item named in Ask Claude's answer goes by.
+/// And the one an item named in the Orbglass Agent's answer goes by.
 const ASK_LISTING: &str = "(ask claude)";
 /// Where the idle panel waits.
 const IDLE_POS: i32 = -32_000;
@@ -390,7 +390,7 @@ struct App {
     upgrades_build_at: Option<Instant>,
     /// The build the Trader's rows are of: its file and when it was saved.
     trader_build: Option<(std::path::PathBuf, Option<std::time::SystemTime>)>,
-    /// The "Ask Claude" window.
+    /// The "Orbglass Agent" window.
     ask: ask::AskWindow,
     ask_iconed: bool,
     ask_window: Placed,
@@ -1596,7 +1596,7 @@ impl App {
             // clock running longer was forgotten.)
             (self.boss_timer.showing_something(), "a boss being timed"),
             // It goes on with its window closed.
-            (self.ask.busy(), "Claude's answer"),
+            (self.ask.busy(), "the agent's answer"),
             // A report under way would start over.
             (
                 self.build_win.history.patch.has_note() || self.build_win.history.patch.busy(),

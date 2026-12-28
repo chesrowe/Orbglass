@@ -11783,6 +11783,9 @@ function full_rage.optimize(req)
 	function long_fns.step(name)
 		phase = name
 		L.last_tick = -math.huge
+		-- The clock itself is looked at every half second only (halted): left
+		-- at that, a step over sooner still went by untold.
+		looked = -math.huge
 	end
 	function long_fns.items_held()
 		local n = 0

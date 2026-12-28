@@ -1,5 +1,5 @@
 {
-  "about": "An item for sale that \"Ask Claude\" names is shown under its answer as the item it is, with \"Travel to hideout\" as on the app's other listings: nothing is sent until the button is pressed, and one press sends one, with the session (a made-up one, at the stand-in). The currency of a price is found however it is written, for its orb.",
+  "about": "An item for sale that \"Orbglass Agent\" names is shown under its answer as the item it is, with \"Travel to hideout\" as on the app's other listings: nothing is sent until the button is pressed, and one press sends one, with the session (a made-up one, at the stand-in). The currency of a price is found however it is written, for its orb.",
   "live": true,
   "steps": [
     {"session": "harnessstandin1"},

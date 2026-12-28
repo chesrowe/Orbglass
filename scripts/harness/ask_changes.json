@@ -1,5 +1,5 @@
 {
-  "about": "What \"Ask Claude\" would change on the fixture build waits for a yes: a tool looks at the character, a change to the build is shown with what it does and dropped on No, goes into the plan on Yes, and a skill rotation is added to the Skill rotation window.",
+  "about": "What \"Orbglass Agent\" would change on the fixture build waits for a yes: a tool looks at the character, a change to the build is shown with what it does and dropped on No, goes into the plan on Yes, and a skill rotation is added to the Skill rotation window.",
   "needs": ["pob"],
   "steps": [
     "ask",

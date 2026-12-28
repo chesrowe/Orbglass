@@ -560,7 +560,7 @@ enum Command {
         uses: Vec<String>,
     },
     /// Asks Claude a question, with the app's own commands as its tools, as
-    /// the "Ask Claude" window does. The API key is read from
+    /// the "Orbglass Agent" window does. The API key is read from
     /// ANTHROPIC_API_KEY and each question costs money. What Claude would
     /// change is printed, never done.
     Ask {
@@ -2880,7 +2880,7 @@ mod tests {
         assert!(read);
     }
 
-    /// Ask Claude's tools are these commands, their options written out in
+    /// The Orbglass Agent's tools are these commands, their options written out in
     /// another crate: one that is renamed here and not there would only show
     /// as a tool that never works.
     #[test]

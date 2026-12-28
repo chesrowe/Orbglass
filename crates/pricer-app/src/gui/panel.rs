@@ -88,7 +88,7 @@ pub enum Content {
     PatchNote,
     /// The menu button's list in the panel (only the harness does this).
     Menu,
-    /// The "Ask Claude" window, for a harness run.
+    /// The "Orbglass Agent" window, for a harness run.
     Ask,
     /// The Check-up window, for a harness run.
     Checkup,

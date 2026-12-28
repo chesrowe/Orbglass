@@ -1,5 +1,5 @@
 {
-  "about": "\"Ask Claude\" against a stand-in Claude: the key screen refuses what isn't a key and keeps one, a long question scrolls inside its box, a starting question is answered, its cost shown only when asked for, an answer is stopped and tried again, Anthropic's own refusals are said in plain words, and a bug report is shown first, loses the email address typed into it, and only then goes.",
+  "about": "\"Orbglass Agent\" against a stand-in Claude: the key screen refuses what isn't a key and keeps one, a long question scrolls inside its box, a starting question is answered, its cost shown only when asked for, an answer is stopped and tried again, Anthropic's own refusals are said in plain words, and a bug report is shown first, loses the email address typed into it, and only then goes.",
   "steps": [
     "ask",
     {"expect_state": {"path": "/panel/content/kind", "equals": "ask"}},

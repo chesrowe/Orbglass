@@ -1,4 +1,4 @@
-//! The "Ask Claude" window: a chat about the character being played, where
+//! The "Orbglass Agent" window: a chat about the character being played, where
 //! Claude looks things up with the app's own tools (`crate::ask`).
 //!
 //! It is mostly for friends of Ches's, who used to ask Ches, who asked
@@ -43,7 +43,7 @@ use tokio::sync::oneshot;
 use super::panel::{BAD, MUTED, PRICE};
 use crate::ask::{Preview, RotationPreview, Tools};
 
-pub const WINDOW_TITLE: &str = "Ask Claude";
+pub const WINDOW_TITLE: &str = pricer_core::ask::NAME;
 
 /// The bit set in the id of a change this window makes to the plan.
 pub const ASK: u64 = 1 << 46;
@@ -911,12 +911,12 @@ fn wrapped(ui: &mut Ui, text: impl Into<egui::WidgetText>) -> egui::Response {
 fn key_screen(ui: &mut Ui, w: &mut AskWindow) {
     wrapped(
         ui,
-        "Claude is an AI that can look at your character, work out what a change would do and check prices, all with this app's own tools.",
+        "The Orbglass Agent is an AI that can look at your character, work out what a change would do and check prices, all with this app's own tools. It runs on Claude, made by Anthropic.",
     );
     ui.add_space(8.0);
     wrapped(
         ui,
-        "It needs a key of your own from Anthropic, who make Claude. You pay them for what you use: usually a few cents a question, more when it has a lot to look up, and about a cent more each time it searches the web. You can look up what a chat has cost so far whenever you like.",
+        "It needs a key of your own from Anthropic. You pay them for what you use: usually a few cents a question, more when it has a lot to look up, and about a cent more each time it searches the web. You can look up what a chat has cost so far whenever you like.",
     );
     ui.add_space(12.0);
     ui.label(RichText::new("1. Get a key").strong());
@@ -1692,7 +1692,7 @@ fn footer(ui: &mut Ui, w: &mut AskWindow, height: f32) {
         if !w.entries.is_empty()
             && ui
                 .button("New chat")
-                .on_hover_text("Claude forgets this one. A short chat costs less per question.")
+                .on_hover_text("The agent forgets this one. A short chat costs less per question.")
                 .clicked()
         {
             w.new_chat();
@@ -1717,7 +1717,7 @@ fn footer(ui: &mut Ui, w: &mut AskWindow, height: f32) {
                 .small()
                 .color(PRICE),
         )
-        .on_hover_text("Claude reads the whole chat again for each question, so a long one costs more and takes longer.");
+        .on_hover_text("The agent reads the whole chat again for each question, so a long one costs more and takes longer.");
     }
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("ask brain")

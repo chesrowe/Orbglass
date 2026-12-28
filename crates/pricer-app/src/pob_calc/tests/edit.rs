@@ -1842,7 +1842,7 @@ fn the_installed_pob_takes_an_item_at_its_own_quality() {
 }
 
 /// A skill change PoB refuses changes nothing. Audit, 2026-12-26: a new
-/// group for a gem PoB doesn't know (Ask Claude can name one wrong) left
+/// group for a gem PoB doesn't know (the Orbglass Agent can name one wrong) left
 /// an empty group behind, and a group's change refused for its weapon set
 /// had already switched the group off. Neither had an undo step, and the
 /// next save wrote them.

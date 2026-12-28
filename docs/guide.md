@@ -26,7 +26,7 @@ your copy's file is called) in its place.
   - [Crafting: make an item](#crafting-make-an-item)
   - [Crafting simulator](#crafting-simulator)
   - [Path of Building](#path-of-building)
-  - [Ask Claude](#ask-claude)
+  - [Orbglass Agent](#orbglass-agent)
   - [Progress](#progress)
     - [Road to 100](#road-to-100)
     - [Maps](#maps)
@@ -457,7 +457,7 @@ doesn't take the keyboard from the game. Rest the pointer on it and it says
 what it is for, beside it. It turns orange, with a count, when there is
 something new to see. A click opens a list of the app's
 windows: Market at a glance, My character, Upgrades, Crafting,
-Progress, Ask Claude and Settings. A row opens its window, or closes it when it is open (the row is
+Progress, the Orbglass Agent and Settings. A row opens its window, or closes it when it is open (the row is
 lit then); a click anywhere else closes the list. Untick "Show the menu
 button" in Settings (`menu_button`) to hide it. Each window can also have
 its own hotkey (Settings > In game, "Window hotkeys", e.g. Ctrl+M for the Market):
@@ -2236,13 +2236,13 @@ priority, and not when the PC is short of memory (the line under the box says
 so). `poe2-pricer upgrades --budget "3 divine" --looks 3` does a few looks
 from the command line, for agents.
 
-### Ask Claude
+### Orbglass Agent
 
 A chat about your character, an item, a price or the app: "What should I fix
 first?", "Would this ring be better?", "What's the best upgrade for 5 divine?".
 Open it from the menu button, the tray, or with a hotkey (`ask_hotkey`).
 
-Claude is an AI made by Anthropic. Here it can use the app's own tools, so its
+It is an AI (Claude, made by Anthropic) that uses the app's own tools, so its
 numbers are the app's: Path of Building's for damage and survival, the trade
 site's and poe.ninja's for prices. The chat shows which one it is using. It can
 still be wrong about what they mean.
@@ -2253,7 +2253,7 @@ still be wrong about what they mean.
   of a unique, a rune or a currency; or shows an item you wear on the Items tab.
 - **An item for sale is shown under the answer** with its price, its mods and a
   **Travel to hideout** button, as on the app's other listings. It travels only when
-  you press it; Claude can't. (With more than two, each is its name and price; point
+  you press it; the agent can't. (With more than two, each is its name and price; point
   at the name for the rest. An item sold in person has no button.)
 - **Prices have their orb beside them**, however they are written: "two divines",
   "30 ex".
@@ -2266,7 +2266,7 @@ still be wrong about what they mean.
   paste, then scrolls: the mouse wheel over it, or its bar.
 - **An item you paste shrinks to its name**, in its color. Point at it to see the
   item, click it to check its price. The x beside it, or Backspace in an empty
-  box, takes it out. Claude still gets the item's whole text.
+  box, takes it out. The agent still gets the item's whole text.
 - **You need a key from Anthropic**, and pay them for what you use. The window
   has the link: make an account, add a little credit, create a key, paste it.
   A question usually costs a few cents, more for one that takes a lot of
@@ -2286,7 +2286,7 @@ still be wrong about what they mean.
   be put right.
 - **A change the game doesn't allow never reaches you.** Every change to your build it
   proposes is worked out first. If it would leave you short of Strength, with an
-  item or gem your level is too low for, over the limit of a rune, or without a rune that can't be taken out, Claude is told so
+  item or gem your level is too low for, over the limit of a rune, or without a rune that can't be taken out, the agent is told so
   and has to think again.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's
@@ -2299,7 +2299,7 @@ still be wrong about what they mean.
   have, try other orders, and change one: you see the new steps and settings, its
   damage beside the old one's, and choose. A new one is added beside your own; a
   changed one takes the old one's place. It only uses skills your build has.
-- **Found a fault in the app?** Tell Claude to report it. You see the whole
+- **Found a fault in the app?** Tell the agent to report it. You see the whole
   report, can change it, and choose. Keys, email addresses, account and character
   names and build codes are taken out first. (The service that receives reports
   isn't set up yet; until then you copy the report and pass it on yourself.)
@@ -2713,7 +2713,7 @@ key (`alert_move_pct: invalid type …`).
 | `recap_hotkey` | `"F8"` | The key that takes that picture, held only while the note asks for it; empty = only the note's button |
 | `omen_reminders` | `true` | Remind on screen when no Omen of Amelioration is ticked as active, and after a death that used one up or had none (the Road to 100's "Remind me on screen") |
 | `sheet_window_x`, `sheet_window_y`, `sheet_window_width`, `sheet_window_height` | `580`, `120`, `0`, `0` | The same for the Character window |
-| `ask_window_x`, `ask_window_y`, `ask_window_width`, `ask_window_height` | `600`, `140`, `0`, `0` | The same for Ask Claude |
+| `ask_window_x`, `ask_window_y`, `ask_window_width`, `ask_window_height` | `600`, `140`, `0`, `0` | The same for the Orbglass Agent |
 | `calcs_window_x`, `calcs_window_y`, `calcs_window_width`, `calcs_window_height` | `620`, `100`, `0`, `0` | The same for the Calcs window |
 | `rotation_window_x`, `rotation_window_y`, `rotation_window_width`, `rotation_window_height` | `640`, `120`, `0`, `0` | The same for the Skill rotation window |
 | `pob_config_window_x`, `pob_config_window_y`, `pob_config_window_width`, `pob_config_window_height` | `660`, `80`, `0`, `0` | The same for the Configuration window |
@@ -2728,7 +2728,7 @@ key (`alert_move_pct: invalid type …`).
 | `good_base_min` | `10` | A base worth this many exalted orbs or more is called a good base |
 | `pob_import_minutes` | `15` | Once signed in, import the character at start and this often while the game is open; 0 = only "Import now" |
 | `pob_skill` | `""` | The skill Path of Building's DPS numbers are for (picked in the panel's dropdown); empty = the build's own main skill |
-| `ask_best` | `false` | Ask Claude uses Opus 5.6 instead of Sonnet 5.6, at twice the price; picked in its window |
+| `ask_best` | `false` | The Orbglass Agent uses Opus 5.6 instead of Sonnet 5.6, at twice the price; picked in its window |
 | `market_hotkey`, `loot_filter_hotkey`, `campaign_hotkey`, `checkup_hotkey`, `road_hotkey`, `sheet_hotkey`, `calcs_hotkey`, `rotation_hotkey`, `pob_config_hotkey`, `skills_hotkey`, `items_hotkey`, `pob_tree_hotkey`, `build_hotkey`, `optimizer_hotkey`, `trader_hotkey`, `craft_hotkey`, `ask_hotkey`, `settings_hotkey` | `""` | A hotkey that opens and closes that window (as its row in the menu button's list), taken only while the game or one of the app's windows is in front; set in Settings' "Window hotkeys"; empty = none |
 | `build_history_damage` | `""` | The skill rotation the build history's damage is of, by name, or `main skill` (picked in My character's History tab); empty = a boss rotation, if there is one |
 | `passives_rank` | `""` | What Next passives (beside the passive tree) ranks by: `both`, `damage`, `defence` or a Path of Building stat such as `PoisonDPS` (picked in its window); empty = both |

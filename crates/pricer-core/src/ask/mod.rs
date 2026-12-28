@@ -1,4 +1,4 @@
-//! "Ask Claude": what the app gives Claude to work with, and what it lets
+//! "Orbglass Agent": what the app gives Claude to work with, and what it lets
 //! Claude do.
 //!
 //! The chat (Ches, 2026-12-26: mostly for friends, so that they can ask
@@ -29,6 +29,12 @@
 //!   changed rotation and a bug report come out as a [`Proposal`], which the player sees and
 //!   answers. There is no tool that saves anything.
 //! - Nothing here can reach the game, the POESESSID or GGG's sign-in.
+
+/// What a player reads this chat called: its window, the menu, the hotkeys
+/// (Ches, 2026-12-28; "Ask Claude" before). In the code it stays `ask`, and
+/// Claude is still named where a player should know who answers, and who they
+/// pay: on the key's screen and beside the two models.
+pub const NAME: &str = "Orbglass Agent";
 
 pub mod bound;
 pub mod coins;

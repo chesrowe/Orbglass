@@ -183,7 +183,7 @@ def run(script: Path, out: Path, *, scenario="varied", results=20, at=(200, 150)
     # The login window's browser profile sits beside the cache: a login kept
     # from the last run would skip the login page.
     shutil.rmtree(out / "browser", ignore_errors=True)
-    # "Ask Claude" starts without a key.
+    # "Orbglass Agent" starts without a key.
     (out / "claude.dat").unlink(missing_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
     client_log = out / "Client.txt"

@@ -9,7 +9,7 @@
     {"expect_state": {"path": "/menu/2/label", "equals": "Upgrades"}},
     {"expect_state": {"path": "/menu/3/label", "equals": "Crafting"}},
     {"expect_state": {"path": "/menu/4/label", "equals": "Progress"}},
-    {"expect_state": {"path": "/menu/5/label", "equals": "Ask Claude"}},
+    {"expect_state": {"path": "/menu/5/label", "equals": "Orbglass Agent"}},
     {"expect_state": {"path": "/menu/6/label", "equals": "Settings"}},
     {"expect_state": {"path": "/menu/7", "exists": false}},
     {"expect_state": {"path": "/menu/3/enabled", "equals": true}},

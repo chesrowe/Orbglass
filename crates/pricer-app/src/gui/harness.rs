@@ -39,7 +39,7 @@
 //!   "close_window",                 // the window shown in the panel closed: drawn there it has
 //!                                     // no x of its own to click (a notice's x is real: click it)
 //!   "close_tree",                     // the passive tree closed (its x), the menu's list shown
-//!   "ask",                            // the "Ask Claude" window, in the panel
+//!   "ask",                            // the "Orbglass Agent" window, in the panel
 //!   "checkup",                        // the Check-up window, in the panel
 //!   "sheet",                          // the Character window, in the panel
 //!   "calcs",                          // the Calcs window, in the panel
@@ -278,7 +278,7 @@ pub enum Step {
     /// The window drawn in the panel closed, as its own x would. Here it
     /// has a title but no x: that one belongs to the real window's frame.
     CloseWindow,
-    /// The "Ask Claude" window, drawn in the panel.
+    /// The "Orbglass Agent" window, drawn in the panel.
     Ask,
     /// The Check-up window, drawn in the panel.
     Checkup,
@@ -1868,7 +1868,12 @@ impl Harness {
                                 .widgets
                                 .iter()
                                 .find(|w| w.node == *id)
-                                .is_none_or(|w| w.clickable)
+                                // egui marks any text that can be selected as
+                                // clickable too: a label counts as pressed
+                                // only if the press did something. (Pressed
+                                // again and again without the target taking
+                                // it, the click still fails.)
+                                .is_none_or(|w| w.clickable && (w.role != "Label" || moved()))
                     });
                     match check_click(clicked, self.aim, self.tries) {
                         Click::Took => {}

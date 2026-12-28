@@ -1,5 +1,5 @@
 {
-  "about": "\"Ask Claude\" and the game's rules: asked whether a rune fits an item whose only socket holds a permanent one, the app says no and why, and a change to the build that the character can't meet the needs of goes back to Claude and is never put to the player.",
+  "about": "\"Orbglass Agent\" and the game's rules: asked whether a rune fits an item whose only socket holds a permanent one, the app says no and why, and a change to the build that the character can't meet the needs of goes back to Claude and is never put to the player.",
   "needs": ["pob"],
   "steps": [
     "ask",
