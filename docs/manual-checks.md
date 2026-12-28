@@ -2262,8 +2262,8 @@ Its list is a tab of Progress, beside the Road to 100.
 
 ### Orbglass Agent
 
-The harness scripts `ask`, `ask_changes`, `ask_links`, `ask_listing`,
-`ask_rotation`, `ask_rules` and `ask_travel` run the window against a stand-in
+The harness scripts `ask`, `ask_changes`, `ask_craft`, `ask_links`, `ask_listing`,
+`ask_memory`, `ask_rotation`, `ask_rules` and `ask_travel` run the window against a stand-in
 Claude. What needs a person, and a real key (it costs money):
 
 - [ ] The key page opens in the browser, and a new key pasted into the window
@@ -2280,6 +2280,13 @@ Claude. What needs a person, and a real key (it costs money):
 - [ ] "Can I put another rune in my dagger?" and "What can I still craft on my
       ring?" (paste the ring): the chat shows "Checking what the item can take",
       and the answer agrees with the Crafting simulator.
+- [ ] "What would a ring with 30% fire resistance and 100 life cost to craft?": it
+      gives an average, a bad case and what buying one costs, says that the chances
+      are estimates, and the Make an item tab says about the same for the same ring.
+- [ ] "I never want to give up my shield": it answers, then asks once whether to
+      remember that. After Yes and New chat, "What should I upgrade?" leaves the
+      shield alone. Ask it to look up a guide: it never offers to remember what the
+      page says.
 - [ ] The item it recommends stands under the answer with its price and mods, and
       **Travel to hideout** there takes you to the seller. Prices in the answer
       have the right orb beside them.

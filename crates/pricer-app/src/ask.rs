@@ -7,7 +7,7 @@
 //! the trade site's limits with the overlay through the cache folder, and
 //! one that hangs is stopped without the overlay noticing.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use pricer_core::ask::cost::{Brain, dollars_text};
 #[cfg_attr(not(windows), allow(unused_imports))]
 use pricer_core::ask::goods::{Good, Goods};
+use pricer_core::ask::memory::Memory;
 use pricer_core::ask::report::redact;
 use pricer_core::ask::rotation::{RotationAsk, Rotations, settings_words, step_words};
 use pricer_core::ask::{Proposal, Run, Step, doing};
@@ -38,6 +39,36 @@ pub fn url() -> String {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn relay() -> String {
     std::env::var("POE2_PRICER_REPORT_URL").unwrap_or_else(|_| pricer_net::report::RELAY.to_owned())
+}
+
+/// Where what the agent remembers of the player is kept: beside the cache
+/// folder, as the key is, and never in the config, which people send around.
+/// Readable, not sealed like the key: it is the player's own words, and
+/// theirs to look into.
+pub fn memory_file(cache_dir: &Path) -> PathBuf {
+    let beside = cache_dir.parent().unwrap_or(cache_dir);
+    beside.join("agent-memory.json")
+}
+
+/// What is remembered; nothing when there is no file, or none that reads.
+pub fn load_memory(file: &Path) -> Memory {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return Memory::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "what the agent remembers can't be read");
+        // Saving over it would lose it for good.
+        let _ = std::fs::rename(file, file.with_extension("json.bad"));
+        Memory::default()
+    })
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn save_memory(file: &Path, memory: &Memory) -> Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    crate::config_file::write_atomically(file, &serde_json::to_vec_pretty(memory)?)
 }
 
 /// What running the app's commands takes.
@@ -398,6 +429,7 @@ impl Hands for Cli {
                             .await?;
                         format!("{why}\nreplaces: {replaces:?}\n{preview:#?}")
                     }
+                    Proposal::Remember(remember) => format!("{remember:?}"),
                     Proposal::Report(report) => {
                         format!(
                             "{}\n\n{}",
@@ -417,7 +449,8 @@ pub fn run(req: Request) -> Result<()> {
     let key = std::env::var(KEY_VARS[0]).unwrap_or_default();
     let key = Key::new(&key).context("set ANTHROPIC_API_KEY to an Anthropic API key first")?;
     let claude = Claude::new(&key, &req.contact, &url())?
-        .playing(crate::pob_copy::game_version(&req.tools.cache_dir));
+        .playing(crate::pob_copy::game_version(&req.tools.cache_dir))
+        .knowing(load_memory(&memory_file(&req.tools.cache_dir)).words());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -505,6 +538,22 @@ mod tests {
         rotation.opener = Some(pricer_core::rotation::Opener::parse("Poison Trap").unwrap());
         let why = damage(&rotation, build()).unwrap_err();
         assert!(why.contains("doesn't have Poison Trap"), "{why}");
+    }
+
+    #[test]
+    fn what_is_remembered_is_there_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = memory_file(&dir.path().join("cache"));
+        assert_eq!(load_memory(&file), Memory::default());
+        let mut memory = Memory::default();
+        let wish = pricer_core::ask::memory::Remember::new(Some("Likes shields".into()), None);
+        memory.apply(&wish.unwrap()).unwrap();
+        save_memory(&file, &memory).unwrap();
+        assert_eq!(load_memory(&file), memory);
+        // One that can't be read is put aside, not written over.
+        std::fs::write(&file, "{ half").unwrap();
+        assert_eq!(load_memory(&file), Memory::default());
+        assert!(file.with_extension("json.bad").exists());
     }
 
     #[test]

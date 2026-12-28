@@ -8,8 +8,8 @@
 //! get a key and what it costs, questions to start from, and otherwise a
 //! box to type in.
 //!
-//! What it never does by itself: change the build or a rotation, or send a
-//! bug report. Those show in a box in the chat, in the app's own words and
+//! What it never does by itself: change the build or a rotation, remember
+//! something of the player for later chats, or send a bug report. Those show in a box in the chat, in the app's own words and
 //! numbers, and wait for a button. Nothing is ever saved from here: a change
 //! goes into the build's plan, like one made in any of the build windows.
 //!
@@ -32,6 +32,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::ask::cost::{Brain, dollars_text};
 use pricer_core::ask::goods::{self, Click, Good, Goods, Kind, linked};
+use pricer_core::ask::memory::{Memory, Remember};
 use pricer_core::ask::report::{LONGEST_BODY, LONGEST_TITLE, redact};
 use pricer_core::ask::{self, Piece, Proposal, STARTERS, Step};
 use pricer_core::pob::Change;
@@ -50,6 +51,8 @@ pub const ASK: u64 = 1 << 46;
 
 /// Where a key is made.
 const KEY_PAGE: &str = "https://platform.claude.com/settings/keys";
+
+const NOT_REMEMBERED: &str = "The player said no. Nothing was remembered or forgotten. Don't propose it again unless they ask.";
 
 const DECLINED: &str =
     "The player said no. Nothing was changed. Don't propose it again unless they ask.";
@@ -129,6 +132,12 @@ enum Card {
         replaces: Option<String>,
         preview: RotationPreview,
     },
+    Remember {
+        ask: Remember,
+        /// The words of the one it corrects or forgets, once the window has
+        /// looked it up: the task that asks doesn't know what is kept now.
+        was: Option<String>,
+    },
     Report {
         title: String,
         body: String,
@@ -182,6 +191,15 @@ pub struct AskWindow {
     typed_key: String,
     key_problem: Option<String>,
 
+    /// What it remembers of the player, and where that is kept.
+    memory: Memory,
+    memory_file: PathBuf,
+    /// The list of it is shown in the chat's place.
+    showing_memory: bool,
+    /// "Forget everything" was pressed once.
+    forget_all: bool,
+    memory_problem: Option<String>,
+
     contact: String,
     tools: Tools,
     /// Words that must not be in a report: characters, the account, the
@@ -228,6 +246,7 @@ impl AskWindow {
         runtime: tokio::runtime::Handle,
     ) -> AskWindow {
         let key_file = key_file(&cache_dir);
+        let memory_file = crate::ask::memory_file(&cache_dir);
         AskWindow {
             open: false,
             key: keep.then(|| load_key(&key_file)).flatten(),
@@ -236,6 +255,15 @@ impl AskWindow {
             changing_key: false,
             typed_key: String::new(),
             key_problem: None,
+            memory: if keep {
+                crate::ask::load_memory(&memory_file)
+            } else {
+                Memory::default()
+            },
+            memory_file,
+            showing_memory: false,
+            forget_all: false,
+            memory_problem: None,
             contact: String::new(),
             tools: Tools {
                 config: config_file,
@@ -322,6 +350,7 @@ impl AskWindow {
             "spent": self.spent,
             "can_retry": self.can_retry,
             "opening": self.opening,
+            "memory": self.memory.notes.iter().map(|n| &n.text).collect::<Vec<_>>(),
             "question": {
                 "items": item_names(&self.pasted),
                 "scrolls": self.question.more() > 1.0,
@@ -336,6 +365,7 @@ impl AskWindow {
                     "kind": "rotation", "name": preview.name, "replaces": replaces, "steps": preview.steps,
                     "settings": preview.settings, "was": preview.was, "effects": preview.effects,
                 }),
+                Card::Remember { ask, was } => json!({ "kind": "remember", "text": ask.text, "was": was }),
                 Card::Report { title, body, note, .. } => json!({ "kind": "report", "title": title, "body": body, "note": note }),
             }),
             "chat": self.entries.iter().map(|e| match e {
@@ -389,6 +419,7 @@ impl AskWindow {
                 Player {
                     tools: self.tools.clone(),
                     names: self.names.clone(),
+                    memory: self.memory.words(),
                     out: out.clone(),
                 },
                 out,
@@ -475,7 +506,7 @@ impl AskWindow {
                 }
                 Said::Event(Event::Spent(dollars)) => self.spent = dollars,
                 Said::Found(goods) => self.goods.add(goods),
-                Said::Asked(asked) => self.asked = Some(asked),
+                Said::Asked(asked) => self.put(asked),
                 Said::ReportSent(sent) => self.report_sent(sent),
                 Said::Done(done) => {
                     self.running = None;
@@ -525,7 +556,73 @@ impl AskWindow {
         }
     }
 
-    /// The player's yes to a change or a rotation.
+    /// Something for the player to decide, unless it is plain already that
+    /// it can't be done: then Claude is told, and the player isn't asked.
+    fn put(&mut self, mut asked: Asked) {
+        if let Card::Remember { ask, was } = &mut asked.card {
+            if let Err(why) = self.memory.allows(ask) {
+                let _ = asked.reply.send(Err(why));
+                return;
+            }
+            let old = ask.replaces.and_then(|id| self.memory.find(id));
+            *was = old.map(|n| n.text.clone());
+        }
+        // Else the card would wait out of sight, behind the list.
+        self.showing_memory = false;
+        self.asked = Some(asked);
+    }
+
+    /// The player's yes to something remembered or forgotten.
+    fn remember(&mut self, ask: &Remember) -> Result<String, String> {
+        // They may have deleted the one it corrects while the card waited.
+        let kept = self.memory.apply(ask).inspect_err(|_| {
+            self.note("That was deleted meanwhile, so nothing was changed.", true);
+        })?;
+        let saved = self.save_memory();
+        let what = match kept {
+            Some(id) => format!("The player agreed: remembered as number {id}"),
+            None => "The player agreed: it is forgotten".to_owned(),
+        };
+        if let Err(e) = saved {
+            self.note(
+                format!("The agent knows until the app closes, but it couldn't be saved: {e}"),
+                true,
+            );
+            return Ok(format!("{what}, but it couldn't be saved for later: {e}"));
+        }
+        let note = if kept.is_some() {
+            "Remembered. You can see or delete it with the Memory button."
+        } else {
+            "Forgotten."
+        };
+        self.note(note, false);
+        Ok(format!("{what}. Later chats begin with it."))
+    }
+
+    fn save_memory(&self) -> Result<(), String> {
+        if !self.keep {
+            return Ok(());
+        }
+        crate::ask::save_memory(&self.memory_file, &self.memory).map_err(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "what the agent remembers wasn't kept");
+            format!("{e:#}")
+        })
+    }
+
+    /// Deleted by the player in the list: one, or with `None` all of it.
+    fn forget(&mut self, id: Option<u32>) {
+        match id {
+            Some(id) => self.memory.forget(id),
+            None => self.memory.forget_all(),
+        }
+        self.forget_all = false;
+        self.memory_problem = self
+            .save_memory()
+            .err()
+            .map(|e| format!("It couldn't be deleted from this PC, so it will be back: {e}"));
+    }
+
+    /// The player's yes to a change, a rotation or something to remember.
     fn agree(&mut self) {
         let Some(asked) = self.asked.take() else {
             return;
@@ -536,6 +633,11 @@ impl AskWindow {
             .is_some_and(|r| r.build == self.tools.build);
         match asked.card {
             Card::Report { .. } => {}
+            // About the player, whichever character they are on.
+            Card::Remember { ask, .. } => {
+                let told = self.remember(&ask);
+                let _ = asked.reply.send(told);
+            }
             _ if !same_build => {
                 let why = "You're on another character now, so nothing was changed.";
                 self.note(why, true);
@@ -582,7 +684,11 @@ impl AskWindow {
     fn decline(&mut self) {
         if let Some(asked) = self.asked.take() {
             self.note("You said no. Nothing was changed.", false);
-            let _ = asked.reply.send(Ok(DECLINED.into()));
+            let told = match asked.card {
+                Card::Remember { .. } => NOT_REMEMBERED,
+                _ => DECLINED,
+            };
+            let _ = asked.reply.send(Ok(told.into()));
         }
     }
 
@@ -750,6 +856,8 @@ impl Out {
 struct Player {
     tools: Tools,
     names: Vec<String>,
+    /// What is remembered of them, in words for a new chat.
+    memory: Option<String>,
     out: Out,
 }
 
@@ -781,6 +889,7 @@ impl Hands for Player {
                 why,
                 replaces,
             },
+            Step::Ask(Proposal::Remember(ask)) => Card::Remember { ask, was: None },
             Step::Ask(Proposal::Report(report)) => Card::Report {
                 title: report.title(&self.names),
                 body: report.body(pricer_net::VERSION, &self.names),
@@ -807,7 +916,8 @@ async fn run(
 ) {
     let done = async {
         let claude = Claude::new(&key, &contact, &crate::ask::url())?
-            .playing(crate::pob_copy::game_version(&player.tools.cache_dir));
+            .playing(crate::pob_copy::game_version(&player.tools.cache_dir))
+            .knowing(player.memory.take());
         let mut chat = chat.lock().await;
         claude
             .answer(&mut chat, question.as_deref(), brain, &mut player, |e| {
@@ -859,6 +969,14 @@ pub fn contents(ui: &mut Ui, w: &mut AskWindow, height: f32) {
             .id_salt("ask key")
             .max_height(height)
             .show(ui, |ui| key_screen(ui, w));
+        return;
+    }
+    if w.showing_memory {
+        egui::ScrollArea::vertical()
+            .id_salt("ask memory")
+            .max_height(height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| memory_screen(ui, w));
         return;
     }
     let mut starter = None;
@@ -970,6 +1088,75 @@ fn key_screen(ui: &mut Ui, w: &mut AskWindow) {
         RichText::new(
             "The key is stored encrypted on this PC and goes only to Anthropic. So do your questions, and what the tools say about your character while answering them.",
         )
+        .small()
+        .color(MUTED),
+    );
+}
+
+/// All that the agent remembers of the player, each with a way to delete it.
+fn memory_screen(ui: &mut Ui, w: &mut AskWindow) {
+    ui.label(RichText::new("What the agent remembers about you").strong());
+    wrapped(
+        ui,
+        "It knows these in every new chat. It only remembers what you agreed to: tell it in the chat what you want or never want, and it asks whether to keep it.",
+    );
+    ui.add_space(8.0);
+    let mut forget = None;
+    for note in &w.memory.notes {
+        ui.push_id(note.id, |ui| {
+            ui.horizontal_top(|ui| {
+                if ui.small_button("x").on_hover_text("Forget this").clicked() {
+                    forget = Some(note.id);
+                }
+                wrapped(ui, RichText::new(&note.text).color(PRICE));
+            });
+        });
+    }
+    if let Some(id) = forget {
+        w.forget(Some(id));
+    }
+    if w.memory.notes.is_empty() {
+        wrapped(
+            ui,
+            RichText::new("Nothing yet. Try: \"Remember that I never want to give up my shield.\"")
+                .color(MUTED),
+        );
+    }
+    if let Some(p) = &w.memory_problem {
+        wrapped(ui, RichText::new(p).color(BAD));
+    }
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if ui.button("Back to the chat").clicked() {
+            w.showing_memory = false;
+            w.forget_all = false;
+            w.focus = true;
+        }
+        if w.memory.notes.len() < 2 {
+            return;
+        }
+        // Twice: there is no getting it back.
+        if !w.forget_all {
+            w.forget_all = ui.button("Forget everything").clicked();
+        } else if ui
+            .button(RichText::new("Really forget everything?").color(BAD))
+            .clicked()
+        {
+            w.forget(None);
+        }
+    });
+    ui.add_space(8.0);
+    // A chat's beginning can't be changed any more (the API refuses it).
+    let open = if w.entries.is_empty() {
+        ""
+    } else {
+        " The chat you have open still knows what it began with, until you press New chat."
+    };
+    wrapped(
+        ui,
+        RichText::new(format!(
+            "Kept on this PC, and sent to Anthropic with your questions.{open}"
+        ))
         .small()
         .color(MUTED),
     );
@@ -1336,6 +1523,7 @@ fn card(ui: &mut Ui, w: &mut AskWindow) {
                     replaces,
                     preview,
                 } => rotation_card(ui, why, replaces.as_deref(), preview),
+                Card::Remember { ask, was } => remember_card(ui, ask, was.as_deref()),
                 Card::Report {
                     title,
                     body,
@@ -1433,6 +1621,27 @@ fn rotation_card(
         );
         yes_no(ui, "Yes, add it")
     }
+}
+
+fn remember_card(ui: &mut Ui, ask: &Remember, was: Option<&str>) -> Option<Press> {
+    let (title, yes) = match (&ask.text, was) {
+        (Some(_), None) => ("Remember this in later chats?", "Yes, remember it"),
+        (Some(_), Some(_)) => ("Change what it remembers?", "Yes, change it"),
+        (None, _) => ("Forget this?", "Yes, forget it"),
+    };
+    ui.label(RichText::new(title).strong());
+    if let Some(text) = &ask.text {
+        wrapped(ui, RichText::new(text).color(PRICE));
+    }
+    if let Some(was) = was {
+        let was = if ask.text.is_some() {
+            format!("It takes the place of: {was}")
+        } else {
+            was.to_owned()
+        };
+        wrapped(ui, RichText::new(was).color(MUTED));
+    }
+    yes_no(ui, yes)
 }
 
 fn report_card(
@@ -1740,6 +1949,17 @@ fn footer(ui: &mut Ui, w: &mut AskWindow, height: f32) {
         {
             w.changing_key = true;
         }
+        let kept = match w.memory.notes.len() {
+            0 => "Memory".to_owned(),
+            n => format!("Memory ({n})"),
+        };
+        if ui
+            .small_button(kept)
+            .on_hover_text("See or delete what the agent remembers about you")
+            .clicked()
+        {
+            w.showing_memory = true;
+        }
     });
 }
 
@@ -1776,6 +1996,51 @@ mod tests {
         assert!(!w.state().to_string().contains("sk-ant"));
         w.forget_key();
         assert!(w.key.is_none() && !key_file(&cache).exists());
+    }
+
+    /// Nothing is kept before the player's yes, and what they delete is gone
+    /// from the PC too.
+    #[test]
+    fn it_remembers_only_what_the_player_agreed_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let new = |keep| {
+            AskWindow::new(
+                PathBuf::new(),
+                cache.clone(),
+                keep,
+                runtime.handle().clone(),
+            )
+        };
+        let mut w = new(true);
+        let put = |w: &mut AskWindow, text: Option<&str>, replaces| {
+            let ask = Remember::new(text.map(str::to_owned), replaces).unwrap();
+            let (reply, answer) = oneshot::channel();
+            let card = Card::Remember { ask, was: None };
+            w.put(Asked { card, reply });
+            answer
+        };
+        let mut answer = put(&mut w, Some("Likes shields"), None);
+        assert!(answer.try_recv().is_err(), "waits for the player");
+        assert!(w.memory.notes.is_empty());
+        w.decline();
+        assert_eq!(answer.try_recv().unwrap(), Ok(NOT_REMEMBERED.into()));
+        assert!(new(true).memory.notes.is_empty());
+
+        put(&mut w, Some("Likes shields"), None);
+        w.agree();
+        assert_eq!(new(true).memory, w.memory);
+        assert_eq!(w.state()["memory"], json!(["Likes shields"]));
+        assert!(new(false).memory.notes.is_empty(), "a scripted run");
+        // The card says what goes; a number nobody has never makes a card.
+        put(&mut w, None, Some(1));
+        assert_eq!(w.state()["card"]["was"], "Likes shields");
+        w.decline();
+        let mut answer = put(&mut w, None, Some(7));
+        assert!(answer.try_recv().unwrap().is_err() && w.asked.is_none());
+        w.forget(Some(1));
+        assert!(new(true).memory.notes.is_empty());
     }
 
     #[test]

@@ -3006,6 +3006,15 @@ mod tests {
                 "item_can_take",
                 json!({ "item": "Rarity: Rare", "what": ["Exalted Orb"] }),
             ),
+            (
+                "make_item",
+                json!({ "base": "Gold Ring", "want": ["fire resistance=30"], "item_level": 80 }),
+            ),
+            ("make_item", json!({ "item": "Rarity: Rare" })),
+            (
+                "make_item",
+                json!({ "slot": "Ring 1", "want": ["maximum life"] }),
+            ),
             ("price_item", item.clone()),
             ("compare_item", item.clone()),
             ("waystone_effect", item),
@@ -3018,6 +3027,7 @@ mod tests {
                 }),
             ),
             ("market_prices", json!({ "tab": "Runes" })),
+            ("remember", json!({ "note": "Likes shields" })),
             (
                 "change_build",
                 json!({ "why": "Damage.", "changes": build }),
@@ -3056,7 +3066,7 @@ mod tests {
                     Run::work_code("poe2rotation1-x"),
                     Run::work_kept("Boss"),
                 ]),
-                Step::Ask(Proposal::Report(_)) => {}
+                Step::Ask(Proposal::Report(_) | Proposal::Remember(_)) => {}
             }
         }
         for tool in pricer_core::ask::tools() {

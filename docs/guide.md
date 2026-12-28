@@ -2319,6 +2319,20 @@ still be wrong about what they mean.
   proposes is worked out first. If it would leave you short of Strength, with an
   item or gem your level is too low for, over the limit of a rune, or without a rune that can't be taken out, the agent is told so
   and has to think again.
+- **It knows what a craft costs.** Ask "What would it cost to make a ring with 30% fire
+  resistance and 100 life?", "What are the odds?" or "Should I craft this or buy one?".
+  It works that out with the same sums as the Crafting window's **Make an item** tab:
+  the average, how bad it can get, what you need, the next step with its chances, and
+  what buying one costs. Paste the item after each step and it goes on from there. The
+  chances are players' estimates (Craft of Exile), as in that tab. It needs the game's
+  files, uses up to two trade searches, and takes a minute or two for an item with many
+  modifiers.
+- **It can remember what you want.** Tell it something that holds from one chat to the
+  next ("I never want to give up my shield", "I'm saving for a Headhunter") and it asks
+  whether to remember it, in the exact words it would keep. Nothing is kept without your
+  yes, so nothing a web page or a listing says can get in by itself. **Memory**, under the chat, shows
+  everything it remembers: the x beside one forgets it, **Forget everything** forgets
+  them all. It is kept on your PC and sent to Anthropic with your questions.
 - **It asks before it changes anything.** A change to your build is shown with
   what it does to your damage and survival. Say yes and it goes into the build's
   plan, which you can undo, save or discard in My character. A skill rotation is

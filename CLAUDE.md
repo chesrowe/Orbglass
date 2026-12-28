@@ -86,7 +86,7 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    config, a log, a test, a fixture or a bug report, sent only to
    Anthropic, and never handed to the tools' processes. Claude gets only
    the tools in `ask/tools.rs`; one that would change a build or a
-   rotation, or send a report, waits for the player's press. The one tool
+   rotation, be remembered of the player, or send a report, waits for the player's press. The one tool
    that isn't the app's is Anthropic's own web search (Ches, 2026-12-27):
    it runs on their side, and nothing a page says can stand for that
    press. No GitHub
@@ -192,7 +192,8 @@ crates/
                                        links and as listings to travel to: from the tools' answers and the game's list, never
                                        an address of Claude's), rotation.rs (a skill rotation in the words
                                        Claude reads and sets one up in, and in the player's), coins.rs (the currency a price in
-                                       words is in, for its orb), cost.rs, report.rs (bug reports, what's
+                                       words is in, for its orb), cost.rs, memory.rs (what it remembers of the
+                                       player), report.rs (bug reports, what's
                                        taken out of them)
     links.rs                           poe2db and wiki links
     debuffs.rs                         enemy debuffs and the game's symbol for each (drawn
@@ -281,6 +282,7 @@ crates/
                                        to wanted modifiers (states, every move's odds by the
                                        Session's own rules, policy iteration, then played out);
                                        making_words.rs: its steps;
+                                       wish.rs: a modifier wanted, from words (for `make-item`);
                                        takes.rs: "can this item take that?" (runes, orbs,
                                        essences...), for Claude's `item_can_take`
   pricer-net/    the network
@@ -319,10 +321,13 @@ crates/
     exceptional_scan.rs                exceptional bases' prices: MrW's or our own slow weekly
                                        scan (one search a minute), which to use, when to sweep
     ask.rs                             the Orbglass Agent's tools, run as the app's own commands in
-                                       processes of their own; `ask`
+                                       processes of their own; what it remembers
+                                       (agent-memory.json beside the cache); `ask`
     build_part.rs                      `build-part`: one part of the build as JSON (skills, items,
                                        stats, passives, configuration), for agents and the chat
     item_takes.rs                      `item-takes`: what an item can take, from its text or a slot
+    make_item.rs                       `make-item`: what a craft takes, by the "Make an item" tab's own
+                                       Maker (craft_maker.rs), as JSON
     build_history.rs                   the build history's files (cache build-history/<character>/:
                                        each import that changed something, whole) and the numbers
                                        for them, worked out on a helper of its own while the

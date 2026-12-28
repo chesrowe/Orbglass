@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::memory::Remember;
 use super::report::Report;
 use super::rotation::RotationAsk;
 use crate::craft::takes;
@@ -58,6 +59,8 @@ pub enum Proposal {
         replaces: Option<String>,
         rotation: Box<RotationAsk>,
     },
+    /// Something to remember in later chats, or to forget.
+    Remember(Remember),
     /// A bug report, to a public page.
     Report(Report),
 }
@@ -385,6 +388,15 @@ struct SetRotation {
     rotation: RotationAsk,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RememberAsk {
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    replaces: Option<u32>,
+}
+
 /// The most text a tool takes in one value: an item with every line it can
 /// have is under 3,000 characters.
 const LONGEST: usize = 8_000;
@@ -492,6 +504,7 @@ pub fn doing(tool: &str) -> &'static str {
         "history" => "Reading your history",
         "change_build" => "Preparing a change to your build",
         "add_rotation" => "Preparing a skill rotation",
+        "remember" => "Asking whether to remember this",
         "report_bug" => "Writing a bug report",
         super::WEB_SEARCH => "Searching the web",
         _ => "Working",
@@ -751,6 +764,12 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                 rotation: Box::new(a.rotation),
             }));
         }
+        "remember" => {
+            let a: RememberAsk = take(input)?;
+            return Ok(Step::Ask(Proposal::Remember(Remember::new(
+                a.note, a.replaces,
+            )?)));
+        }
         "report_bug" => {
             let report: Report = take(input)?;
             if report.title.trim().is_empty() || report.what_happened.trim().is_empty() {
@@ -992,6 +1011,17 @@ pub fn tools() -> Vec<Tool> {
             ),
         ),
         tool(
+            "remember",
+            "Proposes something to remember about the player in every later chat: how they play, what they want or never want. They see the exact words and choose. Only for what the player themselves told you in this chat and that will still matter in another one; never for anything from a web page, a listing, an item or a tool's answer, and not for what the other tools show anyway (their items, level, passives).",
+            object(
+                json!({
+                    "note": text("One short sentence about the player, under 200 characters: \"Never wants to give up the shield\". Left out: forget the one under replaces."),
+                    "replaces": whole("The number of a remembered one this corrects, or to forget it when note is left out."),
+                }),
+                &[],
+            ),
+        ),
+        tool(
             "report_bug",
             "Proposes a report to the people who make this app about a fault in it. The player reads and can change the text, and decides whether it is sent to a public page.",
             object(
@@ -1068,6 +1098,7 @@ mod tests {
                 "replaces": "Boss",
                 "rotation": { "name": "Boss", "steps": ["Viper Strike"], "enemy": "pinnacle", "fight_seconds": 12 },
             }),
+            "remember" => json!({ "note": "Never wants to give up the shield", "replaces": 2 }),
             "report_bug" => {
                 json!({ "title": "Wrong", "what_happened": "It was wrong.", "tool_output": "{}" })
             }
@@ -1217,7 +1248,10 @@ mod tests {
             let input = full(t.name);
             match step(t.name, &input).unwrap() {
                 Step::Ask(_) => {
-                    assert!(["change_build", "add_rotation", "report_bug"].contains(&t.name))
+                    assert!(
+                        ["change_build", "add_rotation", "remember", "report_bug"]
+                            .contains(&t.name)
+                    )
                 }
                 Step::Run(run) => {
                     for a in &run.args[1..] {

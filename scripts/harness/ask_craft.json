@@ -1,0 +1,28 @@
+{
+  "about": "\"Orbglass Agent\" and the odds of a craft: asked what making a ring takes, the app works it out as its Make an item tab does and Claude gets the cost, the chances, where they come from and what buying one costs; a base the game doesn't have goes back with what is wrong.",
+  "needs": ["game"],
+  "steps": [
+    "ask",
+    {"click": {"role": "PasswordInput", "nth": 0}},
+    {"type": "sk-ant-mock-000000000000000"},
+    {"key": "Enter"},
+    {"expect_state": {"path": "/ask/key", "equals": true}},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use make_item {\"base\":\"Iron Ring\",\"want\":[\"dexterity\"]}"},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": true}},
+    {"expect_text": "Working out what making it would cost"},
+    {"expect_requests": {"path": "/claude", "contains": "one_time_in_ten_over", "min": 1}},
+    {"expect_requests": {"path": "/claude", "contains": "The chances are players' estimates", "min": 1}},
+    {"expect_requests": {"method": "POST", "path": "/search", "max": 2}},
+    {"shot": "ask-craft.png"},
+    {"click": "New chat"},
+    {"click": {"role": "MultilineTextInput", "nth": 0}},
+    {"type": "use make_item {\"base\":\"Ring of Nothing\"}"},
+    {"key": "Enter"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/ask/chat/2/ok", "equals": false}},
+    {"expect_requests": {"path": "/claude", "contains": "the game has no base called", "min": 1}}
+  ]
+}

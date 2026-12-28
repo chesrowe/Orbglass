@@ -164,6 +164,8 @@ pub struct Chat {
     /// the API refuses a chat whose start has changed, and the app can move
     /// to a new version's data in the middle of one.
     game: Option<String>,
+    /// What it was told of the player, kept for the same reason.
+    memory: Option<String>,
     /// Dollars, all questions together.
     pub spent: f64,
     /// Tokens Claude last had to read.
@@ -199,6 +201,7 @@ impl Chat {
 pub struct Claude {
     client: Client,
     game: Option<String>,
+    memory: Option<String>,
 }
 
 impl Claude {
@@ -217,12 +220,23 @@ impl Claude {
             .max_redirects(0)
             .build()
             .map_err(|e| ClaudeError::Other(e.to_string()))?;
-        Ok(Claude { client, game: None })
+        Ok(Claude {
+            client,
+            game: None,
+            memory: None,
+        })
     }
 
     /// The version the game is at ("1.0"), told to each chat begun from now.
     pub fn playing(mut self, version: Option<String>) -> Claude {
         self.game = version;
+        self
+    }
+
+    /// What the player had it remember (`ask::memory::Memory::words`), told
+    /// to each chat begun from now.
+    pub fn knowing(mut self, memory: Option<String>) -> Claude {
+        self.memory = memory;
         self
     }
 
@@ -243,6 +257,7 @@ impl Claude {
         if let Some(q) = question {
             if chat.messages.is_empty() {
                 chat.game.clone_from(&self.game);
+                chat.memory.clone_from(&self.memory);
             }
             chat.asked(q);
         }
@@ -335,7 +350,7 @@ impl Claude {
                 &chat.messages,
                 brain,
                 !chat.no_web,
-                chat.game.as_deref(),
+                [chat.game.as_deref().map(ask::game_now), chat.memory.clone()],
             ))
             .accumulate()
             .await
@@ -407,7 +422,8 @@ fn params(
     messages: &[BetaMessageParam],
     brain: Brain,
     web: bool,
-    game: Option<&str>,
+    // What this chat was told when it began, after the instructions.
+    told: [Option<String>; 2],
 ) -> MessageCreateParams {
     let mut tools: Vec<BetaToolUnion> = ask::tools()
         .into_iter()
@@ -436,7 +452,7 @@ fn params(
     let mut system = vec![
         BetaTextBlockParam::new(ask::INSTRUCTIONS).cache_control(BetaCacheControl::ephemeral()),
     ];
-    system.extend(game.map(|v| BetaTextBlockParam::new(ask::game_now(v))));
+    system.extend(told.into_iter().flatten().map(BetaTextBlockParam::new));
     let mut params =
         MessageCreateParams::new(brain.model(), messages.iter().cloned(), MOST_WRITTEN)
             .system(MessageCreateSystem::Blocks(system))
@@ -933,6 +949,31 @@ mod tests {
         for later in &asked[1..] {
             assert_eq!(later["system"], asked[0]["system"]);
         }
+    }
+
+    /// What is remembered goes to a new chat, after what is the same for
+    /// everyone, and a chat keeps what it began with.
+    #[tokio::test]
+    async fn a_chat_knows_what_was_remembered_when_it_began() {
+        let answers = (0..3).map(|_| streamed(&[text("Fine.")], "end_turn"));
+        let (server, claude) = stand_in(answers.collect()).await;
+        let mut hands = Fake::default();
+        let claude = claude.knowing(Some("Likes shields".into()));
+        let mut chat = Chat::default();
+        let done = claude.answer(&mut chat, Some("x"), Brain::Best, &mut hands, |_| {});
+        done.await.unwrap();
+        let claude = claude.knowing(None);
+        let done = claude.answer(&mut chat, Some("y"), Brain::Best, &mut hands, |_| {});
+        done.await.unwrap();
+        let mut new = Chat::default();
+        let done = claude.answer(&mut new, Some("z"), Brain::Best, &mut hands, |_| {});
+        done.await.unwrap();
+
+        let asked = sent(&server).await;
+        assert_eq!(asked[0]["system"][0]["text"], ask::INSTRUCTIONS);
+        assert_eq!(asked[0]["system"][1]["text"], "Likes shields");
+        assert_eq!(asked[1]["system"], asked[0]["system"]);
+        assert_eq!(asked[2]["system"].as_array().unwrap().len(), 1);
     }
 
     /// Stopped while a tool runs, the chat can go on: the API would refuse
