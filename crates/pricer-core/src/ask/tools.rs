@@ -262,7 +262,17 @@ struct Optimize {
     #[serde(default)]
     keep_gems: Vec<KeepGem>,
     #[serde(default)]
+    protect: Option<Protect>,
+    #[serde(default)]
     seconds: Option<u64>,
+}
+
+/// A rotation the optimizer may not take too much from.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Protect {
+    rotation: String,
+    lose_at_most: u32,
 }
 
 /// A support the optimizer may not swap out.
@@ -622,6 +632,12 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
             for k in a.keep_gems {
                 run = run.arg("always-gem", format!("{}={}", k.skill, k.gem));
             }
+            if let Some(p) = a.protect {
+                run = run.arg(
+                    "protect",
+                    format!("{}={}", p.rotation, p.lose_at_most.min(100)),
+                );
+            }
             for only in a.only {
                 // Runes and soul cores are "socketables" to the command.
                 run = run.arg(
@@ -906,6 +922,16 @@ pub fn tools() -> Vec<Tool> {
                         ),
                         "description": "Support gems the player insists on: never swapped out, and put in when missing.",
                     },
+                    "protect": {
+                        "type": "object",
+                        "properties": {
+                            "rotation": text("Another of the build's skill rotations, by its name."),
+                            "lose_at_most": whole("The most of its damage that may go, in percent."),
+                        },
+                        "required": ["rotation", "lose_at_most"],
+                        "additionalProperties": false,
+                        "description": "A rotation that mustn't suffer for the goal: searching for boss damage, say, with mapping losing at most 10%.",
+                    },
                     "seconds": whole("How long to search, 10 to 120 (default 45)."),
                 }),
                 &["goal"],
@@ -1071,7 +1097,8 @@ mod tests {
             "find_item_upgrades" => json!({ "slot": "Ring 1" }),
             "optimize" => {
                 json!({ "goal": "both", "only": ["passives", "runes"], "budget": 5, "refund_points": 3,
-                    "keep_gems": [{ "skill": "Despair", "gem": "Imminent Doom" }], "seconds": 500 })
+                    "keep_gems": [{ "skill": "Despair", "gem": "Imminent Doom" }],
+                    "protect": { "rotation": "Mapping", "lose_at_most": 10 }, "seconds": 500 })
             }
             "item_can_take" => {
                 json!({ "slot": "Weapon 1", "item": "Rarity: Rare", "what": ["Exalted Orb"] })
@@ -1279,6 +1306,7 @@ mod tests {
         let got = run("optimize", full("optimize"));
         assert!(got.args.contains(&"--seconds=120".to_owned()));
         assert!(got.args.contains(&"--only=socketables".to_owned()));
+        assert!(got.args.contains(&"--protect=Mapping=10".to_owned()));
         assert_eq!(got.seconds, 210);
     }
 }

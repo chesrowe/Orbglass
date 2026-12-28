@@ -1942,15 +1942,23 @@ swaps it out, or find one by its name or a skill's ("doom", "despair") to
 have it put in before anything else, in an empty socket if there is one. Use
 it for a gem the goal's number doesn't show, like Imminent Doom, whose Doom
 Blast is a skill of its own. If a gem you keep needs more of an attribute
-than you have, the search makes up for it where it can. You mostly won't
-need to: the search leaves a support you have alone when the goal can't tell
-what it does (the goal's number is no lower without it, and it either has a
-skill of its own that the goal doesn't count or does something Path of
-Building doesn't work out), and names each one with the reason under its
-result. Imminent Doom counts, and is judged like any other, once a skill
-rotation with its Curse is the goal. "Leave gems alone when it can't tell
-what they do", in the same place, turns this off (`--swap-unseen` on the
-command line). Both lists are kept
+than you have, the search makes up for it where it can. You mostly won't need
+to: the search leaves a support you have alone when the goal can't tell what
+it does (the goal's number is no lower without it, and it either has a skill
+of its own that the goal doesn't count or does something Path of Building
+doesn't work out), and names each one with the reason under its result.
+Imminent Doom counts, and is judged like any other, once a skill rotation with
+its Curse is the goal. "Leave gems alone when it can't tell what they do", in
+the same place, turns this off (`--swap-unseen` on the command line). "Protect
+another rotation's DPS", under Rules too, is for searching for one thing
+without ruining another: pick one of the build's other skill rotations
+(mapping, say, while you search for boss damage) and the most of its DPS that
+may go, 10% to start with. Anything that would take more is passed over, in a
+long search and in the order of "Next five buys" too, and the results show
+that rotation's DPS now and after beside the goal's. It is a limit, not a
+second goal: the search doesn't try to raise it. It is checked on every
+improvement it finds, so a search takes somewhat longer. The passives, the
+gems and the rotation to protect are kept
 for each build, and the slots and budgets too (`<cache>/pob-calc/optimizer.json`),
 with the currency they were set in: after a change of display currency
 they are converted (50 ex reads as its worth in divines), or taken off if
@@ -2478,7 +2486,10 @@ How long your bosses take to die.
   While you're in a map or a pinnacle boss's arena, the app looks at the
   boss's health bar at the top of the screen four times a second. The time
   starts when the bar first drops, so a boss's opening speech isn't counted,
-  and stops when the bar goes. It's kept only if "Map Completed" follows, in
+  and stops when the bar goes. Rogue exiles and league bosses are left out:
+  only the boss your map objectives name ("Defeat ...") starts it. If a window covers
+  that list, any unique's bar can start it, and the clock goes away by itself a few
+  seconds after that enemy dies. A time is kept only if "Map Completed" follows, in
   the big notice or in the list of objectives at the right of the screen, so
   other unique enemies don't count, nor does one you fight after the map is
   completed. Your own presses still work, and go first. The game must be in English, and Windowed or Windowed Fullscreen.

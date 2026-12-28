@@ -21,6 +21,11 @@
 //!   (the Arbiter of Divinity's says "Speak to Doryani"). But because it
 //!   stays, it says nothing of a fight that began after it: such a unique
 //!   isn't the map's boss ([`Watch::skip`]).
+//! - Until then that list names the map's boss ("Defeat Hask, the Fallen
+//!   Son"), and the bar has its enemy's name on it, letter for letter the
+//!   same. So a rogue exile or a league's boss is told from it at the first
+//!   look, and starts no clock (Ches, 2026-12-28: they did, and nothing
+//!   stopped it).
 //!
 //! Where they are was measured on paused videos of 3840x2160, 2560x1440,
 //! 1920x1080 and 3440x1440 screens (2026-12-26 and 27): the game sizes its
@@ -31,6 +36,8 @@
 //! second; here is only what they mean.
 
 use std::time::{Duration, Instant};
+
+use crate::misread::{distance, letters};
 
 /// A part of the screen, in pixels from its top left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +57,16 @@ const BAR_ROWS: (f64, f64) = (0.044, 0.065);
 /// The same since 1.0 (three videos of December 2026, at three sizes). Only
 /// its middle: a boss's energy shield is drawn as a blue edge along the top.
 const RAISED_BAR_ROWS: (f64, f64) = (0.028, 0.038);
+
+/// Where the name is in each of the two places: its letters are taller than
+/// the rows the life is read from.
+const NAME_ROWS: (f64, f64) = (0.043, 0.065);
+const RAISED_NAME_ROWS: (f64, f64) = (0.022, 0.044);
+/// The part of the bar's width a name is looked for in: the longest leave
+/// some of the bar free on both sides.
+const NAME_ACROSS: (f64, f64) = (0.15, 0.85);
+/// All of it that's taken a picture of.
+const BARS_ROWS: (f64, f64) = (RAISED_NAME_ROWS.0, BAR_ROWS.1);
 
 /// Half the width the notice is looked for in. Wider than its words, which
 /// are all that's read.
@@ -88,18 +105,176 @@ pub fn bar_spot(width: i32, height: i32) -> Spot {
 /// The part of the screen that has a boss's bar in it, in either of its two
 /// places ([`life_in_bars`]): one picture, as each costs the game a moment.
 pub fn bars_spot(width: i32, height: i32) -> Spot {
-    spot(width, height, BAR_HALF, (RAISED_BAR_ROWS.0, BAR_ROWS.1))
+    spot(width, height, BAR_HALF, BARS_ROWS)
 }
 
-/// How much of the boss's life is left, read off a picture of [`bars_spot`]:
-/// rows of `width` RGBA pixels. None when there's no bar.
-pub fn life_in_bars(width: usize, rgba: &[u8]) -> Option<f64> {
+/// A boss's bar as it was seen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bar {
+    /// How much life is left, 0 to 1.
+    pub life: f64,
+    pub name: Name,
+}
+
+/// The bar in a picture of [`bars_spot`]: rows of `width` RGBA pixels. None
+/// when there's none.
+pub fn bar_in(width: usize, rgba: &[u8]) -> Option<Bar> {
     let height = rgba.len() / (width * 4).max(1);
-    let (top, bottom) = (RAISED_BAR_ROWS.0, BAR_ROWS.1);
-    [RAISED_BAR_ROWS, BAR_ROWS].iter().find_map(|rows| {
+    let (top, bottom) = BARS_ROWS;
+    let rows = |rows: (f64, f64)| {
         let at = |row: f64| ((row - top) / (bottom - top) * height as f64).round() as usize;
-        life_left(width, &rgba[at(rows.0) * width * 4..at(rows.1) * width * 4])
+        &rgba[at(rows.0) * width * 4..at(rows.1) * width * 4]
+    };
+    let places = [(RAISED_BAR_ROWS, RAISED_NAME_ROWS), (BAR_ROWS, NAME_ROWS)];
+    places.into_iter().find_map(|(life, name)| {
+        Some(Bar {
+            life: life_left(width, rows(life))?,
+            name: Name::read(width, rows(name)),
+        })
     })
+}
+
+/// How much of the boss's life is left, read off a picture of [`bars_spot`].
+pub fn life_in_bars(width: usize, rgba: &[u8]) -> Option<f64> {
+    bar_in(width, rgba).map(|bar| bar.life)
+}
+
+/// The name on a bar, as a picture of its letters alone: what's behind them
+/// changes all through a fight, and they don't.
+///
+/// Compared as it is, a name is known again at every look; Windows has to
+/// read it as text only once.
+#[derive(Clone, PartialEq)]
+pub struct Name {
+    pub width: usize,
+    /// For each pixel, how much of a letter it is, by rows of `width`.
+    ink: Vec<u8>,
+}
+
+/// Not the pixels: they'd fill a log.
+impl std::fmt::Debug for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Name({} wide)", self.width)
+    }
+}
+
+impl Name {
+    /// From the name's rows of the bar's whole width.
+    fn read(width: usize, rgba: &[u8]) -> Name {
+        let from = (NAME_ACROSS.0 * width as f64) as usize;
+        let to = (NAME_ACROSS.1 * width as f64) as usize;
+        let ink = rgba
+            .chunks_exact(width * 4)
+            .flat_map(|row| row[from * 4..to * 4].as_chunks::<4>().0)
+            // The letters are gold: more red than green, more green than
+            // blue, and a good deal of blue, which neither the red nor the
+            // green of the life has. An energy shield's edge is bluest.
+            .map(|&[r, g, b, _]| if r > g && g > b { b } else { 0 })
+            .collect();
+        Name {
+            width: to - from,
+            ink,
+        }
+    }
+
+    /// How much ink there is across the name, in so many steps.
+    fn profile(&self) -> [f64; 160] {
+        /// Less than this is the life's red or green, not a letter.
+        const LETTER: u8 = 50;
+        let mut across = [0.0; 160];
+        if self.ink.is_empty() {
+            return across;
+        }
+        let each = 160.0 / self.ink.len() as f64;
+        for row in self.ink.chunks_exact(self.width) {
+            for (x, ink) in row.iter().enumerate() {
+                if *ink > LETTER {
+                    across[x * 160 / self.width] += each;
+                }
+            }
+        }
+        across
+    }
+
+    /// Whether it's the same name. The same one differed by under a tenth
+    /// through a real fight, from all red to nearly dead.
+    pub fn like(&self, other: &Name) -> bool {
+        let (a, b) = (self.profile(), other.profile());
+        let apart: f64 = a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum();
+        let ink: f64 = a.iter().zip(&b).map(|(a, b)| a.max(*b)).sum();
+        // No letters in either: nothing to tell them apart by.
+        apart <= 0.35 * ink
+    }
+
+    /// Black on white, as RGBA, for reading it.
+    pub fn picture(&self) -> Vec<u8> {
+        self.ink
+            .iter()
+            .flat_map(|ink| {
+                let v = 255 - (f32::from(ink.saturating_sub(25)) * 3.4).min(255.0) as u8;
+                [v, v, v, 255]
+            })
+            .collect()
+    }
+}
+
+/// Whose bar it is. In this order: the bar follows the enemy aimed at, and a
+/// fight with the map's boss isn't ended by a look at another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Who {
+    /// Not the map's boss: a rogue exile, a league's boss.
+    Other,
+    /// The name or the list couldn't be read.
+    #[default]
+    Unknown,
+    Boss,
+}
+
+/// The map's boss, as the list of objectives names it: from the lines read
+/// off [`list_spot`], top to bottom. None when it isn't there: covered, or
+/// the boss is dead.
+pub fn boss_named(lines: &[String]) -> Option<String> {
+    let lines: Vec<String> = lines.iter().map(|l| letters(l)).collect();
+    let head = |line: &str, words: &str| distance(line, words) <= 3;
+    let from = lines.iter().position(|l| head(l, "MAPOBJECTIVES"))? + 1;
+    // Two lines at most, for a long name or two bosses. The quests under the
+    // list say "Defeat" too, so nothing past its end.
+    let named: String = lines[from..]
+        .iter()
+        .take(2)
+        .take_while(|l| !head(l, "MAPCONTENT"))
+        .map(String::as_str)
+        .collect();
+    // The mark before it can be taken for a letter or two.
+    let at = (0..=2).find(|at| {
+        let word = named.get(*at..at + DEFEAT.len());
+        word.is_some_and(|w| distance(w, DEFEAT) <= 1)
+    })?;
+    let name = &named[at + DEFEAT.len()..];
+    (name.len() >= SHORTEST).then(|| name.to_owned())
+}
+
+const DEFEAT: &str = "DEFEAT";
+/// Fewer letters than this are no name, but bits of one.
+const SHORTEST: usize = 4;
+
+/// Whose bar has `name` on it (as read), when the map's boss is `boss`
+/// ([`boss_named`]).
+pub fn whose(name: &str, boss: Option<&str>) -> Who {
+    let name = letters(name);
+    let Some(boss) = boss.filter(|_| name.len() >= SHORTEST) else {
+        return Who::Unknown;
+    };
+    // One in the other, and not the same: the list may name two bosses.
+    let (long, short) = if name.len() > boss.len() {
+        (name.as_str(), boss)
+    } else {
+        (boss, name.as_str())
+    };
+    let found = (0..=long.len() - short.len())
+        .any(|at| distance(&long[at..at + short.len()], short) <= short.len() / 4);
+    if found { Who::Boss } else { Who::Other }
 }
 
 /// Where the list of the map's objectives is: at the right.
@@ -318,6 +493,9 @@ enum State {
 #[derive(Debug, Default)]
 pub struct Watch {
     state: State,
+    /// The name on the bar followed, and whose it is.
+    name: Option<Name>,
+    who: Who,
 }
 
 /// Halfway between two looks: what happened between them did so at any time
@@ -327,7 +505,67 @@ fn between(a: Instant, b: Instant) -> Instant {
     a + b.saturating_duration_since(a) / 2
 }
 
+impl State {
+    /// When the bar was last up.
+    fn seen(self) -> Option<Instant> {
+        match self {
+            State::Nothing => None,
+            State::Full(at) | State::Hurt(at) | State::Skipped(at) => Some(at),
+            State::Fight { seen, .. } => Some(seen),
+        }
+    }
+}
+
 impl Watch {
+    /// A look at `at`, with the bar if one was there and whose it is. What
+    /// [`Watch::look`] makes of it, but for the enemy followed alone.
+    pub fn see(&mut self, at: Instant, bar: Option<(&Bar, Who)>) -> Option<Seen> {
+        let Some((bar, who)) = bar else {
+            return self.look(at, None);
+        };
+        let same = self.name.as_ref().is_none_or(|n| n.like(&bar.name));
+        let Some(seen) = self.state.seen().filter(|_| !same) else {
+            self.name = Some(bar.name.clone());
+            self.who = who;
+            return self.look(at, Some(bar.life));
+        };
+        if who < self.who {
+            // Another enemy's in front of it.
+            return self.look(at, None);
+        }
+        let fighting = matches!(self.state, State::Fight { .. });
+        if who == Who::Boss && self.who == who && fighting {
+            // A map with two bosses: one fight, though the second is whole
+            // when the first is dead.
+            self.name = Some(bar.name.clone());
+            return self.look(at, Some(bar.life.min(0.5)));
+        }
+        if who == self.who && at.saturating_duration_since(seen) < ANOTHER {
+            // Two at once, taking turns in the bar.
+            self.name = Some(bar.name.clone());
+            return self.look(at, Some(bar.life));
+        }
+        self.reset();
+        self.name = Some(bar.name.clone());
+        self.who = who;
+        let seen = self.look(at, Some(bar.life));
+        seen.or(fighting.then_some(Seen::Over))
+    }
+
+    /// Whether the fight followed is one the player shouldn't see a clock
+    /// for: with somebody else, or perhaps so and long over. It's still
+    /// followed, and counts if "Map Completed" comes right after it: names
+    /// can be misread.
+    pub fn quiet(&self, at: Instant) -> bool {
+        match (self.state, self.who) {
+            (State::Fight { .. }, Who::Other) => true,
+            (State::Fight { gone: Some(g), .. }, Who::Unknown) => {
+                at.saturating_duration_since(g) >= NOTICE_WITHIN
+            }
+            _ => false,
+        }
+    }
+
     /// A look at `at`, with the life left if a boss's bar was there.
     pub fn look(&mut self, at: Instant, life: Option<f64>) -> Option<Seen> {
         let full = life.is_some_and(|l| l >= FULL);
@@ -382,8 +620,14 @@ impl Watch {
 
     /// Whether the list of objectives is still worth reading for this fight.
     pub fn wants_list(&self, at: Instant) -> bool {
+        // Somebody else's fight has no such time: the longer, the likelier
+        // that it's another's death that completed the map.
+        let within = match self.who {
+            Who::Other => NOTICE_WITHIN,
+            Who::Unknown | Who::Boss => LISTED_WITHIN,
+        };
         matches!(self.state, State::Fight { gone: Some(g), .. }
-            if at.saturating_duration_since(g) < LISTED_WITHIN)
+            if at.saturating_duration_since(g) < within)
     }
 
     /// The notice showed at `at`, or the list turned to "Map Completed" in
@@ -408,7 +652,7 @@ impl Watch {
 
     /// Forgets what was seen: another area, or a death.
     pub fn reset(&mut self) {
-        self.state = State::Nothing;
+        *self = Watch::default();
     }
 }
 
@@ -625,6 +869,87 @@ mod tests {
         assert!(!says_completed(""));
     }
 
+    /// A bar with a name of its own: letters as wide and as far apart as
+    /// `letter` says.
+    fn named(letter: usize, life: f64) -> Bar {
+        let width = 975;
+        let strip: Vec<u8> = (0..60)
+            .flat_map(|_| {
+                (0..width).flat_map(move |x| {
+                    let at = x as f64 / width as f64;
+                    let [r, g, b] = if (0.38..0.62).contains(&at) && x % letter < letter / 3 {
+                        NAME_GOLD
+                    } else if at < life {
+                        RED
+                    } else {
+                        BLACK
+                    };
+                    [r, g, b, 255]
+                })
+            })
+            .collect();
+        bar_in(width, &strip).expect("a bar")
+    }
+
+    #[test]
+    fn a_name_is_known_again_whatever_is_behind_it() {
+        let whole = named(23, 1.0);
+        for life in [0.6, 0.45, 0.1] {
+            assert!(named(23, life).name.like(&whole.name), "{life}");
+            assert!(!named(31, life).name.like(&whole.name), "{life}");
+        }
+        let picture = whole.name.picture();
+        assert_eq!(picture.len() % (whole.name.width * 4), 0);
+        // Black letters on white.
+        let is = |v: u8| picture.as_chunks::<4>().0.iter().any(|p| p[0] == v);
+        assert!(is(255) && picture.iter().any(|v| *v < 80));
+    }
+
+    fn lines(text: &[&str]) -> Vec<String> {
+        text.iter().map(|l| (*l).to_owned()).collect()
+    }
+
+    /// The lists and bars of paused videos (2026-12-26 to 28).
+    #[test]
+    fn the_list_names_the_maps_boss() {
+        let list = lines(&[
+            "410,999",
+            "MAP OBJECTIVES",
+            "+ Defeat Hask, the Fallen Son",
+            "MAP CONTENT",
+            "Hilda's Hunting",
+            "Defeat the third Great Beast",
+        ]);
+        let boss = boss_named(&list);
+        assert_eq!(boss.as_deref(), Some("HASKTHEFALLENSON"));
+        let whose = |name| whose(name, boss.as_deref());
+        assert_eq!(whose("HASK, THE FALLEN SON"), Who::Boss);
+        assert_eq!(whose("HASI<, THE FAIIEN SON"), Who::Boss, "misread");
+        assert_eq!(whose("DRUSIAN THE ARTILLERIST"), Who::Other);
+        assert_eq!(whose("GOZEN, REBELLIOUS RUSTLORD"), Who::Other);
+        assert_eq!(whose(""), Who::Unknown);
+        assert_eq!(super::whose("HASK, THE FALLEN SON", None), Who::Unknown);
+
+        // Two bosses in one line, or in two.
+        let two = lines(&["Map Objectives", "Defeat Ulfa and", "Brakka, Twins of Ash"]);
+        let boss = boss_named(&two);
+        assert_eq!(super::whose("BRAKKA", boss.as_deref()), Who::Boss);
+        // Nothing to be named: done, cut off, or a quest's words alone.
+        for list in [
+            &["Map Objectives", "Map Completed", "Map Content"][..],
+            &["Map Objectives"],
+            &[
+                "Map Objectives",
+                "Map Content",
+                "Defeat the third Great Beast",
+            ],
+            &["Defeat the Arbiter of Divinity"],
+            &[],
+        ] {
+            assert_eq!(boss_named(&lines(list)), None, "{list:?}");
+        }
+    }
+
     /// Looks a quarter of a second apart, from the first on.
     struct Looks {
         watch: Watch,
@@ -659,6 +984,78 @@ mod tests {
             }
             said
         }
+    }
+
+    impl Looks {
+        /// As [`Looks::see`], of the bar named by `letter`.
+        fn meet(&mut self, times: u32, letter: usize, who: Who, life: f64) -> Option<Seen> {
+            let bar = named(letter, life);
+            let mut said = None;
+            for _ in 0..times {
+                said = self.watch.see(self.now(), Some((&bar, who))).or(said);
+                self.n += 1;
+            }
+            said
+        }
+    }
+
+    /// Ches, 2026-12-28: a rogue exile's clock ran on into the map's boss.
+    #[test]
+    fn another_uniques_fight_ends_where_the_bosss_begins() {
+        for exile in [Who::Other, Who::Unknown] {
+            let mut l = Looks::new();
+            l.meet(2, 31, exile, 1.0);
+            assert!(matches!(l.meet(8, 31, exile, 0.5), Some(Seen::Start(_))));
+            assert_eq!(l.watch.quiet(l.now()), exile == Who::Other);
+            l.see(12, None);
+            // The boss, already hit when it's first seen.
+            assert_eq!(l.meet(1, 23, Who::Boss, 0.9), Some(Seen::Over));
+            let Some(Seen::Start(start)) = l.meet(4, 23, Who::Boss, 0.6) else {
+                panic!("a clock of its own");
+            };
+            assert_eq!(l.s(start), 22.0 * 0.25);
+            assert!(!l.watch.quiet(l.now()));
+            l.see(1, None);
+            assert!(l.watch.completed(l.now()).is_some());
+        }
+    }
+
+    #[test]
+    fn the_bosss_fight_goes_on_behind_anothers_bar() {
+        let mut l = Looks::new();
+        l.meet(2, 23, Who::Boss, 1.0);
+        let Some(Seen::Start(_)) = l.meet(4, 23, Who::Boss, 0.8) else {
+            panic!("the first hit");
+        };
+        // An exile joins in, whole, for longer than two bosses take turns.
+        assert_eq!(l.meet(16, 31, Who::Other, 1.0), None);
+        assert_eq!(l.meet(4, 23, Who::Boss, 0.3), None);
+        // A second boss of the map: still one fight.
+        l.see(12, None);
+        assert_eq!(l.meet(4, 40, Who::Boss, 1.0), None);
+        assert_eq!(l.meet(4, 40, Who::Boss, 0.2), None);
+        l.see(1, None);
+        let died = l.watch.completed(l.now()).unwrap();
+        assert_eq!(l.s(died), 45.5 * 0.25);
+    }
+
+    /// Nothing is left running after somebody else's death.
+    #[test]
+    fn a_clock_nobody_confirms_is_hidden_soon() {
+        let mut l = Looks::new();
+        l.meet(2, 31, Who::Unknown, 1.0);
+        l.meet(4, 31, Who::Unknown, 0.5);
+        assert!(!l.watch.quiet(l.now()), "it may be the boss");
+        l.see(22, None);
+        assert!(l.watch.quiet(l.now()));
+        assert!(l.watch.wants_list(l.now()), "it can still count");
+        let mut l = Looks::new();
+        l.meet(2, 31, Who::Other, 1.0);
+        l.meet(4, 31, Who::Other, 0.5);
+        l.see(8, None);
+        assert!(l.watch.wants_list(l.now()), "names can be misread");
+        l.see(16, None);
+        assert_eq!(l.watch.completed(l.now()), None, "another's death");
     }
 
     #[test]

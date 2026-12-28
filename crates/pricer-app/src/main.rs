@@ -870,6 +870,11 @@ enum Command {
         /// never swapped out, put in first when the skill hasn't got it.
         #[arg(long, value_name = "SKILL=GEM", value_parser = always_gem)]
         always_gem: Vec<(String, String)>,
+        /// Another of the build's skill rotations that may only lose so much
+        /// of its DPS, as `NAME=PERCENT` (`Mapping=10`): what would take more
+        /// is passed over (the window's "Protect another rotation's DPS").
+        #[arg(long, value_name = "NAME=PERCENT", value_parser = protected)]
+        protect: Option<(String, u32)>,
         /// List the tree's passives whose name or text has these words
         /// (for --always), and stop.
         #[arg(long, value_name = "WORDS")]
@@ -2175,6 +2180,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             save_prices,
             always,
             always_gem,
+            protect,
             find_passive,
             set2_skill,
             set2_goal,
@@ -2262,6 +2268,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 save_prices,
                 always,
                 always_gems: always_gem,
+                protect,
                 find_passive,
                 rotation,
                 pack,
@@ -2667,6 +2674,17 @@ fn always_gem(s: &str) -> Result<(String, String), String> {
         }
         _ => Err(format!("expected SKILL=GEM, got {s:?}")),
     }
+}
+
+/// `--protect NAME=PERCENT`. The last `=`: a rotation's name may have one.
+fn protected(s: &str) -> Result<(String, u32), String> {
+    s.rsplit_once('=')
+        .and_then(|(name, lose)| {
+            let lose: u32 = lose.trim().trim_end_matches('%').parse().ok()?;
+            let name = name.trim();
+            (!name.is_empty() && lose <= 100).then(|| (name.to_owned(), lose))
+        })
+        .ok_or_else(|| format!("expected NAME=PERCENT (0 to 100), got {s:?}"))
 }
 
 /// `--slot-kind SLOT=KIND,KIND`: a weapon slot locked to kinds of item

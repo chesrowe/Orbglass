@@ -1448,7 +1448,10 @@ Its list is a tab of Progress, beside the Road to 100.
       while it talks) and stops at the kill, and is listed once "Map
       Completed" shows. Compare three with a recording: each within half a
       second. Another unique killed in the map isn't listed, before the
-      boss or after it. A poisoned boss (green bar) is timed to its death. A
+      boss or after it. A rogue exile and a league's boss start no clock
+      (2026-12-28), also when one joins the boss's fight; a map with two bosses
+      is one time, to the second one's death. The log has a line "a boss's
+      bar" for each, with the names as read. A poisoned boss (green bar) is timed to its death. A
       kill with the inventory open is listed once it's closed. The game runs
       as smoothly as with it off, and the log has no "a look at the boss's
       bar is slow". With HDR on, too.
@@ -2023,6 +2026,13 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `optimizer_balance`) The slider from "All EHP" to "All
       DPS" starts at 75% DPS, moves, says the trade in words, and the
       results show DPS and EHP, on top and on each change.
+- [ ] (Harness, `optimizer_protect`) Rules, "Protect another rotation's
+      DPS" picks the build's other rotation at 10%, the folded Rules say
+      so, and the results show its DPS too.
+- [ ] On your own character: goal your boss rotation, protect Mapping at
+      5%: no result, and no find of a long search, shows Mapping down by
+      more than 5%. Rename Mapping in the Skill rotation tab: it is still
+      the one protected.
 - [ ] (Harness, `optimizer_life_regen`) "Look for life regen too" under
       the slider is off, ticks, says what regenerates, leeches and is
       spent now, and the results show life/s.

@@ -1239,6 +1239,11 @@ fn setup_line(ask: &OptimizeRequest) -> String {
         .iter()
         .map(|(slot, k)| format!("; {slot}: {}", k.join(" or ")))
         .collect();
+    // (And by the rotation protected.)
+    let protects = match &ask.held {
+        Some(h) => format!("; {}", h.words()),
+        None => String::new(),
+    };
     // Slots left alone: two set-ups can differ by them alone.
     let alone = if ask.skip_slots.is_empty() {
         String::new()
@@ -1246,7 +1251,7 @@ fn setup_line(ask: &OptimizeRequest) -> String {
         format!("; leaves alone {}", ask.skip_slots.join(", "))
     };
     format!(
-        "changes {}; budgets: {budgets}{held}{alone}",
+        "changes {}; budgets: {budgets}{held}{alone}{protects}",
         kinds.join(", ")
     )
 }

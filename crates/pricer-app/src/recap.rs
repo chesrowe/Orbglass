@@ -185,12 +185,12 @@ pub fn map_completed(picture: &Picture) -> bool {
         .any(|line| pricer_core::boss_watch::says_completed(&line.text))
 }
 
-/// Whether the list of the map's objectives says "Map Completed" in
-/// `picture`, a part of the screen (`pricer_core::boss_watch::list_spot`).
+/// The lines of the map's objectives in `picture`, a part of the screen
+/// (`pricer_core::boss_watch::list_spot`), top to bottom.
 #[cfg(windows)]
-pub fn list_completed(picture: &Picture) -> bool {
+pub fn objectives(picture: &Picture) -> Vec<String> {
     let Some(reader) = reader() else {
-        return false;
+        return Vec::new();
     };
     // The spot is 0.45 of the screen's height, and its letters are half as
     // tall as the Death Summary's: enlarged on the same screens as those,
@@ -200,11 +200,74 @@ pub fn list_completed(picture: &Picture) -> bool {
     } else {
         1.0
     };
-    let lines = text(&reader, picture, by);
+    let mut lines = text(&reader, picture, by);
+    // Windows gives them in an order of its own.
+    lines.sort_by(|a, b| a.area.y.total_cmp(&b.area.y));
     tracing::debug!(?lines, "the map's objectives");
-    lines
+    lines.into_iter().map(|line| line.text).collect()
+}
+
+/// Whether that list says "Map Completed".
+#[cfg(windows)]
+pub fn list_completed(picture: &Picture) -> bool {
+    objectives(picture)
         .iter()
-        .any(|line| pricer_core::boss_watch::says_completed(&line.text))
+        .any(|line| pricer_core::boss_watch::says_completed(line))
+}
+
+/// The name on a boss's bar, as text; empty when it can't be read.
+#[cfg(windows)]
+pub fn bar_name(name: &pricer_core::boss_watch::Name) -> String {
+    let letters = name.picture();
+    let height = letters.len() / (name.width * 4).max(1);
+    let Some(reader) = reader().filter(|_| height > 0) else {
+        return String::new();
+    };
+    // White above and below, as tall as the line itself: Windows refuses a
+    // picture under 40 pixels high, and reads letters at an edge badly.
+    let margin = vec![255; letters.len()];
+    let page = Picture {
+        width: name.width as u32,
+        height: 3 * height as u32,
+        rgba: [margin.as_slice(), &letters, &margin].concat(),
+    };
+    // To the height a line is read best at, as in `count_hits`.
+    let mut read = text(&reader, &page, (90.0 / height as f32).max(1.0));
+    // A wide gap between words makes two lines of them.
+    read.sort_by(|a, b| a.area.x.total_cmp(&b.area.x));
+    let read: Vec<String> = read.into_iter().map(|t| t.text).collect();
+    let read = read.join(" ");
+    tracing::debug!(?read, "the name on the boss's bar");
+    read
+}
+
+/// The part of a picture of the whole screen that `spot` is.
+#[cfg(windows)]
+fn cut_spot(screen: &Picture, spot: pricer_core::boss_watch::Spot) -> Option<Picture> {
+    screen.cut(Area {
+        x: spot.x as f32,
+        y: spot.y as f32,
+        w: spot.width as f32,
+        h: spot.height as f32,
+    })
+}
+
+/// Whose bar is up in a picture of the whole screen: the name on it as read,
+/// the map's boss as the objectives name it, and what that makes of it. None
+/// when no bar is up.
+#[cfg(windows)]
+pub fn boss_names(
+    screen: &Picture,
+) -> Option<(String, Option<String>, pricer_core::boss_watch::Who)> {
+    use pricer_core::boss_watch::{bar_in, bars_spot, boss_named, list_spot, whose};
+    let (width, height) = (screen.width as i32, screen.height as i32);
+    let strip = cut_spot(screen, bars_spot(width, height))?;
+    let bar = bar_in(strip.width as usize, &strip.rgba)?;
+    let name = bar_name(&bar.name);
+    let list = cut_spot(screen, list_spot(width, height)).map(|p| objectives(&p));
+    let boss = list.and_then(|lines| boss_named(&lines));
+    let who = whose(&name, boss.as_deref());
+    Some((name, boss, who))
 }
 
 /// What a picture of the whole screen says of a boss fight, as the overlay
@@ -212,16 +275,9 @@ pub fn list_completed(picture: &Picture) -> bool {
 /// completed, by the notice or by the list of objectives.
 #[cfg(windows)]
 pub fn boss_fight(screen: &Picture) -> (Option<f64>, bool) {
-    use pricer_core::boss_watch::{Spot, bars_spot, life_in_bars, list_spot, notice_spot};
+    use pricer_core::boss_watch::{bars_spot, life_in_bars, list_spot, notice_spot};
     let (width, height) = (screen.width as i32, screen.height as i32);
-    let cut = |s: Spot| {
-        screen.cut(Area {
-            x: s.x as f32,
-            y: s.y as f32,
-            w: s.width as f32,
-            h: s.height as f32,
-        })
-    };
+    let cut = |spot| cut_spot(screen, spot);
     let life = cut(bars_spot(width, height)).and_then(|p| life_in_bars(p.width as usize, &p.rgba));
     let completed = cut(notice_spot(width, height)).is_some_and(|p| map_completed(&p))
         || cut(list_spot(width, height)).is_some_and(|p| list_completed(&p));
@@ -529,6 +585,34 @@ mod tests {
             assert!(completed, "the list isn't read at {by}");
             let png = include_bytes!("../../../fixtures/boss_watch/drawn-list-before-1440p.png");
             assert!(!read(png, by).1, "not completed yet, at {by}");
+        }
+    }
+
+    /// The name on the bar against the one in the list of objectives. In the
+    /// third picture nothing names the boss any more.
+    #[cfg(windows)]
+    #[test]
+    fn the_maps_boss_is_known_by_its_name_at_every_size() {
+        use pricer_core::boss_watch::Who;
+        let read = |png: &[u8], by: f32| {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let whole = Picture {
+                width,
+                height,
+                rgba,
+            };
+            boss_names(&whole.scaled(by)).expect("a bar")
+        };
+        let boss = include_bytes!("../../../fixtures/boss_watch/drawn-list-before-1440p.png");
+        let exile = include_bytes!("../../../fixtures/boss_watch/drawn-exile-1440p.png");
+        let done = include_bytes!("../../../fixtures/boss_watch/drawn-list-1440p.png");
+        for by in [1.5, 1.0, 0.75] {
+            let seen = read(boss, by);
+            assert_eq!(seen.2, Who::Boss, "{seen:?} at {by}");
+            let seen = read(exile, by);
+            assert_eq!(seen.2, Who::Other, "{seen:?} at {by}");
+            let seen = read(done, by);
+            assert_eq!((seen.1.as_deref(), seen.2), (None, Who::Unknown), "at {by}");
         }
     }
 

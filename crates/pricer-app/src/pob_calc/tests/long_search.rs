@@ -1112,6 +1112,68 @@ fn the_long_search_aims_at_the_skill_rotation() {
     assert!(found.score > 0.0 && !found.combo.is_empty(), "{found:?}");
 }
 
+/// Another rotation protected in the long search (Ches, 2026-12-28): not
+/// one find, the seed among them, takes more from it than allowed. Searched
+/// for EHP alone, which the bare fixture's damage pays for.
+#[test]
+#[ignore]
+fn the_long_search_protects_another_rotation() {
+    use pricer_core::long_search::LongAsk;
+    use pricer_core::optimize::{HeldRotation, OptimizeRequest};
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let b = calc.load(&build).unwrap().clone();
+    let rotation = Rotation {
+        name: "Mapping".into(),
+        steps: vec![Step::new("Fragmentation Rounds")],
+        ..Rotation::default()
+    };
+    let was = calc
+        .work_rotation(&b, &rotation, None)
+        .unwrap()
+        .result
+        .unwrap()
+        .dps;
+    let ask = OptimizeRequest {
+        passives: false,
+        rares: false,
+        gems: false,
+        balance: Some(0.0),
+        keep: 0.0,
+        held: Some(HeldRotation { rotation, lose: 0 }),
+        ..OptimizeRequest::default()
+    };
+    let long = LongAsk {
+        worker: 0,
+        workers: 1,
+        tick_seconds: Some(1.0),
+        ..LongAsk::default()
+    };
+    let held = |f: &pricer_core::long_search::Find| f.after.as_ref().and_then(|n| n.held);
+    let mut finds = Vec::new();
+    let started = std::time::Instant::now();
+    calc.optimize_long_test(&ask, None, &long, &mut |_| {}, &mut |e| match e {
+        LongEvent::Find(f) => {
+            println!("find: {} {} {:?}", f.stage, f.score, held(&f));
+            finds.push(*f);
+            true
+        }
+        LongEvent::TriedAgain(_) => true,
+        LongEvent::Tick { .. } => finds.len() < 4 && started.elapsed() < Duration::from_secs(900),
+    })
+    .unwrap();
+    assert!(finds.iter().any(|f| f.stage != "seed"), "no find");
+    for f in &finds {
+        let now = held(f).expect("a find without the rotation's DPS");
+        assert!(now >= was * (1.0 - 1e-6), "{}: {was} -> {now}", f.stage);
+    }
+}
+
 /// A seed found once and put in by another worker (LongAsk::seed) is
 /// the same answer, at a fraction of the calculations. Run as the
 /// tests below.

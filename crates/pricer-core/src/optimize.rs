@@ -294,12 +294,49 @@ pub struct OptimizeRequest {
     /// the build in the Skill rotation window).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<crate::rotation::Rotation>,
+    /// Another rotation whose DPS may only fall so far, whatever the goal
+    /// (Ches, 2026-12-28: searching for boss DPS, "I want to insure that
+    /// my mapping DPS doesn't fall by over x%"). A limit, not a second
+    /// goal: it adds nothing to a build's score, so the slider stays the
+    /// one thing that weighs. Written only when set, as `balance` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<HeldRotation>,
     /// Both weapon sets searched together (Ches, 2026-12-19: "set one for
     /// mapping, set two for single target"): weapon set 1 is told by
     /// `goal` and the main skill, set 2 by these. None: set 1 alone, as
     /// before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_sets: Option<WeaponSets>,
+}
+
+/// A rotation a search may not take too much from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeldRotation {
+    /// Whole, as the goal's is: a long search goes on with what it was
+    /// started with, whatever is changed in the Skill rotation tab.
+    pub rotation: crate::rotation::Rotation,
+    /// The most of its DPS the build may lose, in percent of what it is
+    /// before the search (0: none of it).
+    pub lose: u32,
+}
+
+/// What [`HeldRotation::lose`] starts at: enough that a search still finds
+/// something (near nothing gains on a boss at no cost at all elsewhere).
+pub const HELD_LOSE_START: u32 = 10;
+
+impl HeldRotation {
+    /// `Mapping may lose 10% DPS at most`.
+    pub fn words(&self) -> String {
+        held_words(&self.rotation.shown_name(), self.lose)
+    }
+}
+
+/// [`HeldRotation::words`] for a rotation by its name.
+pub fn held_words(name: &str, lose: u32) -> String {
+    match lose {
+        0 => format!("{name} may lose no DPS"),
+        _ => format!("{name} may lose {lose}% DPS at most"),
+    }
 }
 
 /// Weapon set 2's side of a search over both weapon sets.
@@ -422,6 +459,7 @@ impl Default for OptimizeRequest {
             always: Vec::new(),
             always_gems: Vec::new(),
             rotation: None,
+            held: None,
             weapon_sets: None,
             deep_passives: true,
         }
@@ -549,6 +587,17 @@ pub fn tidy_line(text: &str) -> Option<String> {
     Some(text.to_owned())
 }
 
+/// The rotation a search held ([`OptimizeRequest::held`]), as its answer
+/// names it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HeldName {
+    pub name: String,
+    /// The least of its DPS that was allowed, as a share of the build's:
+    /// under what was asked when what is always kept takes more by itself.
+    #[serde(default)]
+    pub floor: f64,
+}
+
 /// The helper's answer: the goals the build can be searched for, the
 /// points it has, and (after a search) where the search ended up.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -583,6 +632,10 @@ pub struct OptimizeInfo {
     /// (at full DPS what the damage cost in EHP matters most of all).
     #[serde(default)]
     pub two_sides: bool,
+    /// The rotation the search may not take too much from, by name (its
+    /// DPS is in `before` and `after`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<HeldName>,
     /// The goal's value the moves' scores start from. Not always
     /// `before.score`: with both weapon sets the score is the two sets'
     /// gains added (1 at the start), not set 1's own number.
@@ -1073,6 +1126,10 @@ pub struct Numbers {
     /// It can't be stunned at all (Unwavering Stance and the like).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stun_immune: bool,
+    /// The DPS of the rotation the search may not take too much from
+    /// ([`OptimizeRequest::held`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<f64>,
     /// How many points of each attribute (`Str`, `Dex`, `Int`) it is short
     /// of what its gems and gear need; those it has enough of aren't in it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1601,6 +1658,15 @@ impl OptimizeInfo {
                 ehp_line(),
             ],
         };
+        if let (Some(held), Some(hb), Some(ha)) = (&self.held, b.held, a.held) {
+            lines.push(format!(
+                "{} DPS {} to {}{}",
+                held.name,
+                dps_number(hb),
+                dps_number(ha),
+                pct(hb, ha)
+            ));
+        }
         if let (Some(mb), Some(ma)) = (b.mana_text(), a.mana_text()) {
             lines.push(format!("Mana attacking nonstop: {mb}, then {ma}"));
         }
@@ -2445,6 +2511,47 @@ mod tests {
         assert_eq!(
             (0..5).map(|at| info.undone(at)).collect::<Vec<_>>(),
             [true, false, false, true, false]
+        );
+    }
+
+    /// A set-up with no rotation held is written as before: a kept long
+    /// search's file is named by its set-up, and would be lost.
+    #[test]
+    fn a_rotation_held_is_told_and_leaves_other_set_ups_alone() {
+        let mut ask = OptimizeRequest::default();
+        assert!(serde_json::to_value(&ask).unwrap().get("held").is_none());
+        ask.held = Some(HeldRotation {
+            rotation: crate::rotation::Rotation {
+                name: "Mapping".into(),
+                ..Default::default()
+            },
+            lose: 5,
+        });
+        let back: OptimizeRequest =
+            serde_json::from_value(serde_json::to_value(&ask).unwrap()).unwrap();
+        assert_eq!(back.held, ask.held);
+        assert_eq!(ask.held.unwrap().words(), "Mapping may lose 5% DPS at most");
+        assert_eq!(held_words("Mapping", 0), "Mapping may lose no DPS");
+        let of = |held| Numbers {
+            score: 1.0,
+            held: Some(held),
+            ..Numbers::default()
+        };
+        let info = OptimizeInfo {
+            goal: Some("damage".into()),
+            before: Some(of(1000.0)),
+            after: Some(of(960.0)),
+            held: Some(HeldName {
+                name: "Mapping".into(),
+                floor: 0.95,
+            }),
+            ..OptimizeInfo::default()
+        };
+        let said = info.summary();
+        assert!(
+            said.iter()
+                .any(|l| l.starts_with("Mapping DPS 1,000 to 960")),
+            "{said:?}"
         );
     }
 

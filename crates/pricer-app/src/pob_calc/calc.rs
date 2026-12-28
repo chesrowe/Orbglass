@@ -1540,6 +1540,7 @@ impl Calc {
         // The helper gets the settled asks instead of the rotation itself.
         if let Some(map) = request.as_object_mut() {
             map.remove("rotation");
+            map.remove("held");
         }
         if ask.goal == pricer_core::optimize::ROTATION_GOAL {
             let rotation = ask
@@ -1559,6 +1560,22 @@ impl Calc {
             request["rotation_steps"] = json!(steps);
             rotating = Some((rotation, played, steps));
         }
+        // The rotation that may only fall so far (driver.lua's `W.held`),
+        // settled once in the same way.
+        let mut holding = None;
+        if let Some(held) = &ask.held {
+            let build = self.build.clone().context("no build loaded")?;
+            let name = held.rotation.shown_name();
+            let (worked, steps) = self.settle_rotation(&build, &held.rotation, main, None)?;
+            if let Some(problem) = worked.problem {
+                bail!("the rotation to protect, {name:?}: {problem}");
+            }
+            request["held_steps"] = json!(steps);
+            request["held_name"] = json!(name);
+            request["held_lose"] = json!(held.lose);
+            let played = held.rotation.played_with(&build);
+            holding = Some((held.rotation.clone(), played, steps));
+        }
         if let Some((ask, _)) = &long {
             let mut ask = (*ask).clone();
             // A ref in the seed is another helper's (kept before finds
@@ -1576,7 +1593,12 @@ impl Calc {
             // rotation_dps): it waits on its stdin for the answer, so one
             // line must always go back, 0 when the numbers don't read.
             if v["rotation_numbers"].as_bool() == Some(true) {
-                let dps = match &rotating {
+                let of = if v["of"].as_str() == Some("held") {
+                    &holding
+                } else {
+                    &rotating
+                };
+                let dps = match of {
                     Some((rotation, played, steps)) => {
                         // A try that can't be played out counts as no
                         // damage: the search just moves on.

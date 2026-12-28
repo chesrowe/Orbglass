@@ -492,7 +492,8 @@ fn plain_ask(ask: &OptimizeRequest) -> String {
     r.points = 0;
     r.respec = 0;
     // Where the fight's length came from changes nothing about the search.
-    if let Some(rotation) = &mut r.rotation {
+    let held = r.held.as_mut().map(|h| &mut h.rotation);
+    for rotation in r.rotation.iter_mut().chain(held) {
         rotation.fight_timed = false;
         // Nor does the life its boss turned out to have: worked out from the
         // length, which names the search already (and did before lives were
@@ -2163,6 +2164,7 @@ mod tests {
             save_prices: None,
             always: Vec::new(),
             always_gems: Vec::new(),
+            protect: None,
             find_passive: None,
             rotation: None,
             pack: None,
@@ -2279,6 +2281,7 @@ mod tests {
                 save_prices: None,
                 always: Vec::new(),
                 always_gems: Vec::new(),
+                protect: None,
                 find_passive: None,
                 rotation: None,
                 pack: None,
@@ -2363,6 +2366,7 @@ mod tests {
             save_prices: None,
             always: Vec::new(),
             always_gems: Vec::new(),
+            protect: None,
             find_passive: None,
             rotation: None,
             pack: None,
@@ -2500,6 +2504,7 @@ mod tests {
             save_prices: None,
             always: Vec::new(),
             always_gems: Vec::new(),
+            protect: None,
             find_passive: None,
             rotation: None,
             pack: None,
@@ -2630,6 +2635,7 @@ mod tests {
             save_prices: None,
             always: Vec::new(),
             always_gems: Vec::new(),
+            protect: None,
             find_passive: None,
             rotation: None,
             pack: None,
