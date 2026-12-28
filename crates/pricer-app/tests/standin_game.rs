@@ -873,6 +873,16 @@ fn the_overlay_against_a_stand_in_game() {
         unsafe { GetWindowRect(h, &mut r) }.ok()?;
         Some((h, r))
     };
+    // Windows shows a new window at a size and place of its own choosing for
+    // an instant, before winit gives it its own: measured then (2 times in 40
+    // on GitHub), the pointer below went to the middle of that one, beside
+    // the button.
+    check(
+        wait_for(Duration::from_secs(2), || {
+            shown("Orbglass menu button").is_some_and(|(_, b)| b.right - b.left < 200)
+        }),
+        "the menu button has its own size".into(),
+    );
     if let Some((_, b)) = shown("Orbglass menu button") {
         // Two moves: a pointer put down on a window tells it nothing until
         // it moves over it.

@@ -15,7 +15,9 @@ map's objectives at the right says "Map Completed", or still names the boss
 (an invented one).
 
 `drawn-exile-1440p.png` is the second of those with another name on the bar
-(invented too), as a rogue exile has it.
+(invented too), as a rogue exile has it. `drawn-rares-1440p.png` has the
+objective "Kill all Rare Monsters", worded as in Ches's screenshot
+(2026-12-28).
 
 `recap.rs` reads the names and the notice in it with Windows' text reading, at the sizes
 4K, 1440p and 1080p screens show, and `poe2-pricer boss-times --picture`

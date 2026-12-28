@@ -1452,7 +1452,8 @@ Its list is a tab of Progress, beside the Road to 100.
       (2026-12-28), also when one joins the boss's fight; a map with two bosses
       is one time, to the second one's death. The log has a line "a boss's
       bar" for each, with the names as read. A poisoned boss (green bar) is timed to its death. A
-      kill with the inventory open is listed once it's closed. The game runs
+      kill with the inventory open is listed once it's closed. So is a boss
+      killed before enough rares ("Kill all Rare Monsters", 2026-12-28). The game runs
       as smoothly as with it off, and the log has no "a look at the boss's
       bar is slow". With HDR on, too.
 - [ ] Opening Blows (2026-12-22): in the Skill rotation tab with

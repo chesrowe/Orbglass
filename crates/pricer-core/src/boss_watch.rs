@@ -235,17 +235,7 @@ pub enum Who {
 /// off [`list_spot`], top to bottom. None when it isn't there: covered, or
 /// the boss is dead.
 pub fn boss_named(lines: &[String]) -> Option<String> {
-    let lines: Vec<String> = lines.iter().map(|l| letters(l)).collect();
-    let head = |line: &str, words: &str| distance(line, words) <= 3;
-    let from = lines.iter().position(|l| head(l, "MAPOBJECTIVES"))? + 1;
-    // Two lines at most, for a long name or two bosses. The quests under the
-    // list say "Defeat" too, so nothing past its end.
-    let named: String = lines[from..]
-        .iter()
-        .take(2)
-        .take_while(|l| !head(l, "MAPCONTENT"))
-        .map(String::as_str)
-        .collect();
+    let named = objective(lines).concat();
     // The mark before it can be taken for a letter or two.
     let at = (0..=2).find(|at| {
         let word = named.get(*at..at + DEFEAT.len());
@@ -253,6 +243,35 @@ pub fn boss_named(lines: &[String]) -> Option<String> {
     })?;
     let name = &named[at + DEFEAT.len()..];
     (name.len() >= SHORTEST).then(|| name.to_owned())
+}
+
+/// The letters of the map's objective, a line each: what's between the list's
+/// two headings. Two lines at most, for a long name or two bosses. The quests
+/// under the list say "Defeat" too, so nothing past its end.
+fn objective(lines: &[String]) -> Vec<String> {
+    let head = |line: &str, words: &str| distance(line, words) <= 3;
+    lines
+        .iter()
+        .map(|l| letters(l))
+        .skip_while(|l| !head(l, "MAPOBJECTIVES"))
+        .skip(1)
+        .take(2)
+        .take_while(|l| !head(l, "MAPCONTENT"))
+        .collect()
+}
+
+/// Whether the list of objectives says that the map's boss is dead: the map
+/// is completed, or only its rare monsters are left to kill. The game asks for
+/// those when the boss died before enough of them had (Ches, 2026-12-28).
+pub fn boss_dead(lines: &[String]) -> bool {
+    /// The mark before it can be taken for a letter or two, besides a few
+    /// misread ones.
+    const WRONG: usize = 5;
+    lines.iter().any(|l| says_completed(l))
+        || boss_named(lines).is_none()
+            && objective(lines)
+                .iter()
+                .any(|l| distance(l, "KILLALLRAREMONSTERS") <= WRONG)
 }
 
 const DEFEAT: &str = "DEFEAT";
@@ -947,6 +966,29 @@ mod tests {
             &[],
         ] {
             assert_eq!(boss_named(&lines(list)), None, "{list:?}");
+        }
+    }
+
+    /// Ches's screenshot of 2026-12-28: the boss died before enough rares.
+    #[test]
+    fn rares_left_to_kill_mean_the_boss_is_dead() {
+        for list in [
+            &["MAP OBJECTIVES", "+ Kill all Rare Monsters", "MAP CONTENT"][..],
+            &["Map Objectives", "Ki11 all Rare Monsters"],
+            &["Map Objectives", "Map Completed"],
+        ] {
+            assert!(boss_dead(&lines(list)), "{list:?}");
+        }
+        for list in [
+            &["Map Objectives", "Defeat Precursor Separator"][..],
+            // Both asked for: the boss is still to come.
+            &["Map Objectives", "Defeat Hask", "Kill all Rare Monsters"],
+            // A quest's words, not the map's.
+            &["Map Objectives", "Map Content", "Kill all Rare Monsters"],
+            &["Kill all Rare Monsters"],
+            &[],
+        ] {
+            assert!(!boss_dead(&lines(list)), "{list:?}");
         }
     }
 

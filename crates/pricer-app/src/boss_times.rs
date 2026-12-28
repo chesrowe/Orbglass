@@ -58,13 +58,13 @@ pub fn read_picture(file: &Path) -> Result<()> {
         height,
         rgba,
     };
-    let (life, completed) = crate::recap::boss_fight(&screen);
+    let (life, dead) = crate::recap::boss_fight(&screen);
     let (name, boss, who) = crate::recap::boss_names(&screen).unwrap_or_default();
     println!(
         "{}",
         serde_json::to_string_pretty(&serde_json::json!({
             "life_left": life,
-            "map_completed": completed,
+            "map_boss_dead": dead,
             "bar_name": name,
             "map_boss": boss,
             "whose_bar": who,
