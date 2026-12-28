@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::report::Report;
+use super::rotation::RotationAsk;
 use crate::craft::takes;
 use crate::pob::{Change, NewItem};
 
@@ -50,33 +51,15 @@ pub struct Run {
 pub enum Proposal {
     /// Changes to the build's plan (undone in the app like any other).
     Build { why: String, changes: Vec<Change> },
-    /// A skill rotation, added beside the build's own.
-    Rotation { why: String, rotation: NewRotation },
+    /// A skill rotation, added beside the build's own, or in the place of
+    /// the one named.
+    Rotation {
+        why: String,
+        replaces: Option<String>,
+        rotation: RotationAsk,
+    },
     /// A bug report, to a public page.
     Report(Report),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NewRotation {
-    pub name: String,
-    pub steps: Vec<String>,
-    #[serde(default)]
-    pub enemy: Option<Enemy>,
-    #[serde(default)]
-    pub fight_seconds: Option<u32>,
-}
-
-impl NewRotation {
-    /// The command that writes it as the code the Skill rotation window
-    /// reads ("Copy rotation").
-    pub fn code_command(&self) -> Run {
-        let mut run = Run::new("rotation", 30)
-            .flag("copy")
-            .arg("name", &self.name);
-        run = rotation_args(run, &self.steps, self.enemy, self.fight_seconds);
-        run
-    }
 }
 
 impl Run {
@@ -120,6 +103,35 @@ impl Run {
         self
     }
 
+    /// The build's rotations, as [`super::rotation::Rotations`].
+    pub fn rotations() -> Run {
+        Run::new("build-part", 30)
+            .arg("part", "rotations")
+            .of_build()
+    }
+
+    /// Writes `rotation` as the code the Skill rotation tab reads ("Copy
+    /// rotation").
+    pub fn rotation_code(rotation: &RotationAsk) -> Run {
+        let mut run = Run::new("rotation", 30).flag("copy");
+        run.args.extend(rotation.args());
+        run
+    }
+
+    /// Works out the rotation in this code on the build: the very one the
+    /// player would get, not what Claude said of it.
+    pub fn work_code(code: &str) -> Run {
+        Run::new("rotation", 90)
+            .json()
+            .arg("paste", code)
+            .of_build()
+    }
+
+    /// Works out one of the build's own.
+    pub fn work_kept(name: &str) -> Run {
+        Run::new("rotation", 90).json().arg("name", name).of_build()
+    }
+
     /// The changes in words, names looked up ("Allocate Lethal Venom").
     /// Claude names passives by number, and the player is owed what will
     /// really happen, from the app and not in Claude's telling of it.
@@ -139,26 +151,6 @@ impl Run {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Enemy {
-    Normal,
-    Rare,
-    Boss,
-    Pinnacle,
-}
-
-impl std::fmt::Display for Enemy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Enemy::Normal => "normal",
-            Enemy::Rare => "rare",
-            Enemy::Boss => "boss",
-            Enemy::Pinnacle => "pinnacle",
-        })
-    }
-}
-
 /// The parts `build_part` shows.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -168,6 +160,7 @@ enum Part {
     Stats,
     Passives,
     Configuration,
+    Rotations,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -226,21 +219,6 @@ struct Compare {
 struct Variant {
     name: String,
     changes: Vec<Value>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RotationAsk {
-    #[serde(default)]
-    steps: Vec<String>,
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    enemy: Option<Enemy>,
-    #[serde(default)]
-    fight_seconds: Option<u32>,
-    #[serde(default)]
-    pack: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -385,18 +363,16 @@ struct ChangeBuild {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct AddRotation {
+struct SetRotation {
     why: String,
-    rotation: NewRotation,
+    #[serde(default)]
+    replaces: Option<String>,
+    rotation: RotationAsk,
 }
 
 /// The most text a tool takes in one value: an item with every line it can
 /// have is under 3,000 characters.
 const LONGEST: usize = 8_000;
-
-/// What the steps of a rotation look like, for the two tools that take
-/// them.
-const STEPS: &str = "The skills in the order they are used, each spelled as the game does, with optional settings after a plus sign: x2 (used twice in a row), ambush, poisoned, not-poisoned, targets=N (enemies of the pack it reaches), distance=N (metres). For example [\"Viper Strike+x3\", \"Herald of Plague\"].";
 
 /// What a change is, for the three tools that take them.
 const CHANGES: &str = "Changes to the build, applied in order. Numbers for groups, gems, passives and items come from build_part. Kinds: \
@@ -479,13 +455,6 @@ fn compare(variants: Value, stats: &[String]) -> Run {
     run.reads("variants", variants.to_string())
 }
 
-fn rotation_args(mut run: Run, steps: &[String], enemy: Option<Enemy>, fight: Option<u32>) -> Run {
-    for s in steps {
-        run = run.arg("step", s);
-    }
-    run.maybe("enemy", enemy).maybe("fight", fight)
-}
-
 /// What the player reads while a tool runs.
 pub fn doing(tool: &str) -> &'static str {
     match tool {
@@ -555,6 +524,7 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                         Part::Stats => "stats",
                         Part::Passives => "passives",
                         Part::Configuration => "configuration",
+                        Part::Rotations => "rotations",
                     },
                 )
                 .maybe("words", a.words)
@@ -574,10 +544,9 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
         }
         "skill_rotation" => {
             let a: RotationAsk = take(input)?;
-            let run = Run::new("rotation", 90).json().of_build();
-            rotation_args(run, &a.steps, a.enemy, a.fight_seconds)
-                .maybe("name", a.name)
-                .maybe("pack", a.pack)
+            let mut run = Run::new("rotation", 90).json().of_build();
+            run.args.extend(a.args());
+            run
         }
         "next_passives" => {
             let a: Passives = take(input)?;
@@ -735,12 +704,14 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
             }));
         }
         "add_rotation" => {
-            let a: AddRotation = take(input)?;
-            if a.rotation.steps.is_empty() || a.rotation.name.trim().is_empty() {
+            let a: SetRotation = take(input)?;
+            let named = a.rotation.name.as_ref();
+            if a.rotation.steps.is_empty() || named.is_none_or(|n| n.trim().is_empty()) {
                 return Err("a rotation needs a name and at least one step".into());
             }
             return Ok(Step::Ask(Proposal::Rotation {
                 why: a.why,
+                replaces: a.replaces,
                 rotation: a.rotation,
             }));
         }
@@ -786,13 +757,6 @@ pub fn tools() -> Vec<Tool> {
         json!({ "item": text("The item's whole text as the game copies it (the player presses Ctrl+Alt+C over the item and pastes it here), or the same layout written out.") }),
         &["item"],
     );
-    let enemy = one_of(
-        &["normal", "rare", "boss", "pinnacle"],
-        "What it is used on. Left out: as the build's Configuration has it.",
-    );
-    let fight = whole(
-        "About how many seconds the boss lives, so that slow damage counts only as far as it is dealt by then. Left out: the long run.",
-    );
     vec![
         tool(
             "character",
@@ -806,10 +770,10 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "build_part",
-            "One part of the build in detail, with the numbers other tools need. skills: socket groups and gems, numbered. items: what is worn and what else the build has, with ids. stats: every number of the character sheet (damage, resistances, life, effective HP). passives: the allocated notables and keystones with their node numbers, or, with words, every passive of the tree whose name or text has those words. configuration: the settings the numbers assume (is the enemy a boss, is it Shocked).",
+            "One part of the build in detail, with the numbers other tools need. skills: socket groups and gems, numbered. items: what is worn and what else the build has, with ids. stats: every number of the character sheet (damage, resistances, life, effective HP). passives: the allocated notables and keystones with their node numbers, or, with words, every passive of the tree whose name or text has those words. configuration: the settings the numbers assume (is the enemy a boss, is it Shocked). rotations: the skill rotations the player has set up, each with every setting, and which is in use (at once).",
             object(
                 json!({
-                    "part": one_of(&["skills", "items", "stats", "passives", "configuration"], "Which part."),
+                    "part": one_of(&["skills", "items", "stats", "passives", "configuration", "rotations"], "Which part."),
                     "words": text("Only what has these words: for passives a search of the whole tree, for the others a filter."),
                 }),
                 &["part"],
@@ -832,15 +796,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "skill_rotation",
-            "The damage per second of skills used in order, as the player really fights: cooldowns, damage over time building up, triggered skills. With no steps, the build's own rotation. More true to a fight than any single skill's number.",
+            "The damage per second of skills used in order, as the player really fights: cooldowns, damage over time building up, triggered skills. With no steps, one of the build's own rotations as it is, or with the settings given here changed. More true to a fight than any single skill's number.",
             object(
-                json!({
-                    "steps": texts(STEPS),
-                    "name": text("One of the build's own rotations, by name (left out: the one in use)."),
-                    "enemy": enemy,
-                    "fight_seconds": fight,
-                    "pack": whole("How many enemies stand together, 1 to 50."),
-                }),
+                RotationAsk::schema(
+                    "Without steps: which of the build's own rotations (left out: the one in use).",
+                ),
                 &[],
             ),
         ),
@@ -968,12 +928,13 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "add_rotation",
-            "Proposes a skill rotation to keep beside the build's own, in My character's Skill rotation tab. The player chooses. Work it out with skill_rotation first.",
+            "Sets up a skill rotation in My character's Skill rotation tab: a new one beside the build's own, or, with replaces, a changed one in the place of one of them. The player sees it with its damage, and chooses. Everything ranked by a rotation then goes by it. Work it out with skill_rotation first.",
             object(
                 json!({
                     "why": text("One plain sentence for the player."),
+                    "replaces": text("To change one of the build's rotations: its name, as build_part's rotations has it. Then give the whole rotation as it should be, every step and setting to keep too: what is left out is reset."),
                     "rotation": object(
-                        json!({ "name": text("A short name."), "steps": texts(STEPS), "enemy": enemy, "fight_seconds": fight }),
+                        RotationAsk::schema("A short name. The same as before, to change one and keep its name."),
                         &["name", "steps"],
                     ),
                 }),
@@ -1016,7 +977,13 @@ mod tests {
                 "stats": ["FireResist"],
             }),
             "skill_rotation" => {
-                json!({ "steps": ["Viper Strike+x3"], "name": "Boss", "enemy": "boss", "fight_seconds": 10, "pack": 5 })
+                json!({
+                    "steps": ["Viper Strike+x3"], "name": "Boss", "enemy": "boss", "fight_seconds": 10,
+                    "layout": "adds", "pack": 5, "filler": "Viper Strike", "filler_unpoisoned": "Viper Strike",
+                    "wait": true, "traps_first": "Poison Trap x3", "enemies_die": true, "enemy_life": 5000,
+                    "tough_enemy": 8, "no_triggers": true, "serpent_targets": 2,
+                    "serpent_needs_heavy_poison": true,
+                })
             }
             "next_passives" => json!({ "by": "rotation", "points_away": 4 }),
             "support_gems" => json!({ "skill": "Viper Strike", "by": "damage" }),
@@ -1043,6 +1010,7 @@ mod tests {
             }
             "add_rotation" => json!({
                 "why": "For bosses.",
+                "replaces": "Boss",
                 "rotation": { "name": "Boss", "steps": ["Viper Strike"], "enemy": "pinnacle", "fight_seconds": 12 },
             }),
             "report_bug" => {

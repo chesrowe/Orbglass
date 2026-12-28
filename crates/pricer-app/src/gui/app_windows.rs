@@ -541,12 +541,15 @@ impl App {
                             .edit_answered(Some("there is no build to change".into()));
                     }
                 }
-                ask::Do::Rotation(code) => {
+                ask::Do::Rotation { code, replaces } => {
                     // Its window may never have been opened, and then knows
                     // no build to add it to.
                     if let Some(path) = self.pob.path().map(std::path::Path::to_owned) {
                         self.rotation.set_build(&path);
-                        self.rotation.pasted(Some(&code));
+                        match replaces {
+                            Some(old) => self.rotation.replaced(&old, &code),
+                            None => self.rotation.pasted(Some(&code)),
+                        }
                     }
                 }
                 ask::Do::Open(url) => self.market_use(market::MarketUse::Open(url)),

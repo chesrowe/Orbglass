@@ -275,6 +275,24 @@ impl Layout {
         Ok(Layout { preset, spacing })
     }
 
+    /// The layout as [`Layout::parse`] reads it; none for a pack on one
+    /// spot, which is said by its size alone.
+    pub fn spec(&self) -> Option<String> {
+        let name = match self.preset {
+            Preset::Stacked { .. } => return None,
+            Preset::BossAlone => "boss",
+            Preset::TightClump => "clump",
+            Preset::LoosePack => "loose",
+            Preset::Line => "line",
+            Preset::BossAndAdds => "adds",
+        };
+        Some(if (self.spacing - 1.0).abs() < 1e-9 {
+            name.to_owned()
+        } else {
+            format!("{name}@{}", self.spacing)
+        })
+    }
+
     /// How many enemies it has.
     pub fn count(&self) -> usize {
         self.preset.offsets().len()

@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::panel::{BAD, MUTED, PRICE};
-use crate::ask::{Preview, Tools};
+use crate::ask::{Preview, RotationPreview, Tools};
 
 pub const WINDOW_TITLE: &str = "Ask Claude";
 
@@ -81,8 +81,12 @@ pub enum Do {
     /// Make a change to the build's plan; its answer comes back through
     /// [`AskWindow::edit_answered`].
     Change(Change),
-    /// Add the rotation in this code to the build's own.
-    Rotation(String),
+    /// Add the rotation in this code to the build's own, or put it in the
+    /// place of the one named.
+    Rotation {
+        code: String,
+        replaces: Option<String>,
+    },
     Open(String),
     /// Open this listing's own page, which has to be looked up first; how
     /// that went comes back through [`AskWindow::listing_opened`].
@@ -121,9 +125,9 @@ enum Card {
     },
     Rotation {
         why: String,
-        name: String,
-        steps: Vec<String>,
-        code: String,
+        /// The name of the one it takes the place of.
+        replaces: Option<String>,
+        preview: RotationPreview,
     },
     Report {
         title: String,
@@ -328,7 +332,10 @@ impl AskWindow {
             },
             "card": self.asked.as_ref().map(|a| match &a.card {
                 Card::Build { preview, .. } => json!({ "kind": "build", "lines": preview.lines, "effects": preview.effects }),
-                Card::Rotation { name, .. } => json!({ "kind": "rotation", "name": name }),
+                Card::Rotation { replaces, preview, .. } => json!({
+                    "kind": "rotation", "name": preview.name, "replaces": replaces, "steps": preview.steps,
+                    "settings": preview.settings, "was": preview.was, "effects": preview.effects,
+                }),
                 Card::Report { title, body, note, .. } => json!({ "kind": "report", "title": title, "body": body, "note": note }),
             }),
             "chat": self.entries.iter().map(|e| match e {
@@ -544,15 +551,30 @@ impl AskWindow {
                 });
                 self.dos.extend(changes.into_iter().map(Do::Change));
             }
-            Card::Rotation { name, code, .. } => {
-                self.dos.push(Do::Rotation(code));
-                self.note(
-                    format!("Added \"{name}\" to your skill rotations. It's in My character, on the Skill rotation tab."),
-                    false,
-                );
-                let _ = asked.reply.send(Ok(
-                    "The player agreed: it is added beside their own rotations, and shown on My character's Skill rotation tab.".into(),
-                ));
+            Card::Rotation {
+                replaces, preview, ..
+            } => {
+                let name = &preview.name;
+                let (note, told) = match &replaces {
+                    Some(old) => (
+                        format!(
+                            "Changed \"{old}\" in your skill rotations. It's in My character, on the Skill rotation tab."
+                        ),
+                        "The player agreed: it has taken the old one's place, and is the one shown on My character's Skill rotation tab.",
+                    ),
+                    None => (
+                        format!(
+                            "Added \"{name}\" to your skill rotations. It's in My character, on the Skill rotation tab."
+                        ),
+                        "The player agreed: it is added beside their own rotations, and shown on My character's Skill rotation tab.",
+                    ),
+                };
+                self.dos.push(Do::Rotation {
+                    code: preview.code,
+                    replaces,
+                });
+                self.note(note, false);
+                let _ = asked.reply.send(Ok(told.into()));
             }
         }
     }
@@ -747,11 +769,17 @@ impl Hands for Player {
                 why,
                 changes,
             },
-            Step::Ask(Proposal::Rotation { why, rotation }) => Card::Rotation {
+            Step::Ask(Proposal::Rotation {
                 why,
-                code: self.tools.run_whole(&rotation.code_command()).await?,
-                name: rotation.name,
-                steps: rotation.steps,
+                replaces,
+                rotation,
+            }) => Card::Rotation {
+                preview: self
+                    .tools
+                    .preview_rotation(&rotation, replaces.as_deref())
+                    .await?,
+                why,
+                replaces,
             },
             Step::Ask(Proposal::Report(report)) => Card::Report {
                 title: report.title(&self.names),
@@ -1304,8 +1332,10 @@ fn card(ui: &mut Ui, w: &mut AskWindow) {
             press = match &mut asked.card {
                 Card::Build { why, preview, .. } => build_card(ui, why, preview),
                 Card::Rotation {
-                    why, name, steps, ..
-                } => rotation_card(ui, why, name, steps),
+                    why,
+                    replaces,
+                    preview,
+                } => rotation_card(ui, why, replaces.as_deref(), preview),
                 Card::Report {
                     title,
                     body,
@@ -1363,29 +1393,46 @@ fn build_card(ui: &mut Ui, why: &str, preview: &Preview) -> Option<Press> {
     yes_no(ui, "Yes, change it")
 }
 
-fn rotation_card(ui: &mut Ui, why: &str, name: &str, steps: &[String]) -> Option<Press> {
-    ui.label(RichText::new("Add a skill rotation?").strong());
+fn rotation_card(
+    ui: &mut Ui,
+    why: &str,
+    replaces: Option<&str>,
+    preview: &RotationPreview,
+) -> Option<Press> {
+    let title = match replaces {
+        Some(old) => format!("Change your skill rotation \"{old}\"?"),
+        None => "Add a skill rotation?".into(),
+    };
+    ui.label(RichText::new(title).strong());
     wrapped(ui, why);
     ui.add_space(4.0);
-    ui.label(RichText::new(name).strong());
-    for (i, step) in steps.iter().enumerate() {
-        // The skill's name ends where its settings start ("Viper Strike+x3").
-        let (skill, settings) = step.split_once('+').unwrap_or((step, ""));
-        let more = if settings.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", settings.replace('+', ", "))
-        };
-        let line = format!("{}. [[{}]]{more}", i + 1, skill.trim());
-        answer(ui, &line, &Goods::default());
+    ui.label(RichText::new(&preview.name).strong());
+    for (i, step) in preview.steps.iter().enumerate() {
+        answer(ui, &format!("{}. {step}", i + 1), &Goods::default());
     }
-    wrapped(
-        ui,
-        RichText::new("Added beside your own rotations and picked. Yours stay as they are.")
-            .small()
-            .color(MUTED),
-    );
-    yes_no(ui, "Yes, add it")
+    for line in &preview.settings {
+        answer(ui, &format!("- {line}"), &Goods::default());
+    }
+    ui.add_space(4.0);
+    for effect in &preview.effects {
+        wrapped(ui, RichText::new(effect).color(PRICE));
+    }
+    let small = |text: String| RichText::new(text).small().color(MUTED);
+    if replaces.is_some() {
+        // There is no undo for it: what is about to go is shown.
+        wrapped(
+            ui,
+            small(format!("The steps now: {}", preview.was.join(", "))),
+        );
+        wrapped(ui, small("Takes its place, and is picked.".into()));
+        yes_no(ui, "Yes, change it")
+    } else {
+        wrapped(
+            ui,
+            small("Added beside your own rotations and picked. Yours stay as they are.".into()),
+        );
+        yes_no(ui, "Yes, add it")
+    }
 }
 
 fn report_card(

@@ -870,6 +870,76 @@ impl Step {
 }
 
 impl Step {
+    /// The step as [`Step::parse`] reads it, so that a kept one can be given
+    /// back changed: what its skill does by itself is left out, as `parse`
+    /// puts it there again.
+    ///
+    /// [`Step::settings`] have no word: nothing in the app sets one, and a
+    /// code with one is refused.
+    pub fn spec(&self) -> String {
+        let usual = Step::new(&self.skill);
+        let reach = |n: u32| match n {
+            0 => "all".to_owned(),
+            n => n.to_string(),
+        };
+        let mut words = vec![self.skill.clone()];
+        if self.times != 1 {
+            words.push(format!("x{}", self.times));
+        }
+        if let Some(p) = self.part {
+            words.push(format!("part{p}"));
+        }
+        if self.ambush {
+            words.push("ambush".into());
+        }
+        match self.poisoned {
+            Poisoned::Auto => {}
+            Poisoned::Yes => words.push("poisoned".into()),
+            Poisoned::No => words.push("not-poisoned".into()),
+        }
+        if self.necrotic != usual.necrotic {
+            let word = if self.necrotic {
+                "necrotic"
+            } else {
+                "no-necrotic"
+            };
+            words.push(word.into());
+        }
+        if self.free {
+            words.push("triggered".into());
+        }
+        if self.targets != usual.targets {
+            words.push(format!("targets={}", reach(self.targets)));
+        }
+        if self.spread != usual.spread {
+            words.push(format!(
+                "spread={}",
+                self.spread.map_or("none".into(), reach)
+            ));
+        }
+        if let Some(d) = self.distance {
+            words.push(format!("distance={d}"));
+        }
+        if self.effects != usual.effects {
+            // From none, in their order: `parse` starts with the skill's own.
+            words.push("no-effects".into());
+            words.extend(self.effects.iter().map(|e| {
+                let lasts = match e.lasts {
+                    Lasts::NextAttack => "next".into(),
+                    Lasts::Seconds(s) => s.to_string(),
+                    Lasts::AfterNextAttack(s) => format!("after{s}"),
+                };
+                // By the window's words for it: PoB's name says little.
+                let setting = EFFECT_CHOICES
+                    .iter()
+                    .find(|(s, _)| *s == e.setting)
+                    .map_or(e.setting.as_str(), |(_, label)| label);
+                format!("then={setting}/{lasts}")
+            }));
+        }
+        words.join("+")
+    }
+
     /// A step from the command line: the skill's name, then `+` and
     /// any of `ambush`, `no-ambush`, `poisoned`, `not-poisoned`,
     /// `necrotic`, `no-necrotic`, `triggered`, `x<N>` (times in a row),

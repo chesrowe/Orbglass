@@ -72,6 +72,9 @@ pub struct Request {
     pub no_triggers: bool,
     /// Enemies Viper's Bite's serpent reaches: a number, or `all`.
     pub serpent_targets: Option<String>,
+    /// The serpent only on a heavily Poisoned enemy
+    /// ([`Rotation::serpent_threshold`]).
+    pub serpent_threshold: bool,
     /// The enemies die: `pob` (PoB's normal monster's life), a life, or
     /// `off` ([`Overrides::kills`]).
     pub kills: Option<String>,
@@ -107,6 +110,7 @@ impl Request {
             layout: self.layout.clone(),
             no_triggers: self.no_triggers,
             serpent_targets: self.serpent_targets.clone(),
+            serpent_threshold: self.serpent_threshold,
             kills: self.kills.clone(),
             tough: self.tough.clone(),
             enemy: self.enemy.clone(),
@@ -236,6 +240,7 @@ pub fn run(req: Request) -> Result<()> {
         || req.pack.is_some()
         || req.layout.is_some()
         || req.serpent_targets.is_some()
+        || req.serpent_threshold
         || req.kills.is_some()
         || req.tough.is_some()
         || req.enemy.is_some()
@@ -285,6 +290,7 @@ pub struct Overrides {
     pub no_triggers: bool,
     /// A number, or `all`.
     pub serpent_targets: Option<String>,
+    pub serpent_threshold: bool,
     /// The enemies die (Rotation::kills): `pob` (or `on`) at Path of
     /// Building's normal monster's life, a number for each one's life, or
     /// `off`: they never die.
@@ -322,6 +328,9 @@ impl Overrides {
         }
         if self.no_triggers {
             rotation.no_triggers = true;
+        }
+        if self.serpent_threshold {
+            rotation.serpent_threshold = true;
         }
         if let Some(n) = self.pack {
             if !(1..=pricer_core::rotation::PACK_MAX).contains(&n) {
@@ -683,6 +692,120 @@ pub fn report(rotation: &Rotation, worked: &RotationWorked) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pricer_core::ask::rotation::RotationAsk;
+    use pricer_core::pack_layout::{Layout, Preset};
+    use pricer_core::rotation::{Enemy, Opener};
+
+    /// The rotation a command line's options come to.
+    fn read_back(line: Vec<String>) -> Rotation {
+        use clap::Parser;
+        // As big a stack as the program has: a test's thread has less.
+        std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn(move || {
+                let Some(crate::Command::Rotation {
+                    step,
+                    name,
+                    filler,
+                    filler_unpoisoned,
+                    wait,
+                    pack,
+                    layout,
+                    no_triggers,
+                    serpent_targets,
+                    serpent_threshold,
+                    kills,
+                    tough,
+                    enemy,
+                    fight,
+                    opener,
+                    ..
+                }) = crate::Cli::try_parse_from(line).unwrap().command
+                else {
+                    panic!("another command");
+                };
+                let mut rotation = Rotation {
+                    name: name.unwrap(),
+                    steps: step.iter().map(|s| Step::parse(s).unwrap()).collect(),
+                    ..Rotation::default()
+                };
+                Overrides {
+                    filler,
+                    filler_unpoisoned,
+                    wait,
+                    pack,
+                    layout,
+                    no_triggers,
+                    serpent_targets,
+                    serpent_threshold,
+                    kills,
+                    tough,
+                    enemy,
+                    fight,
+                    opener,
+                }
+                .apply(&mut rotation)
+                .unwrap();
+                rotation
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    /// What Claude reads of a rotation, given back unchanged, is the same
+    /// rotation: a setting lost on the way would be lost from the player's.
+    #[test]
+    fn a_rotation_survives_being_read_and_given_back() {
+        let step = |s: &str| Step::parse(s).unwrap();
+        let boss = Rotation {
+            name: "Bossing with knives".into(),
+            steps: vec![
+                step("Shroud"),
+                step("Viper Strike+x3+part2+ambush+poisoned+distance=1.5+targets=all"),
+                step(
+                    "Viper's Bite+no-necrotic+not-poisoned+then=enemy Maimed/4+then=hit recently/after2.5",
+                ),
+                step("Pestilent Volley+spread=none+triggered"),
+                step("Cyclone+targets=3+necrotic+spread=2"),
+                step("Bloodstalker+no-effects"),
+            ],
+            enemy: Some(Enemy::Pinnacle),
+            fight: Some(7.5),
+            opener: Some(Opener::parse("Shrapnel Trap x4, Poison Trap x3").unwrap()),
+            layout: Some(Layout {
+                preset: Preset::BossAndAdds,
+                spacing: 1.5,
+            }),
+            filler: Some("Viper's Bite".into()),
+            filler_unpoisoned: Some("Viper Strike".into()),
+            no_triggers: true,
+            serpent_targets: 2,
+            serpent_threshold: true,
+            ..Rotation::default()
+        };
+        let maps = Rotation {
+            name: "Maps".into(),
+            steps: vec![step("Viper Strike")],
+            wait: true,
+            pack: 8,
+            kills: true,
+            enemy_life: Some(5000.0),
+            tough: Some(8.0),
+            ..Rotation::default()
+        };
+        let plain = Rotation {
+            name: "Plain".into(),
+            steps: vec![step("Viper Strike")],
+            ..Rotation::default()
+        };
+        for whole in [boss, maps, plain] {
+            let run = pricer_core::ask::Run::rotation_code(&RotationAsk::of(&whole));
+            let line = std::iter::once("poe2-pricer".to_owned()).chain(run.args);
+            let back = read_back(line.collect());
+            assert_eq!(back, whole);
+        }
+    }
 
     /// Audit (2026-12-18): a kept file that couldn't be read was read as
     /// no rotations and written over, every build's rotations lost. It is
