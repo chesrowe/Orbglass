@@ -54,6 +54,10 @@ pub struct Step {
     pub cost: Option<f64>,
 }
 
+/// Where the crafting chances come from, said beside every one of them.
+pub const ODDS: &str =
+    "The chances are players' estimates (Craft of Exile): the game keeps the real ones secret.";
+
 /// What a person calls an item of the game's `class`: "Rings" is "ring".
 pub fn noun(class: &str) -> String {
     match class {

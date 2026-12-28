@@ -9,7 +9,7 @@ use eframe::egui::{self, Color32, RichText, Ui, vec2};
 use pricer_core::craft::advisor_words::{Picture, in_ten};
 use pricer_core::craft::kit::Kit;
 use pricer_core::craft::making_words as words;
-use pricer_core::craft::{Affix, ModDef, orbs, pool};
+use pricer_core::craft::{Affix, ModDef, orbs, pool, wish};
 
 use super::advisor::{
     GOOD, HEADING, LEFT, SIDE_BY_SIDE, WHITE, boxed, button, caps, picture, right_side, row,
@@ -19,11 +19,8 @@ use super::craft::{self, Craft, item_art};
 use super::panel::{BAD, MUTED, PRICE, money};
 use super::textures::Icons;
 use super::{dropdown, look};
-use crate::craft_maker::{Answer, Buy, LevelBox, Maker, Row};
+use crate::craft_maker::{Answer, Better, Buy, LevelBox, Maker, Row};
 
-/// A new modifier is asked for at this tier or better: good enough to want,
-/// without the price of the very best.
-const USUAL_TIER: usize = 3;
 /// How wide the base search is: its box and the item level fill it.
 const SEARCH: f32 = 330.0;
 
@@ -266,14 +263,13 @@ fn prices(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons) {
     }
 }
 
-/// Buy or make, in a line. Close calls go to buying: making one can take
-/// many times its average.
+/// Buy or make, in a line.
 fn verdict(buy: Option<f64>, make: f64, in_hand: bool) -> (&'static str, Color32) {
-    match buy {
-        None => ("Making it is the only way now", GOOD),
-        Some(buy) if make < buy * 0.8 => ("Making it is cheaper", GOOD),
-        Some(_) if in_hand => ("From here, buying one is cheaper", BAD),
-        Some(_) => ("Buying it is cheaper", BAD),
+    match (Better::of(buy, make), in_hand) {
+        (Better::OnlyMaking, _) => ("Making it is the only way now", GOOD),
+        (Better::Making, _) => ("Making it is cheaper", GOOD),
+        (Better::Buying, true) => ("From here, buying one is cheaper", BAD),
+        (Better::Buying, false) => ("Buying it is cheaper", BAD),
     }
 }
 
@@ -283,13 +279,7 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
     let base_pool = m.base.as_ref().map(|b| kit.pool(b));
     let entries = base_pool.map(|p| kit.entries(&p)).unwrap_or_default();
     // A modifier's tiers, the best first.
-    let tiers = |of: &ModDef| -> Vec<&ModDef> {
-        choices
-            .iter()
-            .copied()
-            .filter(|c| pool::kind(c) == pool::kind(of))
-            .collect()
-    };
+    let tiers = |of: &ModDef| wish::tiers(&choices, of);
     let allowed = m
         .base
         .as_ref()
@@ -397,22 +387,13 @@ fn wanted(ui: &mut Ui, m: &Maker, kit: &Kit, act: &mut Act) {
                         .is_some_and(|r| r.picked)
                     {
                         let mut picks = m.picks.clone();
-                        picks.push(usual(&tiers(k), m.item_level).id.clone());
+                        picks.push(wish::usual(&tiers(k), m.item_level).id.clone());
                         act.picks = Some(picks);
                     }
                 }
             },
         );
     }
-}
-
-/// The tier a new modifier starts at, of its `tiers` (the best first).
-fn usual<'a>(tiers: &[&'a ModDef], item_level: u32) -> &'a ModDef {
-    let can: Vec<&&ModDef> = tiers.iter().filter(|t| t.level <= item_level).collect();
-    can.get(USUAL_TIER - 1)
-        .or(can.last())
-        .copied()
-        .unwrap_or(&tiers[0])
 }
 
 /// The cheapest way as steps, what they may give, what it takes, and the

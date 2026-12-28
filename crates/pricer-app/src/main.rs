@@ -39,6 +39,7 @@ mod long_control;
 mod long_search;
 mod long_start;
 mod loot_filter;
+mod make_item;
 mod maps;
 mod optimize;
 mod passives;
@@ -535,6 +536,35 @@ enum Command {
         /// takes them; `-` for standard input), said in words.
         #[arg(long, value_name = "PATH")]
         changes: Option<PathBuf>,
+    },
+    /// What making an item takes: the cheapest way to the modifiers wanted,
+    /// what it costs on average, half the time and in bad luck, its steps and
+    /// their chances, beside what buying one costs. The Crafting window's
+    /// "Make an item", from the command line. One or two trade searches.
+    /// With a base alone, the modifiers it can have.
+    MakeItem {
+        /// The base by name, such as `Sapphire Ring`.
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["item", "slot"])]
+        base: Option<String>,
+        /// A file with an item's text (`-`: standard input): the one to make
+        /// another of or, with `--want`, the one to work on.
+        #[arg(long, value_name = "PATH", conflicts_with = "slot")]
+        item: Option<PathBuf>,
+        /// The item the character wears in this slot, in place of a text.
+        #[arg(long, value_name = "SLOT")]
+        slot: Option<String>,
+        /// With `--slot`: the build file (default: your character's, else
+        /// the newest).
+        #[arg(long, value_name = "PATH", requires = "slot")]
+        file: Option<PathBuf>,
+        /// The base's item level (default: the item's, or 82).
+        #[arg(long, value_name = "N")]
+        item_level: Option<u32>,
+        /// A modifier it should have, in the game's words, with the roll to
+        /// reach after an equals sign: `fire resistance=30`. Repeat it for
+        /// more.
+        #[arg(long, value_name = "WORDS")]
+        want: Vec<String>,
     },
     /// What an item can take: its rune sockets and room for modifiers, and
     /// whether each rune, orb, essence, bone, omen or reforging material
@@ -1952,6 +1982,26 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 part,
                 words,
                 changes,
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(Command::MakeItem {
+            base,
+            item,
+            slot,
+            file,
+            item_level,
+            want,
+        }) => {
+            make_item::run(make_item::Request {
+                config: load_config(&config_path)?.config,
+                cache_dir: paths.cache_dir.clone(),
+                base,
+                item,
+                slot,
+                file,
+                item_level,
+                want,
             })?;
             Ok(ExitCode::SUCCESS)
         }

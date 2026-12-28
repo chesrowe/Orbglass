@@ -32,6 +32,7 @@ pub mod session;
 pub mod takes;
 pub mod uniques;
 pub mod vaal;
+pub mod wish;
 
 use serde::{Deserialize, Serialize};
 

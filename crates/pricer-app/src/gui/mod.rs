@@ -88,7 +88,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
 use crate::clip_watch::ClipWatch;
-use crate::craft_advisor::Advisor;
+use crate::craft_advisor::{Advisor, Refused};
 use crate::craft_maker::Maker;
 use crate::paths::Paths;
 pub use harness::Harness;
@@ -1376,7 +1376,7 @@ impl App {
                 self.show_entry(tab);
             }
             ToUi::CraftCosts { tab, result } => {
-                let result = result.map_err(|e| advisor::refused(&e));
+                let result = result.map_err(|e| Refused::from(&e));
                 if tab == menu::Entry::Making {
                     self.maker.costs_answered(result);
                 } else {
@@ -1389,12 +1389,12 @@ impl App {
                 result,
             } => self
                 .maker
-                .price_answered(n, result.map_err(|e| advisor::refused(&e))),
+                .price_answered(n, result.map_err(|e| Refused::from(&e))),
             ToUi::CraftWorth { n, result, .. } => self.advisor.price_answered(
                 n,
                 result
                     .map(|w| w.map(|w| advisor::worth(&w)))
-                    .map_err(|e| advisor::refused(&e)),
+                    .map_err(|e| Refused::from(&e)),
             ),
             ToUi::CraftPrice { n, result } => self.craft.priced(
                 n,

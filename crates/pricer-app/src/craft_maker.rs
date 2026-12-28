@@ -28,7 +28,7 @@ use pricer_core::price::{Money, Rates};
 use pricer_core::shop::Worth;
 use pricer_core::{ParsedItem, craft::pool};
 
-use crate::craft_advisor::{Ask, DOWN_WAIT, FRESH, Follow, Priced, Refused, shown};
+use crate::craft_advisor::{Ask, DOWN_WAIT, FRESH, Follow, Priced, Refused, Reply, shown};
 
 /// Bases are bought at the endgame's usual level when the player names none.
 const LEVEL: u32 = 82;
@@ -200,6 +200,26 @@ pub enum Buy {
     Found(Option<f64>),
 }
 
+/// Whether to buy one or to make it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Better {
+    /// Nobody sells one.
+    OnlyMaking,
+    Making,
+    Buying,
+}
+
+impl Better {
+    /// Close calls go to buying: making one can take many times its average.
+    pub fn of(buy: Option<f64>, make: f64) -> Better {
+        match buy {
+            None => Better::OnlyMaking,
+            Some(buy) if make < buy * 0.8 => Better::Making,
+            Some(_) => Better::Buying,
+        }
+    }
+}
+
 pub struct Maker {
     /// Its tab is on screen.
     pub open: bool,
@@ -223,7 +243,7 @@ pub struct Maker {
     /// another item can be brought before the answer comes.
     costs_asked: Option<String>,
     /// What a Normal base costs, once the trade site has said.
-    base_cost: Option<f64>,
+    pub base_cost: Option<f64>,
     base_asked: Option<u64>,
     pub buy: Buy,
     known: Known,
@@ -233,6 +253,12 @@ pub struct Maker {
     count: u64,
     not_before: Option<Instant>,
     pause: Duration,
+    /// The sums aren't begun yet, and the trade site is asked meanwhile: for
+    /// who can show nothing until all of it is known (`make-item`). The
+    /// window never sets it: its steps show while the prices come, and the
+    /// sums, up to most of a minute, run again if the base's price changes
+    /// them.
+    pub hold: bool,
     pub note: Option<String>,
     plans: Option<Arc<Plans>>,
     stale: bool,
@@ -266,6 +292,7 @@ impl Maker {
             count: 0,
             not_before: None,
             pause,
+            hold: false,
             note: None,
             plans: None,
             stale: false,
@@ -305,6 +332,7 @@ impl Maker {
             not_before: wait,
             costs_asked,
             count: self.count,
+            hold: self.hold,
             ..Maker::new(pause)
         };
     }
@@ -449,6 +477,9 @@ impl Maker {
             });
             return;
         }
+        if self.hold {
+            return;
+        }
         let q = Question {
             goal,
             hand: self.hand.clone(),
@@ -558,7 +589,10 @@ impl Maker {
             return None;
         }
         // One search at a time, and nothing is out while the sums run either.
-        if self.base_asked.is_some() || matches!(self.buy, Buy::Asking(_)) || self.working() {
+        if self.base_asked.is_some()
+            || matches!(self.buy, Buy::Asking(_))
+            || (self.working() && !self.hold)
+        {
             return None;
         }
         let goal = self.goal(kit)?;
@@ -667,6 +701,14 @@ impl Maker {
             if let Some(w) = self.wanted() {
                 self.known.bought.insert(w, (cost, Instant::now()));
             }
+        }
+    }
+
+    /// The network's answer to what [`Maker::ask`] asked.
+    pub fn answered(&mut self, reply: Reply) {
+        match reply {
+            Reply::Costs(r) => self.costs_answered(r.map_err(|e| Refused::from(&e))),
+            Reply::Worth(n, r) => self.price_answered(n, r.map_err(|e| Refused::from(&e))),
         }
     }
 
