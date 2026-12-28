@@ -268,7 +268,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
 - [ ] Fold two windows and stack their bars low on the screen. Open each
       out and fold it again, then close and open each: the bars are where
       they were left. (Harness, `window_fold_place`, for one window.)
-- [ ] Ask Claude opens where it was last left, also after a restart
+- [ ] The Orbglass Agent window opens where it was last left, also after a restart
       (`ask_window_x`/`_y`).
 - [ ] The menu button is the app's logo on the game's square button
       (`icon-button` in `ui_art.txt`): brighter hovered or while its list is
@@ -2234,7 +2234,7 @@ Its list is a tab of Progress, beside the Road to 100.
       the game, "Travel to hideout" works, and the item, once bought and
       imported, gains about what the note said.
 
-### Ask Claude
+### Orbglass Agent
 
 The harness scripts `ask`, `ask_changes`, `ask_links`, `ask_listing`,
 `ask_rotation`, `ask_rules` and `ask_travel` run the window against a stand-in
@@ -2266,7 +2266,7 @@ Claude. What needs a person, and a real key (it costs money):
       in the Skill rotation tab. Then "my bosses last 8 seconds": it changes that
       one and leaves the rest of it as it was.
 - [ ] Copy an item in the game (Ctrl+Alt+C) and paste it into the question: it
-      becomes its name, and Claude's answer is about that item. A long text
+      becomes its name, and the agent's answer is about that item. A long text
       pasted there scrolls in its box, with the wheel too.
 - [ ] Typing in the window over the game, Enter to send, and clicking back into
       the game all work.

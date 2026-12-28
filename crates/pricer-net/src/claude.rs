@@ -102,20 +102,20 @@ pub enum ClaudeError {
         "Your API key isn't allowed to use this model. Try the other one, or check the key's workspace."
     )]
     NotAllowed,
-    #[error("Claude is busy right now. Try again in a minute.")]
+    #[error("The agent is busy right now. Try again in a minute.")]
     Busy,
     #[error("You've reached your Anthropic account's limit for now. Try again in a few minutes.")]
     Limited,
     #[error("Couldn't reach Anthropic. Check your internet connection and try again.")]
     Offline,
-    #[error("Claude can't help with that one. Try asking it another way.")]
+    #[error("The agent can't help with that one. Try asking it another way.")]
     Refused,
     #[error("This chat has got too long. Start a new one.")]
     TooLong,
     #[error("The answer got too long and was cut off. Try a smaller question.")]
     CutOff,
     #[error(
-        "This is taking a lot of steps. Press Try again to let Claude carry on, or ask something smaller."
+        "This is taking a lot of steps. Press Try again to let the agent carry on, or ask something smaller."
     )]
     ManySteps,
     /// Never shown: [`Claude::answer`] goes on without the web.

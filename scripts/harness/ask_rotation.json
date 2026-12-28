@@ -1,5 +1,5 @@
 {
-  "about": "\"Ask Claude\" setting up skill rotations on the fixture build: one is shown with its damage and added on Yes, the build's rotations are read, one with a skill the build lacks never reaches the player, and a changed one with every setting takes the old one's place.",
+  "about": "\"Orbglass Agent\" setting up skill rotations on the fixture build: one is shown with its damage and added on Yes, the build's rotations are read, one with a skill the build lacks never reaches the player, and a changed one with every setting takes the old one's place.",
   "needs": ["pob"],
   "steps": [
     "ask",

@@ -6,6 +6,9 @@ loses anything: the folders (`paths.rs` says why), the cargo binary, the
 `POE2_PRICER_*` variables, and the loot filter's default file name (players have
 picked that file in the game). The updater finds a release's exe by its ending,
 `-windows-x64.exe`; never change that.
+The chat with Claude is the "Orbglass Agent" to a player (Ches, 2026-12-28; "Ask
+Claude" before; `ask::NAME`), `ask` in the code. Text calls it "the agent", and names
+Claude only where the player should know who answers and who they pay.
 
 A Windows price-check overlay for Path of Exile 2, in Rust. A hotkey copies
 the item under the cursor (the game's own Ctrl+Alt+C), the app parses it and
@@ -78,7 +81,7 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    in, and the user chose on 2026-12-16 that these go signed in, as PoB's
    own Trader's do. Never to a stand-in. Everything else (price checks'
    searches and fetches, the exchange) stays anonymous.
-   "Ask Claude" uses the user's own Anthropic API key (each friend's their
+   The Orbglass Agent uses the user's own Anthropic API key (each friend's their
    own, Ches 2026-12-26): kept with DPAPI in `claude.dat`, never in the
    config, a log, a test, a fixture or a bug report, sent only to
    Anthropic, and never handed to the tools' processes. Claude gets only
@@ -177,7 +180,7 @@ crates/
     kalguuran.rs                       the Market's Kalguuran gems: the search, the price, which is
                                        due, the kept scan (gui/gem_scan.rs looks one up a minute)
     alerts.rs                          price-move alerts on favourites
-    ask/                               "Ask Claude": instructions.md (what Claude is told; frozen,
+    ask/                               "Orbglass Agent": instructions.md (what Claude is told; frozen,
                                        so it stays cached), game-rules.md (the game's rules it got
                                        wrong and no tool checks: when a player catches another, put it
                                        in the rulebook, item_rules.rs, or if it can't go there yet, a line
@@ -314,7 +317,7 @@ crates/
     loot_filter.rs                     the loot filter written to the game's folder; `loot-filter`
     exceptional_scan.rs                exceptional bases' prices: MrW's or our own slow weekly
                                        scan (one search a minute), which to use, when to sweep
-    ask.rs                             "Ask Claude"'s tools, run as the app's own commands in
+    ask.rs                             the Orbglass Agent's tools, run as the app's own commands in
                                        processes of their own; `ask`
     build_part.rs                      `build-part`: one part of the build as JSON (skills, items,
                                        stats, passives, configuration), for agents and the chat
@@ -465,7 +468,7 @@ crates/
                                        dropdown.rs: long drop-down lists with a search box;
                                        phone.rs: the phone page kept up, its presses, its
                                        section of the Settings (Tailscale, adding a phone);
-                                       ask.rs: the Ask Claude window (the key's screen, the
+                                       ask.rs: the Orbglass Agent window (the key's screen, the
                                        chat, the boxes that ask before a change or a report);
                                        menu.rs: the floating
                                        menu button and its list of windows; trader.rs:
@@ -638,7 +641,7 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   to use instead of the played character's. `POE2_PRICER_POB_RAW_URL` points the app's PoB copy at a stand-in
   raw.githubusercontent.com; `POE2_PRICER_LOGIN_URL` points a "live" harness
   run's login window at a stand-in login page (ignored outside one);
-  `POE2_PRICER_CLAUDE_URL` points Ask Claude at a stand-in Claude
+  `POE2_PRICER_CLAUDE_URL` points the Orbglass Agent at a stand-in Claude
   (`mock_claude.py`, served at `/claude`), `POE2_PRICER_REPORT_URL` its bug
   reports at a stand-in relay (`/report`);
   `POE2_PRICER_SHARE_URL` points Share at a

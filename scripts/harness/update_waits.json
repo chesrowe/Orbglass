@@ -1,5 +1,5 @@
 {
-  "about": "An installed update restarts the app by itself only when that loses nothing. A boss being timed with the hourglass and an answer Claude is still writing both go on with every window closed, so the update has to wait for them (audit of 2026-12-26: it didn't, and the fight's time or the paid-for answer was gone).",
+  "about": "An installed update restarts the app by itself only when that loses nothing. A boss being timed with the hourglass and an answer the Orbglass Agent is still writing both go on with every window closed, so the update has to wait for them (audit of 2026-12-26: it didn't, and the fight's time or the paid-for answer was gone).",
   "config": "omen_reminders = false",
   "steps": [
     "boss_times",
@@ -19,7 +19,7 @@
     {"click": {"role": "MultilineTextInput", "nth": 0}},
     {"type": "slowly please"},
     {"key": "Enter"},
-    {"expect_state": {"path": "/update_waits_for", "equals": "Claude's answer"}},
+    {"expect_state": {"path": "/update_waits_for", "equals": "the agent's answer"}},
     {"wait_for": "Stop"},
     {"click": "Stop"},
     {"expect_state": {"path": "/ask/running", "equals": false}},

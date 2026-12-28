@@ -516,7 +516,7 @@ impl App {
         }
     }
 
-    /// The "Ask Claude" window, while open (in the panel for a harness
+    /// The "Orbglass Agent" window, while open (in the panel for a harness
     /// run): what its answer says is taken in, and what the player agreed to
     /// there done, whether it is open or not.
     pub(super) fn show_ask(&mut self, ctx: &egui::Context) {
@@ -590,7 +590,7 @@ impl App {
             .keep(open, ask::WINDOW_TITLE, saved, None, (0, 0));
         if let Some([x, y, w, h]) = kept {
             self.note_run_place(ask::WINDOW_TITLE, [x, y, w, h]);
-            self.change_config("where the Ask Claude window is", |c| {
+            self.change_config("where the Orbglass Agent window is", |c| {
                 c.ask_window_x = x;
                 c.ask_window_y = y;
                 c.ask_window_width = w;

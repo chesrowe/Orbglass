@@ -1,5 +1,5 @@
 {
-  "about": "An upgrade \"Ask Claude\" found for the character is a link to that very listing: pointing at it shows what it is worth to this character, and a click looks its page up on the trade site and opens it. What the character wears is a link to the Items tab.",
+  "about": "An upgrade \"Orbglass Agent\" found for the character is a link to that very listing: pointing at it shows what it is worth to this character, and a click looks its page up on the trade site and opens it. What the character wears is a link to the Items tab.",
   "needs": ["pob"],
   "steps": [
     "ask",
