@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::*;
 
 /// The running totals at a cycle's end.
+#[derive(Clone)]
 pub(super) struct Mark {
     pub(super) hits: Vec<f64>,
     pub(super) pack_hits: Vec<f64>,
@@ -24,6 +25,68 @@ pub(super) struct Mark {
 }
 
 impl Mark {
+    /// All the damage to the main target.
+    fn on_main(&self) -> f64 {
+        self.hits.iter().sum::<f64>() + self.ailments.iter().sum::<f64>()
+    }
+
+    /// The totals as a boss with `life` died of them: what one burst dealt
+    /// past the last of its life isn't damage done to it, so every part of
+    /// the main target's is cut alike. Without it a build that kills with
+    /// one big hit would read as more damage per second than the life it
+    /// took over the time that took.
+    fn killing(mut self, life: f64) -> Mark {
+        let dealt = self.on_main();
+        if dealt <= life || dealt <= 0.0 {
+            return self;
+        }
+        let kept = life / dealt;
+        // The pack's totals have the main target's in them.
+        for (pack, main) in [
+            (&mut self.pack_hits, &mut self.hits),
+            (&mut self.pack_ailments, &mut self.ailments),
+        ] {
+            for (pack, main) in pack.iter_mut().zip(main) {
+                *pack -= *main * (1.0 - kept);
+                *main *= kept;
+            }
+        }
+        self.kinds.values_mut().for_each(|d| *d *= kept);
+        self
+    }
+
+    /// The totals `times` as much later again as this is after `before`,
+    /// had it gone on as it did between the two.
+    fn going_on(&self, before: &Mark, times: f64) -> Mark {
+        let on = |now: f64, was: f64| now + (now - was) * times;
+        let each = |of: fn(&Mark) -> &Vec<f64>| -> Vec<f64> {
+            of(self)
+                .iter()
+                .zip(of(before))
+                .map(|(n, w)| on(*n, *w))
+                .collect()
+        };
+        Mark {
+            hits: each(|m| &m.hits),
+            pack_hits: each(|m| &m.pack_hits),
+            pack_ailments: each(|m| &m.pack_ailments),
+            ailments: each(|m| &m.ailments),
+            kinds: self
+                .kinds
+                .iter()
+                .map(|(k, n)| {
+                    let was = before.kinds.get(k).copied().unwrap_or(0.0);
+                    (k.clone(), on(*n, was))
+                })
+                .collect(),
+            uses: each(|m| &m.uses),
+            landed: each(|m| &m.landed),
+            poisoned: each(|m| &m.poisoned),
+            waited: on(self.waited, before.waited),
+            killed: on(self.killed, before.killed),
+        }
+    }
+
     /// The mean of `marks` (of one play-out, so all of the same steps).
     /// Every total here is a sum, so the mean of the marks over the mean
     /// of their times is the damage of all those fights over all their
@@ -64,6 +127,10 @@ pub(super) enum Length {
     /// A fight of about so many seconds from its very start
     /// ([`Rotation::fight`]): the damage dealt by its end, over its time.
     Fight(f64),
+    /// A fight from its very start until the main target has taken about so
+    /// much damage ([`Rotation::boss_life`]): its life, over the time that
+    /// took.
+    Boss(f64),
 }
 
 /// How far from its length a fight's ends are spread, as a share of it.
@@ -77,13 +144,66 @@ const FIGHT_SPREAD: f64 = 0.25;
 /// them cost next to nothing.
 const FIGHT_ENDS: usize = 21;
 
-/// When a fight of about `seconds` ends: every time it's looked at, the
-/// soonest first, `seconds` their mean.
-fn fight_ends(seconds: f64) -> Vec<f64> {
+/// When a fight of about `about` ends: every time (or every life of the
+/// boss, [`Length::Boss`]) it's looked at, the soonest first, `about` their
+/// mean.
+fn fight_ends(about: f64) -> Vec<f64> {
     let last = (FIGHT_ENDS - 1) as f64;
     (0..FIGHT_ENDS)
-        .map(|k| seconds * (1.0 - FIGHT_SPREAD + 2.0 * FIGHT_SPREAD * k as f64 / last))
+        .map(|k| about * (1.0 - FIGHT_SPREAD + 2.0 * FIGHT_SPREAD * k as f64 / last))
         .collect()
+}
+
+/// The longest a fight against a boss with a life is played out. One that
+/// lives longer is reckoned from how fast it was losing life by then (over
+/// the second half): everything has long built up, and playing every fight
+/// to its end would let one weak build of the thousands the optimizer tries
+/// cost minutes.
+const BOSS_PLAYED: f64 = 120.0;
+
+/// The soonest a boss counts as dead. Traps set before it wakes can kill a
+/// weak one the moment it does, and damage over no time at all would rank
+/// that build above any other by any amount.
+const BOSS_SOONEST: f64 = 1.0;
+
+/// The seconds a boss counts as living when it loses no life any more: a
+/// number, as what's over it must be one, that no real fight comes near.
+pub(super) const BOSS_NEVER: f64 = 1e6;
+
+/// How a boss with each of the lives died: the mean of the times and of the
+/// totals ([`Play::at_deaths`]).
+struct Died {
+    seconds: f64,
+    mark: Mark,
+}
+
+/// The fights against a boss of each of the lives as one. `deaths`: those
+/// that ended in the play-out. `alive`: the lives still to come when it was
+/// stopped, `looks` the totals half way and at that end. None when the
+/// play-out never got that far (nothing takes any time).
+fn boss_died(deaths: &mut Vec<(f64, Mark)>, alive: &[f64], looks: &[Mark]) -> Option<Died> {
+    if !alive.is_empty() {
+        let [half, end] = looks else {
+            return None;
+        };
+        let taken = end.on_main();
+        let gained = taken - half.on_main();
+        for life in alive {
+            deaths.push(if gained > taken * 1e-6 {
+                // So many more halves like the last one.
+                let more = (life - taken) / gained;
+                let at = BOSS_PLAYED + more * BOSS_PLAYED / 2.0;
+                (at, end.going_on(half, more))
+            } else {
+                (BOSS_NEVER, end.clone())
+            });
+        }
+    }
+    let (times, marks): (Vec<f64>, Vec<Mark>) = std::mem::take(deaths).into_iter().unzip();
+    Some(Died {
+        seconds: times.iter().sum::<f64>() / times.len().max(1) as f64,
+        mark: Mark::average(&marks)?,
+    })
 }
 
 /// A use under way in a fight: when it began, how long it takes and what
@@ -253,6 +373,13 @@ pub(super) struct Play<'a> {
     /// one), the soonest first, and the totals at those that have been.
     pub(super) ends: std::collections::VecDeque<f64>,
     pub(super) at_ends: Vec<Mark>,
+    /// The lives of the boss still to be taken ([`Length::Boss`]; empty
+    /// without one), the least first, and when it died with each of those
+    /// that have been, with the totals then. The boss doesn't really die:
+    /// one play-out serves every life, as nothing in it depends on how much
+    /// the boss has left.
+    pub(super) lives: std::collections::VecDeque<f64>,
+    pub(super) at_deaths: Vec<(f64, Mark)>,
     /// The use whose time is passing, while a fight's ends are to come.
     pub(super) under_way: Option<UnderWay>,
     /// Since when a wait for a cooldown has been passing (none: no wait
@@ -344,9 +471,16 @@ impl<'a> Play<'a> {
             ending_stealth: false,
             ends: match length {
                 Length::Fight(seconds) => fight_ends(seconds).into(),
+                // Only looked at for a boss still alive ([`boss_died`]).
+                Length::Boss(_) => vec![BOSS_PLAYED / 2.0, BOSS_PLAYED].into(),
                 Length::Settled(_) => Default::default(),
             },
             at_ends: Vec::new(),
+            lives: match length {
+                Length::Boss(life) => fight_ends(life).into(),
+                _ => Default::default(),
+            },
+            at_deaths: Vec::new(),
             under_way: None,
             waiting_since: None,
             opener_notes: Vec::new(),
@@ -499,12 +633,64 @@ impl<'a> Play<'a> {
         let mut at = from;
         while let Some(end) = self.ends.front().copied().filter(|&e| e <= until) {
             self.ends.pop_front();
-            self.ailments(at, end);
+            self.wear_down(at, end);
             at = at.max(end);
             let mark = self.mark_at(end);
             self.at_ends.push(mark);
         }
+        self.wear_down(at, until);
+    }
+
+    /// The enemies' ailments from `from` to `until`, the totals taken down
+    /// whenever the boss has lost one of its lives on the way. Its damage
+    /// taken goes up in straight lines (between two changes of its ailments,
+    /// a use's hits spread over the use as [`Play::mark_at`] has them), so
+    /// the moment is exact.
+    fn wear_down(&mut self, from: f64, until: f64) {
+        // Not for a use that takes no time: one can be in the middle of
+        // another, whose hits have landed but aren't spread out yet.
+        if until <= from {
+            return self.ailments(from, until);
+        }
+        let mut at = from;
+        while let Some(&life) = self.lives.front() {
+            let left = life - self.boss_taken(at);
+            if left > 0.0 {
+                if at >= until {
+                    break;
+                }
+                let (steady, ailments) = self.enemies[0].steady(at, until);
+                let rate = ailments
+                    + self
+                        .under_way
+                        .as_ref()
+                        .map_or(0.0, |u| u.hits.iter().sum::<f64>() / u.takes);
+                let dies = at + left / rate;
+                // (`rate` 0: never, which infinity says.)
+                if dies > steady {
+                    self.ailments(at, steady);
+                    at = steady;
+                    continue;
+                }
+                self.ailments(at, dies);
+                at = dies;
+            }
+            // Reached, or passed by a burst that lands all at once.
+            self.lives.pop_front();
+            let mark = self.mark_at(at).killing(life);
+            self.at_deaths.push((at.max(BOSS_SOONEST), mark));
+        }
         self.ailments(at, until);
+    }
+
+    /// The damage the boss has taken by `at`: [`Mark::on_main`] of
+    /// [`Play::mark_at`], without making the whole mark (it's asked for at
+    /// every change of the ailments). For an enemy that never dies.
+    fn boss_taken(&self, at: f64) -> f64 {
+        let to_come = self.under_way.as_ref().map_or(0.0, |u| {
+            u.hits.iter().sum::<f64>() * (1.0 - ((at - u.since) / u.takes).clamp(0.0, 1.0))
+        });
+        self.hits.iter().sum::<f64>() + self.enemies[0].by_step.iter().sum::<f64>() - to_come
     }
 
     /// The enemies' ailments alone, from `from` to `until`. Watched, that
@@ -812,7 +998,8 @@ impl<'a> Play<'a> {
         let now = self.now;
         // The totals before it, to know what its own hits came to: only a
         // fight asks ([`Play::mark_at`]), so nothing is copied otherwise.
-        let before = (!self.ends.is_empty()).then(|| (self.hits.clone(), self.pack_hits.clone()));
+        let fight = !self.ends.is_empty() || !self.lives.is_empty();
+        let before = fight.then(|| (self.hits.clone(), self.pack_hits.clone()));
         self.uses_made += 1;
         let (settings, poisoned) = self.settings_for(i, now, None);
         let ambushing = settings.get(AMBUSHING) == Some(&serde_json::Value::Bool(true));
@@ -1572,6 +1759,8 @@ pub(super) fn simulate_enemies(
     // skill that takes: its numbers are read at those ends, not by cycles.
     let goes_on = |play: &Play, cycles: usize| match length {
         Length::Fight(_) => !play.ends.is_empty() && cycles < 100_000,
+        // Until it's dead with the most life, or has lived too long.
+        Length::Boss(_) => !play.lives.is_empty() && !play.ends.is_empty() && cycles < 100_000,
         Length::Settled(seconds) => {
             (cycles < 6 || play.now < seconds || tough_pending(play)) && cycles < 1000
         }
@@ -1615,6 +1804,8 @@ pub(super) fn simulate_enemies(
     // `measured` cycles long.
     let settled = cycles / 2;
     let at_ends = Mark::average(&play.at_ends).filter(|_| play.ends.is_empty());
+    let mut deaths = std::mem::take(&mut play.at_deaths);
+    let died = boss_died(&mut deaths, play.lives.make_contiguous(), &play.at_ends);
     let (began, ended, from, span) = match length {
         Length::Settled(_) => (
             &marks[settled],
@@ -1628,13 +1819,18 @@ pub(super) fn simulate_enemies(
             Some(ended) => (&marks[0], ended, 0.0, seconds),
             None => return Err("the rotation takes no time".into()),
         },
+        // The same, as long as it took.
+        Length::Boss(_) => match &died {
+            Some(died) => (&marks[0], &died.mark, 0.0, died.seconds),
+            None => return Err("the rotation takes no time".into()),
+        },
     };
     if span <= 0.0 {
         return Err("the rotation takes no time".into());
     }
     let measured = match length {
         Length::Settled(_) => (cycles - settled) as f64,
-        Length::Fight(_) => span * cycles as f64 / cycle_starts[cycles],
+        Length::Fight(_) | Length::Boss(_) => span * cycles as f64 / cycle_starts[cycles],
     };
     let Mark {
         hits: h1,
@@ -1670,8 +1866,12 @@ pub(super) fn simulate_enemies(
         fight: match length {
             Length::Fight(seconds) => Some(FightResult {
                 seconds,
-                long_dps: None,
-                no_opener_dps: None,
+                ..FightResult::default()
+            }),
+            Length::Boss(life) => Some(FightResult {
+                seconds: span,
+                life: Some(life),
+                ..FightResult::default()
             }),
             Length::Settled(_) => None,
         },
@@ -1853,8 +2053,62 @@ pub(super) fn simulate_enemies(
 impl Rotation {
     /// How long it's played out when its enemies never die.
     fn length(&self) -> Length {
-        self.fight_given()
-            .map_or(Length::Settled(SETTLED), Length::Fight)
+        Length::of(self.boss_fight())
+    }
+
+    /// The life of a boss that dies to this rotation in the seconds it says
+    /// ([`Rotation::fight`]), by PoB's numbers `known`: what the player means
+    /// by "my bosses take about 10 seconds now". None when it has a life
+    /// already, or no such length, or does no damage.
+    ///
+    /// Found by trying: the damage dealt by then is close, but the fights a
+    /// quarter easier and a quarter harder aren't a quarter shorter and
+    /// longer while damage builds up, and the player should see the time
+    /// they gave.
+    pub fn life_by_its_length(&self, played: &Played, known: &[StepAnswer]) -> Option<f64> {
+        let Some(BossFight::Seconds(seconds)) = self.boss_fight() else {
+            return None;
+        };
+        let by_then = simulate_rotation(self, played, known).ok()?;
+        let mut boss = self.clone();
+        let mut life = by_then.dps * seconds;
+        for _ in 0..8 {
+            if !(life > 0.0 && life.is_finite()) {
+                return None;
+            }
+            boss.boss_life = Some(life);
+            let takes = simulate_rotation(&boss, played, known).ok()?.fight?.seconds;
+            // Never more than a doubling a time: damage that comes all at
+            // once at the start leaves the time far from the life.
+            let off = (seconds / takes).clamp(0.5, 2.0);
+            if (off - 1.0).abs() < 1e-3 {
+                break;
+            }
+            life *= off;
+        }
+        Some(round_life(life))
+    }
+
+    /// The rotation against a boss with a life: this one, its length made
+    /// one by the build PoB's numbers `known` are of
+    /// ([`Rotation::life_by_its_length`]). Everything that compares builds
+    /// makes it so once, on the build as it is, before it tries another: a
+    /// length kept in seconds would give the stronger build the tougher boss.
+    pub fn against_its_boss(&self, played: &Played, known: &[StepAnswer]) -> Rotation {
+        Rotation {
+            boss_life: self.life_by_its_length(played, known).or(self.boss_life),
+            ..self.clone()
+        }
+    }
+}
+
+impl Length {
+    fn of(fight: Option<BossFight>) -> Length {
+        match fight {
+            None => Length::Settled(SETTLED),
+            Some(BossFight::Seconds(s)) => Length::Fight(s),
+            Some(BossFight::Life(l)) => Length::Boss(l),
+        }
     }
 }
 
@@ -1865,12 +2119,12 @@ pub(super) fn step_key(step: &Step) -> String {
 
 /// Each step's skill used alone, over and over: its damage per second as
 /// the same timeline has it, to set beside the rotation's: over the same
-/// `fight` when the rotation has one ([`Rotation::fight_given`]).
+/// `fight` when the rotation has one ([`Rotation::boss_fight`]).
 pub fn alone(
     steps: &[Step],
     numbers: &[StepAnswer],
     layout: Layout,
-    fight: Option<f64>,
+    fight: Option<BossFight>,
 ) -> Vec<(String, f64, f64)> {
     let mut out: Vec<(String, f64, f64)> = Vec::new();
     for (step, answer) in steps.iter().zip(numbers) {
@@ -1898,7 +2152,7 @@ pub fn alone(
             None,
             None,
             None,
-            fight.map_or(Length::Settled(SETTLED), Length::Fight),
+            Length::of(fight),
             &[],
         ) {
             out.push((step.skill.clone(), r.dps, r.pack_dps));

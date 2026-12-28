@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::pack_layout::Preset;
-use crate::rotation::{Enemy, Kept, Rotation, Step};
+use crate::rotation::{BossFight, Enemy, Kept, Rotation, Step};
 
 /// A rotation as Claude reads and writes it. Every setting left out is as a
 /// new rotation in the Skill rotation tab has it.
@@ -26,6 +26,10 @@ pub struct RotationAsk {
     pub steps: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enemy: Option<Enemy>,
+    /// The boss's life ([`Rotation::boss_life`]), or how long it takes to
+    /// die now, which the app works the life out from: never both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boss_life: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fight_seconds: Option<f64>,
     /// As [`crate::pack_layout::Layout::parse`] reads it.
@@ -67,7 +71,8 @@ impl RotationAsk {
             name: Some(r.shown_name()),
             steps: r.steps.iter().map(Step::spec).collect(),
             enemy: r.enemy,
-            fight_seconds: r.fight,
+            boss_life: r.boss_life,
+            fight_seconds: r.fight.filter(|_| r.boss_life.is_none()),
             pack: (layout.is_none() && r.pack() > 1).then(|| r.pack()),
             layout,
             filler: r.filler.clone().filter(|_| !r.wait),
@@ -100,6 +105,7 @@ impl RotationAsk {
                 self.name.as_ref().and_then(|v| arg("name", v)),
                 self.enemy.and_then(|v| arg("enemy", v.name())),
                 self.fight_seconds.and_then(|v| arg("fight", v)),
+                self.boss_life.and_then(|v| arg("boss-life", v)),
                 self.layout.as_ref().and_then(|v| arg("layout", v)),
                 self.pack.and_then(|v| arg("pack", v)),
                 self.filler.as_ref().and_then(|v| arg("filler", v)),
@@ -138,13 +144,14 @@ impl RotationAsk {
                 "enum": Enemy::ALL.map(Enemy::name),
                 "description": "What it is used on. Left out: as the build's Configuration has it.",
             },
-            "fight_seconds": number("About how many seconds the boss lives (3 to 120), so that slow damage counts only as far as it is dealt by then. Left out: the long run. Counts for nothing when enemies_die."),
+            "fight_seconds": number("About how many seconds the player's bosses take to die now, with the build as it is (3 to 120). The app works out the boss's life from it, once, and every change is then measured against that same boss: a stronger build kills it sooner. Give this when the player knows the time, boss_life when a life is known already; not both. With neither: the long run, a boss that never dies. Counts for nothing when enemies_die."),
+            "boss_life": number("The boss's life. The fight lasts until the rotation has dealt that much, so slow damage counts only as far as it is dealt by then. A rotation you change has it already: leave it as it is unless the player's bosses are tougher or weaker now, or the player asks for a longer fight (more life). It is in the app's own damage, not the number the game would show."),
             "layout": text("Where the enemies stand: boss (one alone), clump (6 close together), loose (8 over 3 m, an ordinary map pack), line (6 in a corridor), adds (a boss and 4 around it). @1.5 after it stretches the gaps. Each skill then reaches what its area reaches. Better than pack."),
             "pack": whole("Instead of layout: how many enemies stand on one spot, 1 to 50, each step reaching as many as its targets= says."),
             "filler": text("The skill used while a step waits for its cooldown: one of the steps' skills. Left out: the last step's."),
             "filler_unpoisoned": text("The skill used instead of the filler while the enemy isn't Poisoned: one of the steps' skills."),
             "wait": yes("Wait out cooldowns, using nothing meanwhile (then no filler)."),
-            "traps_first": text("Traps set before the boss wakes, which cost the fight no time, the first named thrown first: \"Shrapnel Trap x4, Poison Trap x3\". Needs fight_seconds."),
+            "traps_first": text("Traps set before the boss wakes, which cost the fight no time, the first named thrown first: \"Shrapnel Trap x4, Poison Trap x3\". Needs boss_life or fight_seconds."),
             "enemies_die": yes("The enemies die and a fresh pack follows, as in a map. Left out: they never die, as a boss."),
             "enemy_life": number("Each one's life when they die. Left out: a normal monster's."),
             "tough_enemy": number("When they die: the nearest one has this many times the others' life, as a rare among a pack."),
@@ -251,8 +258,14 @@ pub fn settings_words(r: &Rotation) -> Vec<String> {
     if let Some(e) = r.enemy {
         out.push(format!("Against: {}", e.label()));
     }
-    if let Some(s) = r.fight_given() {
-        out.push(format!("The boss lives about {s} seconds"));
+    match r.boss_fight() {
+        Some(BossFight::Life(l)) => {
+            out.push(format!("The boss has {} life", crate::pob::short_number(l)));
+        }
+        Some(BossFight::Seconds(s)) => {
+            out.push(format!("Your bosses die in about {s} seconds now"));
+        }
+        None => {}
     }
     if r.pack() > 1 {
         out.push(match r.layout {
@@ -315,6 +328,7 @@ mod tests {
     fn every_setting_offered_is_read_and_passed_on() {
         let input = json!({
             "name": "Boss", "steps": ["Viper Strike"], "enemy": "pinnacle", "fight_seconds": 12,
+            "boss_life": 20000000,
             "layout": "adds", "pack": 5, "filler": "Viper Strike", "filler_unpoisoned": "Viper Strike",
             "wait": true, "traps_first": "Poison Trap", "enemies_die": true, "enemy_life": 5000,
             "tough_enemy": 8, "no_triggers": true, "serpent_targets": 2, "serpent_needs_heavy_poison": true,
@@ -392,5 +406,18 @@ mod tests {
             ]
         );
         assert!(settings_words(&Rotation::default()).is_empty());
+        let mut boss = Rotation {
+            fight: Some(12.0),
+            ..Rotation::default()
+        };
+        assert_eq!(
+            settings_words(&boss),
+            ["Your bosses die in about 12 seconds now"]
+        );
+        // Its life said once it's known, and that alone given back.
+        boss.boss_life = Some(21.4e6);
+        assert_eq!(settings_words(&boss), ["The boss has 21.4M life"]);
+        let ask = RotationAsk::of(&boss);
+        assert_eq!((ask.boss_life, ask.fight_seconds), (Some(21.4e6), None));
     }
 }

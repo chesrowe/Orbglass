@@ -379,6 +379,8 @@ pub struct RotationChange {
     /// Its DPS is over a boss fight of about so many seconds, said for the
     /// same reason.
     pub fight: Option<f64>,
+    /// The boss's life, said instead where it's known.
+    pub boss_life: Option<f64>,
     /// The rotation's DPS as the build is.
     pub base: f64,
     /// Its DPS with this passive alone changed.
@@ -400,10 +402,11 @@ const WORTH: f64 = 0.05;
 impl RotationChange {
     /// `Skill rotation "Mapping" (enemies die):`
     pub fn heading(&self) -> String {
-        let over = match self.fight {
+        let over = match (self.boss_life, self.fight) {
             _ if self.kills => " (enemies die)".to_owned(),
-            Some(s) => format!(" (a {s:.0} s fight)"),
-            None => String::new(),
+            (Some(l), _) => format!(" ({})", crate::rotation::BossFight::Life(l).words()),
+            (None, Some(s)) => format!(" (a {s:.0} s fight)"),
+            (None, None) => String::new(),
         };
         format!("Skill rotation \"{}\"{over}:", self.name)
     }
@@ -725,6 +728,14 @@ mod tests {
             ..RotationChange::default()
         };
         assert_eq!(boss.heading(), "Skill rotation \"Bossing\" (a 10 s fight):");
+        let known = RotationChange {
+            boss_life: Some(21.4e6),
+            ..boss
+        };
+        assert_eq!(
+            known.heading(),
+            "Skill rotation \"Bossing\" (a boss with 21.4M life):"
+        );
         assert_eq!(
             change.lines(),
             [

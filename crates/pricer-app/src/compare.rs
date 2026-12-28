@@ -29,7 +29,7 @@ use anyhow::{Context, Result};
 use pricer_core::Config;
 use pricer_core::checkup;
 use pricer_core::pob::{CalcBuild, Change, SkillAt, dps_number};
-use pricer_core::rotation::{Rotation, Step};
+use pricer_core::rotation::{BossFight, Rotation, Step};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -118,6 +118,9 @@ pub struct VariantSpec {
     /// As `rotation --fight`: seconds, or `"off"`.
     #[serde(default)]
     pub fight: Option<Value>,
+    /// As `rotation --boss-life`.
+    #[serde(default)]
+    pub boss_life: Option<Value>,
     /// As `rotation --opener`: the traps, `"off"` or `"on"`.
     #[serde(default)]
     pub opener: Option<String>,
@@ -149,6 +152,10 @@ impl VariantSpec {
             }),
             enemy: self.enemy.clone(),
             fight: self.fight.as_ref().map(|v| match v {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            }),
+            boss_life: self.boss_life.as_ref().map(|v| match v {
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             }),
@@ -187,6 +194,7 @@ pub fn parse_variant_arg(arg: &str) -> Result<VariantSpec> {
             tough: None,
             enemy: None,
             fight: None,
+            boss_life: None,
             opener: None,
         },
         Value::Object(mut map) => {
@@ -255,8 +263,11 @@ pub struct RotationOut {
     pub pack_dps: Option<f64>,
     pub first_cycle_dps: Option<f64>,
     pub cycle_seconds: Option<f64>,
-    /// Counted over a fight of about so many seconds (`fight`), and what
-    /// the DPS comes to in the long run instead.
+    /// Against a boss with this life (`boss_life`, or worked out from
+    /// `fight` on the first variant that had it), which takes about so many
+    /// seconds to die; and what the DPS comes to in the long run instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boss_life: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fight_seconds: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -428,11 +439,24 @@ pub fn run(req: Request) -> Result<ExitCode> {
         tough: None,
         enemy: None,
         fight: None,
+        boss_life: None,
         opener: None,
     };
     let all =
         std::iter::once((&base_spec, rotations.clone())).chain(specs.iter().zip(variant_rotations));
-    for (spec, rotation) in all {
+    // The bosses given by how long they take to die, each with the life it
+    // came to on the first variant that fought it (the base, mostly): worked
+    // out anew for each, a stronger variant would be given a tougher boss.
+    let mut bosses: Vec<(f64, f64)> = Vec::new();
+    for (spec, mut rotation) in all {
+        let length = rotation.as_ref().and_then(|r| match r.boss_fight() {
+            Some(BossFight::Seconds(s)) => Some(s),
+            _ => None,
+        });
+        let known = length.and_then(|s| bosses.iter().find(|(l, _)| *l == s));
+        if let (Some(r), Some((_, life))) = (&mut rotation, known) {
+            r.boss_life = Some(*life);
+        }
         // A helper that stopped (PoB crashed on the last variant) is
         // started again: one bad variant mustn't sink the rest.
         if !calc.alive() {
@@ -455,6 +479,11 @@ pub fn run(req: Request) -> Result<ExitCode> {
                 ..VariantOut::default()
             },
         };
+        if let (Some(length), None) = (length, known)
+            && let Some(life) = out.rotation.as_ref().and_then(|r| r.boss_life)
+        {
+            bosses.push((length, life));
+        }
         if req.rules && out.error.is_none() {
             // The very build just worked out: its edits aren't saved, so
             // this doesn't read the file again.
@@ -629,6 +658,7 @@ fn work_variant(
                     pack_dps: Some(res.pack_dps),
                     first_cycle_dps: Some(res.first_cycle_dps),
                     cycle_seconds: Some(res.cycle_seconds),
+                    boss_life: res.fight.and_then(|f| f.life),
                     fight_seconds: res.fight.map(|f| f.seconds),
                     long_dps: res.fight.and_then(|f| f.long_dps),
                     no_opener_dps: res.fight.and_then(|f| f.no_opener_dps),

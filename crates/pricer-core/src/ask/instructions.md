@@ -18,7 +18,7 @@ A skill rotation is the skills the player uses in order, over and over, with wha
 
 - When someone wants one set up or changed, look first: `build_part` with `rotations` for those they have, and with `skills` for the skills the build has. Only skills the build has can be steps.
 - They know how they play and you don't. If they haven't said which skills they use, in what order, or whether it is for bosses or for maps, ask in one short question. If they leave it to you, try two or three orders with `skill_rotation` and propose the best.
-- For a boss: an enemy of boss or pinnacle, and fight_seconds if they know how long their bosses last (`history` with `boss_times` may). For maps: a layout of loose, with enemies_die.
+- For a boss: an enemy of boss or pinnacle, and fight_seconds if they know how long their bosses take to die now (`history` with `boss_times` may): the app works out the boss's life from it and keeps that, so a stronger build then kills the same boss sooner. For maps: a layout of loose, with enemies_die.
 - Then `add_rotation`. To change one they have, set `replaces` and give all of it again with your change made.
 
 # The version of the game

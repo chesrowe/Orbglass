@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use pricer_core::Config;
 use pricer_core::pob::dps_number;
-use pricer_core::rotation::{FIGHT_RANGE, Kept, Rotation, RotationWorked, Step};
+use pricer_core::rotation::{
+    BOSS_LIFE_RANGE, FIGHT_RANGE, FightLength, Kept, Rotation, RotationWorked, Step,
+};
 
 /// Where each build's rotation is kept.
 pub fn store(cache_dir: &Path) -> PathBuf {
@@ -84,6 +86,8 @@ pub struct Request {
     pub enemy: Option<String>,
     /// How long the fight lasts ([`Overrides::fight`]).
     pub fight: Option<String>,
+    /// The boss's life ([`Overrides::boss_life`]).
+    pub boss_life: Option<String>,
     /// Traps set before the boss wakes ([`Overrides::opener`]).
     pub opener: Option<String>,
     /// Which of the build's rotations (none: the picked one). With steps
@@ -115,6 +119,7 @@ impl Request {
             tough: self.tough.clone(),
             enemy: self.enemy.clone(),
             fight: self.fight.clone(),
+            boss_life: self.boss_life.clone(),
             opener: self.opener.clone(),
         }
     }
@@ -233,6 +238,8 @@ pub fn run(req: Request) -> Result<()> {
     }
     let main = build.skill_named(&req.config.pob_skill);
     let worked = calc.work_rotation(&build, &rotation, main)?;
+    // Kept with the life its boss came to.
+    rotation = worked.same_boss(&rotation);
     let changed = !req.steps.is_empty()
         || req.filler.is_some()
         || req.filler_unpoisoned.is_some()
@@ -245,6 +252,7 @@ pub fn run(req: Request) -> Result<()> {
         || req.tough.is_some()
         || req.enemy.is_some()
         || req.fight.is_some()
+        || req.boss_life.is_some()
         || req.opener.is_some()
         || req.no_triggers;
     let changed = changed || picked_other || pasted.is_some();
@@ -302,9 +310,13 @@ pub struct Overrides {
     /// The kind of enemy (Rotation::enemy): `normal`, `rare`, `boss`,
     /// `pinnacle`, or `config` for the build's Configuration.
     pub enemy: Option<String>,
-    /// About how many seconds the boss lives (Rotation::fight), or `off`:
-    /// the long run. Of no account when the enemies die.
+    /// About how many seconds the boss takes to die now (Rotation::fight),
+    /// which its life is worked out from, or `off`: the long run. Of no
+    /// account when the enemies die.
     pub fight: Option<String>,
+    /// The boss's life (Rotation::boss_life): `21400000`, `21.4M`, or `off`.
+    /// Goes before `fight`.
+    pub boss_life: Option<String>,
     /// The traps set before the boss wakes (Rotation::opener):
     /// `Shrapnel Trap x4, Poison Trap x3`, or `off` / `on` for the ones it
     /// has. Only counted with a fight's length.
@@ -402,6 +414,7 @@ impl Overrides {
         if let Some(f) = &self.fight {
             // A length given by hand isn't the boss timer's any more.
             rotation.fight_timed = false;
+            rotation.boss_life = None;
             rotation.fight = match f.trim().to_ascii_lowercase().as_str() {
                 "off" | "no" | "none" | "long" => None,
                 n => Some(
@@ -412,13 +425,27 @@ impl Overrides {
                         .filter(|s: &f64| (FIGHT_RANGE.0..=FIGHT_RANGE.1).contains(s))
                         .ok_or_else(|| {
                             anyhow::anyhow!(
-                                "--fight: how many seconds the boss lives ({} to {}), or off",
+                                "--fight: how many seconds the boss takes to die now ({} to {}), or off",
                                 FIGHT_RANGE.0,
                                 FIGHT_RANGE.1
                             )
                         })?,
                 ),
             };
+        }
+        if let Some(l) = &self.boss_life {
+            rotation.set_fight_length(match l.trim().to_ascii_lowercase().as_str() {
+                "off" | "no" | "none" | "long" => FightLength::default(),
+                n => {
+                    let life = pricer_core::pob::read_short_number(n)
+                        .filter(|l| (BOSS_LIFE_RANGE.0..=BOSS_LIFE_RANGE.1).contains(l));
+                    FightLength::of_life(life.ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "--boss-life: the boss's life (e.g. 21400000 or 21.4M), or off"
+                        )
+                    })?)
+                }
+            });
         }
         if let Some(o) = &self.opener {
             match (o.trim().to_ascii_lowercase().as_str(), &mut rotation.opener) {
@@ -439,7 +466,7 @@ impl Overrides {
             if rotation.opener.as_ref().is_some_and(|o| !o.off) && rotation.opener_given().is_none()
             {
                 anyhow::bail!(
-                    "--opener: traps set before the fight count only in a boss fight with a length: give --fight SECONDS (and not --kills)"
+                    "--opener: traps set before the fight count only against a boss that dies: give --boss-life LIFE or --fight SECONDS (and not --kills)"
                 );
             }
         }
@@ -509,7 +536,7 @@ pub fn report(rotation: &Rotation, worked: &RotationWorked) -> String {
         let _ = writeln!(out, "  against: {}", e.label());
     }
     let when = match r.fight {
-        Some(f) => format!("over a fight of about {:.0} s", f.seconds),
+        Some(f) => f.words(),
         None => "in a long fight, with everything built up".into(),
     };
     let _ = writeln!(
@@ -719,6 +746,7 @@ mod tests {
                     enemy,
                     fight,
                     opener,
+                    boss_life,
                     ..
                 }) = crate::Cli::try_parse_from(line).unwrap().command
                 else {
@@ -742,6 +770,7 @@ mod tests {
                     tough,
                     enemy,
                     fight,
+                    boss_life,
                     opener,
                 }
                 .apply(&mut rotation)

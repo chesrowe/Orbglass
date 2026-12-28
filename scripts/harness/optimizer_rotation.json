@@ -144,6 +144,15 @@
     },
     {
       "expect_state": {
+        "path": "/optimizer/boss_life",
+        "exists": true
+      }
+    },
+    {
+      "expect_text": "now, with"
+    },
+    {
+      "expect_state": {
         "path": "/rotation/name",
         "equals": "Rotation 2"
       }
@@ -247,6 +256,9 @@
         "path": "/optimizer/moves/0/kind",
         "equals": "passive"
       }
+    },
+    {
+      "expect_text": "against a boss with"
     },
     {
       "shot": "optimizer-rotation-done.png"

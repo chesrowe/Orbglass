@@ -216,9 +216,17 @@ impl Work<'_> {
         Ok(out)
     }
 
-    fn run(&self) -> Result<Report> {
-        let Versions { from, to } = &self.ask.versions;
+    fn run(&mut self) -> Result<Report> {
+        let ask = self.ask;
+        let Versions { from, to } = &ask.versions;
         let mut old = self.start(from)?;
+        // Both versions fight the boss the older one's numbers give, where
+        // it's only known by how long it takes.
+        for r in &mut self.rotations {
+            if let Ok(fought) = old.calc.with_its_boss(&old.build, r, old.main) {
+                *r = fought;
+            }
+        }
         let before = self.side(&mut old, &from.0)?;
         // One at a time: each holds 1 GB beside the game.
         drop(old);

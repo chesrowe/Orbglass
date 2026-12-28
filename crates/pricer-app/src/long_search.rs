@@ -494,6 +494,13 @@ fn plain_ask(ask: &OptimizeRequest) -> String {
     // Where the fight's length came from changes nothing about the search.
     if let Some(rotation) = &mut r.rotation {
         rotation.fight_timed = false;
+        // Nor does the life its boss turned out to have: worked out from the
+        // length, which names the search already (and did before lives were
+        // known, so searches kept from then are found). One given by hand
+        // has no length beside it, and does name it.
+        if rotation.fight.is_some() {
+            rotation.boss_life = None;
+        }
     }
     serde_json::to_string(&r).unwrap_or_default()
 }
@@ -525,6 +532,45 @@ fn same_setup(a: &OptimizeRequest, b: &OptimizeRequest) -> bool {
         ask
     };
     same_ask(&named(a), &named(b))
+}
+
+/// `ask`'s boss given the life `had` found for it, when it's only known by the
+/// same time to die in: a search keeps to the boss it began with, whatever
+/// the build has become since. Whether `ask`'s boss needs none worked out.
+fn keep_boss(ask: &mut OptimizeRequest, had: &OptimizeRequest) -> bool {
+    let Some(rotation) = &mut ask.rotation else {
+        return true;
+    };
+    if let Some(had) = &had.rotation
+        && rotation.fight.is_some()
+        && rotation.fight == had.fight
+        && had.boss_life.is_some()
+    {
+        rotation.boss_life = had.boss_life;
+    }
+    !matches!(
+        rotation.boss_fight(),
+        Some(pricer_core::rotation::BossFight::Seconds(_))
+    )
+}
+
+/// [`keep_boss`], and where `had` has no life either it's worked out here, once
+/// for every worker, on the build as it is.
+fn settle_boss(
+    ask: &mut OptimizeRequest,
+    had: &OptimizeRequest,
+    calc: &mut crate::pob_calc::Calc,
+    path: &Path,
+    main: Option<pricer_core::pob::SkillAt>,
+) -> Result<()> {
+    if keep_boss(ask, had) {
+        return Ok(());
+    }
+    let build = calc.load(path)?.clone();
+    if let Some(rotation) = &mut ask.rotation {
+        *rotation = calc.with_its_boss(&build, rotation, main)?;
+    }
+    Ok(())
 }
 
 /// How the long search is to run.
@@ -890,7 +936,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
         priced,
         mut goal_label,
         before,
-        calc,
+        mut calc,
         mut main,
         mut spare_points,
         mut used_points,
@@ -901,8 +947,6 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
     // The same build file from now on, whatever character is played: the
     // search follows changes to this build, never another one.
     req.file = Some(path.clone());
-    // The workers each start their own helper.
-    drop(calc);
     // Rares are crafted or bought, as the set-up asks. Crafting was the
     // only way until 2026-12-20, when Ches found an ideal crafted dagger
     // carried every build so no unique pairing could win, and asked for
@@ -1012,6 +1056,18 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
         }
         _ => fresh(),
     };
+    let had = state.ask.clone();
+    settle_boss(&mut ask, &had, &mut calc, &path, main)?;
+    // The workers each start their own helper.
+    drop(calc);
+    // Kept from before bosses had a life: its finds don't compare with what
+    // is found from now on.
+    if had.rotation != ask.rotation && !keep_boss(&mut had.clone(), &had) {
+        let again = state.boss_has_a_life(started_at);
+        if again > 0 {
+            eprintln!("{again} finds are tried again against the boss's life");
+        }
+    }
     // Finds of a version that knew less of what the game allows.
     let again = state.check_rules(started_at);
     if again > 0 {
@@ -1556,7 +1612,12 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                 sh.rebuild.take()
             };
             match crate::optimize::prepare_with(&req, Some(&ask.prices)) {
-                Ok(Some(p)) => {
+                Ok(Some(mut p)) => {
+                    // (Not worked out: each worker does it for itself, on the
+                    // same build.)
+                    if let Err(e) = settle_boss(&mut p.ask, &ask, &mut p.calc, &path, p.main) {
+                        eprintln!("the boss's life isn't known: {e:#}");
+                    }
                     drop(p.calc);
                     let hash = build_hash(&req.cache_dir, &path).or(target);
                     let mut new_ask = p.ask;
@@ -2107,6 +2168,7 @@ mod tests {
             pack: None,
             layout: None,
             fight: None,
+            boss_life: None,
             ask_file: None,
             next_buys: false,
             json: false,
@@ -2222,6 +2284,7 @@ mod tests {
                 pack: None,
                 layout: None,
                 fight: None,
+                boss_life: None,
                 ask_file: None,
                 next_buys: false,
                 json: false,
@@ -2305,6 +2368,7 @@ mod tests {
             pack: None,
             layout: None,
             fight: None,
+            boss_life: None,
             ask_file: None,
             next_buys: false,
             json: false,
@@ -2441,6 +2505,7 @@ mod tests {
             pack: None,
             layout: None,
             fight: None,
+            boss_life: None,
             ask_file: None,
             next_buys: false,
             json: false,
@@ -2570,6 +2635,7 @@ mod tests {
             pack: None,
             layout: None,
             fight: None,
+            boss_life: None,
             ask_file: None,
             next_buys: false,
             json: false,
@@ -2715,6 +2781,42 @@ mod tests {
         assert!(!same_ask(&a, &bought));
         b.slot_budgets.insert("Helmet".into(), 10.0);
         assert!(!same_ask(&a, &b));
+    }
+
+    /// A boss known by how long it takes to die: its life, once worked out,
+    /// makes no other search of it, and is kept to. A life given by hand does.
+    #[test]
+    fn a_boss_keeps_its_life_through_a_search() {
+        let ask = |fight, boss_life| OptimizeRequest {
+            rotation: Some(pricer_core::rotation::Rotation {
+                fight,
+                boss_life,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let life = |a: &OptimizeRequest| a.rotation.as_ref().unwrap().boss_life;
+        let (pending, known) = (ask(Some(10.0), None), ask(Some(10.0), Some(21.4e6)));
+        assert!(same_ask(&pending, &known));
+        assert!(!same_ask(&ask(Some(20.0), None), &known));
+        assert!(!same_ask(&ask(None, Some(30e6)), &ask(None, Some(21.4e6))));
+
+        let mut again = pending.clone();
+        assert!(keep_boss(&mut again, &known));
+        assert_eq!(life(&again), Some(21.4e6));
+        // The window has worked one out by then, on a stronger build.
+        let mut later = ask(Some(10.0), Some(40e6));
+        assert!(keep_boss(&mut later, &known));
+        assert_eq!(life(&later), Some(21.4e6));
+        // Another length is another boss, and nobody knows this one yet.
+        let mut other = ask(Some(20.0), None);
+        assert!(!keep_boss(&mut other, &known));
+        assert!(!keep_boss(&mut pending.clone(), &pending));
+        // By hand, or in the long run: nothing to work out.
+        let mut by_hand = ask(None, Some(30e6));
+        assert!(keep_boss(&mut by_hand, &known));
+        assert_eq!(life(&by_hand), Some(30e6));
+        assert!(keep_boss(&mut ask(None, None), &known));
     }
 
     #[test]

@@ -159,6 +159,10 @@ impl Kept {
         let Some(was) = self.builds.get(key).filter(|r| r.shown_name() == old) else {
             return self.add_pasted(key, rotation);
         };
+        // (Nor the length its boss's life came from: [`Rotation::code`].)
+        if rotation.boss_life.is_some() && rotation.boss_life == was.boss_life {
+            rotation.fight = was.fight;
+        }
         rotation.fight_timed = was.fight_timed && rotation.fight == was.fight;
         if rotation.opener.is_none() && was.opener_given().is_none() {
             rotation.opener = was.opener.clone();
@@ -186,6 +190,16 @@ impl Kept {
             }
             None => false,
         }
+    }
+
+    /// The build's rotations whose boss's life is still to be worked out
+    /// from the length they were given: set just now, or kept before bosses
+    /// had a life (2026-12-28).
+    pub fn without_a_life(&self, key: &str) -> Vec<Rotation> {
+        self.with_steps(key)
+            .into_iter()
+            .filter(|r| matches!(r.boss_fight(), Some(BossFight::Seconds(_))))
+            .collect()
     }
 
     /// Every rotation of the build's that follows the boss timer, at its
@@ -357,10 +371,31 @@ pub struct Rotation {
     /// with the build's Configuration left alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enemy: Option<Enemy>,
-    /// About how many seconds the boss lives: the damage per second is
-    /// then what the rotation deals from the fight's first second to its
-    /// end, over its time. None (the default, and every rotation kept
-    /// before 2026-12-25): once everything has built up, as on a boss that
+    /// The boss's life: the fight lasts from its first second until the
+    /// rotation has dealt that much, and the damage per second is the life
+    /// over the time it took. None, with no [`fight`](Self::fight) either:
+    /// see there.
+    ///
+    /// Ches (2026-12-28): a fight of so many seconds "is paradoxical. The
+    /// better DPS you do the quicker that time will get. Instead it should
+    /// be based on boss hp numbers, which naturally extends the fight." In a
+    /// fight of a set time a stronger build fights a tougher boss, and what
+    /// it adds late counts though the boss would be dead.
+    ///
+    /// Few players know the number, and Path of Building has none (its boss
+    /// multipliers are all 1), so it's usually worked out from
+    /// [`fight`](Self::fight), once, by the build as it was then
+    /// ([`Rotation::life_by_its_length`]), and kept. That makes it the life
+    /// in this app's damage: whatever the numbers leave out (time spent
+    /// moving, hits that miss) is in it, as it's in the time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_life: Option<f64>,
+    /// About how many seconds the player's bosses take to die to the build
+    /// as it was when this was set: what [`boss_life`](Self::boss_life) is
+    /// worked out from. Where that isn't yet, the damage per second is what
+    /// the rotation deals from the fight's first second to its end, over its
+    /// time. None (the default, and every rotation kept before 2026-12-25),
+    /// with no life either: once everything has built up, as on a boss that
     /// lives for minutes.
     ///
     /// Ches's bosses "usually die within 10 seconds", and the long run
@@ -368,9 +403,7 @@ pub struct Rotation {
     /// +12.8% there and were slower than his own tree in any fight under
     /// 13 s, most of the added poison still to come when the boss was
     /// dead. It's the rotation's, as the kind of enemy is, so everything
-    /// that ranks by a rotation follows it. Damage over a set time rather
-    /// than the time to a set life: nobody knows their bosses' life, but
-    /// anyone can say how long they last.
+    /// that ranks by a rotation follows it.
     ///
     /// No part of it when the enemies die ([`Rotation::kills`]): each
     /// fresh pack is fought from the start there already.
@@ -398,13 +431,46 @@ pub const FIGHT_RANGE: (f64, f64) = (3.0, 120.0);
 /// change (Ches's own bosses' time).
 pub const FIGHT_START: f64 = 10.0;
 
-/// How long the player's bosses last ([`Rotation::fight`]), and whether
-/// that is the boss timer's average ([`Rotation::fight_timed`]). One value,
-/// since every place that sets the one has to say the other.
+/// The least and the most [`Rotation::boss_life`] can be: room for the first
+/// act's and for whatever a league brings.
+pub const BOSS_LIFE_RANGE: (f64, f64) = (100.0, 1e11);
+
+/// A boss fight a rotation is played over ([`Rotation::boss_fight`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BossFight {
+    /// Until the boss has lost this life.
+    Life(f64),
+    /// About so many seconds: a length no life is worked out from yet.
+    Seconds(f64),
+}
+
+impl BossFight {
+    /// The fight in words, for beside a rotation's name:
+    /// `a boss with 21.4M life`.
+    pub fn words(self) -> String {
+        match self {
+            BossFight::Life(l) => format!("a boss with {} life", crate::pob::short_number(l)),
+            BossFight::Seconds(s) => format!("a boss that dies in about {s:.0} s now"),
+        }
+    }
+}
+
+/// `life` to three figures: it's an estimate, and reads as one.
+pub(super) fn round_life(life: f64) -> f64 {
+    let step = 10f64.powf(life.abs().max(1.0).log10().floor() - 2.0);
+    ((life / step).round() * step).clamp(BOSS_LIFE_RANGE.0, BOSS_LIFE_RANGE.1)
+}
+
+/// The boss a rotation fights, as it's set: how long the player's bosses
+/// last ([`Rotation::fight`]), whether that is the boss timer's average
+/// ([`Rotation::fight_timed`]), and the boss's life
+/// ([`Rotation::boss_life`]; none beside a length: to be worked out from
+/// it). One value, since every place that sets the one has to say the others.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct FightLength {
     pub seconds: Option<f64>,
     pub timed: bool,
+    pub life: Option<f64>,
 }
 
 impl FightLength {
@@ -414,7 +480,21 @@ impl FightLength {
         FightLength {
             seconds: Some(average.seconds.round().clamp(FIGHT_RANGE.0, FIGHT_RANGE.1)),
             timed: true,
+            life: None,
         }
+    }
+
+    /// A boss with this life, whatever time it takes.
+    pub fn of_life(life: f64) -> FightLength {
+        FightLength {
+            life: Some(round_life(life)),
+            ..FightLength::default()
+        }
+    }
+
+    /// It has a boss at all.
+    pub fn given(&self) -> bool {
+        self.seconds.is_some() || self.life.is_some()
     }
 }
 
@@ -534,17 +614,40 @@ impl Rotation {
             .map(|s| s.clamp(FIGHT_RANGE.0, FIGHT_RANGE.1))
     }
 
+    /// The boss fight the rotation is played over, when the enemies don't
+    /// die and it's given one: by the boss's life, once that is known.
+    pub fn boss_fight(&self) -> Option<BossFight> {
+        let life = self.boss_life.filter(|l| !self.kills && l.is_finite());
+        match life {
+            Some(l) => Some(BossFight::Life(
+                l.clamp(BOSS_LIFE_RANGE.0, BOSS_LIFE_RANGE.1),
+            )),
+            None => self.fight_given().map(BossFight::Seconds),
+        }
+    }
+
+    /// The same with no boss to kill: once everything has built up.
+    pub fn in_the_long_run(&self) -> Rotation {
+        Rotation {
+            fight: None,
+            boss_life: None,
+            ..self.clone()
+        }
+    }
+
     /// The fight's length and whose it is, as the window sets them.
     pub fn fight_length(&self) -> FightLength {
         FightLength {
             seconds: self.fight,
             timed: self.fight_timed,
+            life: self.boss_life,
         }
     }
 
     pub fn set_fight_length(&mut self, length: FightLength) {
         self.fight = length.seconds;
         self.fight_timed = length.timed;
+        self.boss_life = length.life;
     }
 
     /// Which of the boss timer's averages is this rotation's: the pinnacle
@@ -558,6 +661,10 @@ impl Rotation {
 
     /// Takes the boss timer's average as the fight's length, when it
     /// follows it; whether the length changed.
+    ///
+    /// A new length has the boss's life worked out anew, by the build as it
+    /// is now. A build that grew killed its bosses sooner, so the life comes
+    /// out about the same; what moves it is tougher bosses.
     ///
     /// Not at every kill: each change has PoB work everything out again,
     /// and makes a long search one for another fight. So the length is a

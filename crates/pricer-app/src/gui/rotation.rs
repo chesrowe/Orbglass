@@ -91,6 +91,30 @@ pub struct RotationWindow {
     followed: Option<(Averages, u64, PathBuf)>,
     /// "Play the fight": the rotation played back on its layout.
     player: Player,
+    /// The rotation as [`RotationWindow::about`] was asked about it: a boss's
+    /// life in the answer is that one's, not one's being changed meanwhile.
+    asked: Rotation,
+    /// A rotation being worked out for its boss's life alone
+    /// ([`RotationWindow::ask_lives`]): the ask, its build and itself.
+    life_asked: Option<(u64, PathBuf, Rotation)>,
+    /// Those tried, once each: one PoB can't work out would be asked for
+    /// ever.
+    lives_tried: Vec<(PathBuf, Rotation)>,
+    /// How soon each rotation's boss dies now ([`RotationWindow::dies_in`]).
+    deaths: Vec<Death>,
+    /// Whether what the app finds out by itself may be kept: not on a run
+    /// that must leave the user's files alone.
+    keeps: bool,
+}
+
+/// How soon a build kills a rotation's boss: true only of that build, saved
+/// at that moment, and a boss with that life.
+#[derive(Debug, Clone, PartialEq)]
+struct Death {
+    build: PathBuf,
+    saved: Option<SystemTime>,
+    rotation: Rotation,
+    seconds: f64,
 }
 
 /// See [`RotationWindow::take_clip_ask`].
@@ -141,6 +165,11 @@ impl RotationWindow {
             averages: Averages::default(),
             followed: None,
             player: Player::new(),
+            asked: Rotation::default(),
+            life_asked: None,
+            lives_tried: Vec::new(),
+            deaths: Vec::new(),
+            keeps: false,
         }
     }
 
@@ -235,6 +264,83 @@ impl RotationWindow {
         self.kept_times += 1;
     }
 
+    /// What to ask PoB for the bosses of `build`'s rotations that are known
+    /// only by how long they take to die ([`Rotation::life_by_its_length`]):
+    /// ones kept before bosses had a life (2026-12-28), set in the optimizer
+    /// or by the boss timer, or pasted. Whether this window is open or not:
+    /// the life is to be the build's of when the time was true, and until it
+    /// is kept, each change to the build would be given a boss of its own.
+    ///
+    /// One at a time, and none that the window shows already: that one's
+    /// comes with its numbers.
+    pub fn ask_lives(&mut self, build: &Path) -> Vec<(u64, TraderAsk)> {
+        if !self.keeps || self.life_asked.is_some() || !self.queue.is_empty() {
+            return Vec::new();
+        }
+        let shown = self.open && self.build.as_deref() == Some(build);
+        let next = self
+            .kept
+            .without_a_life(&crate::rotation::build_key(build))
+            .into_iter()
+            .filter(|r| !(shown && r.shown_name() == self.rotation.shown_name()))
+            .find(|r| !self.lives_tried.iter().any(|(b, t)| b == build && t == r));
+        let Some(rotation) = next else {
+            return Vec::new();
+        };
+        self.lives_tried.push((build.to_owned(), rotation.clone()));
+        let id = self.queue.ask(TraderAsk::Rotation(rotation.clone()));
+        self.life_asked = Some((id, build.to_owned(), rotation));
+        self.queue.take()
+    }
+
+    /// None of [`RotationWindow::ask_lives`] is being worked out.
+    pub fn lives_settled(&self) -> bool {
+        self.life_asked.is_none()
+    }
+
+    /// The answer to [`RotationWindow::ask_lives`]: the life written to the
+    /// rotation, unless it was changed meanwhile.
+    fn life_came(&mut self, build: &Path, asked: &Rotation, worked: &RotationWorked) {
+        let Some(fight) = worked.result.as_ref().and_then(|r| r.fight) else {
+            return;
+        };
+        let name = asked.shown_name();
+        let key = crate::rotation::build_key(build);
+        let unchanged = self
+            .kept
+            .without_a_life(&key)
+            .iter()
+            .any(|r| r.shown_name() == name && r.fight == asked.fight);
+        if unchanged && fight.life.is_some() {
+            let mut length = asked.fight_length();
+            length.life = fight.life;
+            self.set_fight(build, &name, length);
+        }
+        self.boss_died(build, &worked.same_boss(asked), fight.seconds);
+    }
+
+    /// Notes how soon the boss of `build`'s `rotation` dies.
+    fn boss_died(&mut self, build: &Path, rotation: &Rotation, seconds: f64) {
+        self.deaths
+            .retain(|d| d.build != build || d.rotation.shown_name() != rotation.shown_name());
+        self.deaths.push(Death {
+            build: build.to_owned(),
+            saved: changed_at(build),
+            rotation: rotation.clone(),
+            seconds,
+        });
+    }
+
+    /// In about how many seconds `build` as it is kills the boss of
+    /// `rotation`, where that was worked out.
+    pub fn dies_in(&self, build: &Path, rotation: &Rotation) -> Option<f64> {
+        self.deaths
+            .iter()
+            .find(|d| d.build == build && d.rotation == *rotation)
+            .filter(|d| d.saved == changed_at(build))
+            .map(|d| d.seconds)
+    }
+
     /// The boss timer's averages: the rotations of the build that follow it
     /// take them ([`Rotation::follow_timer`]), the one shown and the others,
     /// which the optimizer and Next passives can be going by.
@@ -244,6 +350,7 @@ impl RotationWindow {
     /// which shows the averages and changes nothing by itself.
     pub fn follow_timer(&mut self, averages: Averages, keep: bool) {
         self.averages = averages;
+        self.keeps = keep;
         let Some(build) = self.build.clone().filter(|_| keep) else {
             return;
         };
@@ -440,6 +547,7 @@ impl RotationWindow {
         // build does: this rotation is asked once it's here.
         self.about.outdate();
         if !self.about.asking() {
+            self.asked = self.rotation.clone();
             self.about
                 .ask(&mut self.queue, TraderAsk::Rotation(self.rotation.clone()));
         }
@@ -474,6 +582,12 @@ impl RotationWindow {
     }
 
     pub fn answered(&mut self, id: u64, answer: Result<TraderAnswer, String>) {
+        if let Some((_, build, asked)) = self.life_asked.take_if(|(at, ..)| *at == id) {
+            if let Ok(TraderAnswer::Rotation(w)) = answer {
+                self.life_came(&build, &asked, &w);
+            }
+            return;
+        }
         match self.about.came(id) {
             Came::Another => return,
             Came::Old => {
@@ -489,12 +603,37 @@ impl RotationWindow {
             Ok(other) => Err(crate::build_asks::unexpected(&other)),
             Err(e) => Err(e),
         });
+        self.take_life();
         let worked = self.about.info.as_ref().and_then(|w| w.as_ref().ok());
         self.player.renew(&self.rotation, worked);
     }
 
+    /// The life the shown rotation's boss came to, written to it: kept, and
+    /// not worked out again, as the numbers shown are against it already.
+    fn take_life(&mut self) {
+        let Some(Ok(worked)) = &self.about.info else {
+            return;
+        };
+        let fight = worked.result.as_ref().and_then(|r| r.fight);
+        if let Some(fight) = fight
+            && self.rotation == self.asked
+        {
+            let fought = worked.same_boss(&self.rotation);
+            if fought != self.rotation {
+                self.rotation = fought;
+                if self.keeps {
+                    self.keep();
+                }
+            }
+            if let Some(build) = self.build.clone() {
+                self.boss_died(&build, &self.rotation.clone(), fight.seconds);
+            }
+        }
+    }
+
     pub fn settled(&self) -> bool {
         !self.about.asking()
+            && self.lives_settled()
             && self.queue.is_empty()
             && !(self.open && self.about.info.is_none() && self.problem.is_none())
     }
@@ -524,6 +663,7 @@ impl RotationWindow {
             "enemy": self.rotation.enemy,
             "fight": self.rotation.fight,
             "fight_timed": self.rotation.fight_timed,
+            "boss_life": self.rotation.boss_life,
             "opener": self.rotation.opener,
             "replay": self.player.state(),
             "note": self.note.as_ref().map(|n| &n.text),
@@ -1387,8 +1527,8 @@ fn fight_summary(r: &Rotation) -> String {
             parts.push(format!("a tougher one (x{t:.1} life)"));
         }
     }
-    if let Some(s) = r.fight_given() {
-        parts.push(format!("bosses die in about {s:.0} s"));
+    if let Some(b) = r.boss_fight() {
+        parts.push(b.words());
     }
     if let Some(o) = r.opener_given() {
         parts.push(format!("set before the fight: {}", o.label()));
@@ -1443,24 +1583,34 @@ fn enemy_row(ui: &mut Ui, rotation: &mut Rotation) -> bool {
     rotation.enemy != before
 }
 
-/// How long the player's bosses last ([`Rotation::fight`]): here and with
-/// the optimizer's goal, the same number, typed or the boss timer's
-/// `average` of the bosses this rotation fights. True once a change is
-/// made: not at every step of a drag or key typed, as each is a round of
-/// PoB.
-pub fn fight_length(ui: &mut Ui, fight: &mut FightLength, average: Option<Average>) -> bool {
-    use pricer_core::rotation::{FIGHT_RANGE, FIGHT_START};
+/// The boss the rotation fights, as one sentence: how soon it dies to the
+/// build as it is (`now`, where that's worked out) and the life it has
+/// ([`Rotation::boss_life`]). Few players know the life and all know the
+/// time, so either can be set and the other follows. Here and with the
+/// optimizer's goal, the same boss. The time can be the boss timer's
+/// `average` of the bosses this rotation fights. True once a change is made:
+/// not at every step of a drag or key typed, as each is a round of PoB.
+pub fn fight_length(
+    ui: &mut Ui,
+    fight: &mut FightLength,
+    average: Option<Average>,
+    now: Option<f64>,
+) -> bool {
+    use pricer_core::pob::{read_short_number, short_number};
+    use pricer_core::rotation::{BOSS_LIFE_RANGE, FIGHT_RANGE, FIGHT_START};
     let average = average.filter(Average::enough);
     let mut done = false;
     ui.horizontal(|ui| {
-        let mut on = fight.seconds.is_some();
+        let mut on = fight.given();
         if ui
             .checkbox(&mut on, "My bosses die in about")
             .on_hover_text(
-                "On: damage is counted over a fight this long, from its first second. \
-                 Damage that comes late, like long poisons, counts only as far as it's dealt \
-                 before the boss dies. Fights a quarter shorter to a quarter longer are \
-                 averaged.\n\
+                "On: the fight lasts until the boss's life is gone. Damage that comes late, \
+                 like long poisons, counts only as far as it's dealt before the boss dies. \
+                 More damage kills the same boss sooner, so everything is compared on the \
+                 same boss. Bosses with a quarter less to a quarter more life are averaged.\n\
+                 Set the time your bosses take now and the app works out their life, or set \
+                 the life yourself.\n\
                  Off: damage is counted once everything has built up, as on a boss that lives \
                  for minutes.\n\
                  Kept with the rotation: everything that ranks by it follows.",
@@ -1473,30 +1623,75 @@ pub fn fight_length(ui: &mut Ui, fight: &mut FightLength, average: Option<Averag
                 (Some(a), true) => FightLength::of(a),
                 (None, true) => FightLength {
                     seconds: Some(FIGHT_START),
-                    timed: false,
+                    ..FightLength::default()
                 },
             };
             done = true;
         }
-        if let Some(seconds) = &mut fight.seconds {
-            let resp = ui.add(
-                egui::DragValue::new(seconds)
-                    .range(FIGHT_RANGE.0..=FIGHT_RANGE.1)
-                    .speed(0.1)
-                    .max_decimals(0)
-                    .update_while_editing(false)
-                    .suffix(" seconds"),
-            );
-            if resp.changed() {
-                // Set by hand: the timer's next average mustn't undo it.
-                fight.timed = false;
-            }
-            done |= (resp.changed() && !resp.dragged()) || resp.drag_stopped();
-        } else {
+        if !fight.given() {
             ui.label(RichText::new("(off: counted as a long fight)").color(MUTED));
+            return;
         }
+        // With the life known, the time is what it takes now; else the one
+        // the life is to be worked out from. Neither: a life typed in for a
+        // build nothing has been worked out of yet.
+        let shown = match fight.life {
+            Some(_) => now,
+            None => fight.seconds,
+        };
+        let mut seconds = shown.unwrap_or(FIGHT_START);
+        let mut field = egui::DragValue::new(&mut seconds)
+            .range(FIGHT_RANGE.0..=FIGHT_RANGE.1)
+            // A boss that dies in 2 s now is shown so, not as the least that
+            // can be set.
+            .clamp_existing_to_range(false)
+            .speed(0.1)
+            .max_decimals(1)
+            .update_while_editing(false)
+            .suffix(" seconds");
+        if shown.is_none() {
+            field = field.custom_formatter(|_, _| "?".to_owned());
+        }
+        let resp = ui.add(field).on_hover_text(
+            "How soon your boss dies with your build as it is. Change it if yours take \
+             longer or shorter: the life follows.",
+        );
+        if resp.changed() {
+            // Set by hand: the timer's next average mustn't undo it.
+            *fight = FightLength {
+                seconds: Some(seconds),
+                ..FightLength::default()
+            };
+        }
+        done |= (resp.changed() && !resp.dragged()) || resp.drag_stopped();
+        let Some(mut life) = fight.life else {
+            ui.label("now");
+            ui.label(RichText::new("(working out their life)").color(MUTED));
+            return;
+        };
+        ui.label("now, with");
+        let step = life * 0.005;
+        let resp = ui
+            .add(
+                egui::DragValue::new(&mut life)
+                    .range(BOSS_LIFE_RANGE.0..=BOSS_LIFE_RANGE.1)
+                    .speed(step)
+                    .custom_formatter(|n, _| short_number(n))
+                    .custom_parser(read_short_number)
+                    .update_while_editing(false)
+                    .suffix(" life"),
+            )
+            .on_hover_text(
+                "Your bosses' life, in the damage this app counts. It isn't the number in the \
+                 game: the time you spend moving, and hits that miss, are part of it. Stays as \
+                 it is while your build gets stronger. Raise it to see a tougher boss.",
+            );
+        if resp.changed() {
+            *fight = FightLength::of_life(life);
+        }
+        done |= (resp.changed() && !resp.dragged()) || resp.drag_stopped();
     });
-    if fight.seconds.is_none() {
+    if !fight.given() {
         return done;
     }
     ui.horizontal(|ui| {
@@ -1517,8 +1712,8 @@ pub fn fight_length(ui: &mut Ui, fight: &mut FightLength, average: Option<Averag
                 format!("Use my boss timer ({})", average_words(&a)),
             )
             .on_hover_text(
-                "The length is your own average over your last 20 timed kills, and keeps up \
-                 with it as you time more. A rotation against a pinnacle boss goes by your \
+                "The time is your own average over your last 20 timed kills. The bosses' life \
+                 is worked out from it, and again when your average changes. A rotation against a pinnacle boss goes by your \
                  pinnacle kills, any other by the rest.",
             )
             .changed()
@@ -1564,7 +1759,7 @@ fn opener_row(ui: &mut Ui, rotation: &mut Rotation, worked: &RotationWorked) -> 
     let mut done = false;
     ui.horizontal_wrapped(|ui| {
         let mut on = rotation.opener.as_ref().is_some_and(|o| !o.off);
-        let timed = rotation.fight.is_some();
+        let timed = rotation.boss_fight().is_some();
         if ui
             .add_enabled(
                 timed,
@@ -1580,7 +1775,7 @@ fn opener_row(ui: &mut Ui, rotation: &mut Rotation, worked: &RotationWorked) -> 
             )
             .on_disabled_hover_text(
                 "Needs \"My bosses die in about\" above: traps thrown once are worth nothing \
-                 in an endless fight.",
+                 on a boss that never dies.",
             )
             .changed()
         {
@@ -1792,7 +1987,9 @@ fn fight(ui: &mut Ui, r: &mut RotationWindow, worked: &RotationWorked) -> bool {
     // Enemies that die are fought from the start already.
     if !r.rotation.kills {
         let mut length = r.rotation.fight_length();
-        edited |= fight_length(ui, &mut length, r.averages.of(r.rotation.boss_kind()));
+        let now = worked.result.as_ref().and_then(|w| w.fight);
+        let average = r.averages.of(r.rotation.boss_kind());
+        edited |= fight_length(ui, &mut length, average, now.map(|f| f.seconds));
         r.rotation.set_fight_length(length);
     }
     if !r.rotation.kills && opener_row(ui, &mut r.rotation, worked) {
@@ -2193,7 +2390,7 @@ fn grid(ui: &mut Ui, rotation: &Rotation, shown: Option<usize>, r: &RotationResu
 fn headline(ui: &mut Ui, r: &RotationResult, working: bool) {
     // What the numbers are over, said beside them.
     let over = match r.fight {
-        Some(f) => format!("over a fight of about {:.0} s", f.seconds),
+        Some(f) => f.words(),
         None => "in a long fight, with everything built up".to_owned(),
     };
     let big = |text: String| RichText::new(text).size(20.0).strong().color(RISING);
@@ -2519,7 +2716,7 @@ mod tests {
         // another (picking neither), a write since the last look kept.
         let given = |seconds| FightLength {
             seconds: Some(seconds),
-            timed: false,
+            ..FightLength::default()
         };
         w.set_fight(build, "Third", given(10.0));
         assert_eq!(w.rotation.fight, Some(10.0));
@@ -2538,6 +2735,7 @@ mod tests {
         let timed = FightLength {
             seconds: Some(10.0),
             timed: true,
+            ..FightLength::default()
         };
         w.set_fight(build, "Fourth", timed);
         w.set_fight(build, "Mapping", timed);

@@ -37,6 +37,8 @@ pub struct Request {
     /// How long the rotation goal's fight lasts (none: the rotation's), as
     /// `rotation --fight`.
     pub fight: Option<String>,
+    /// The rotation goal's boss's life, as `rotation --boss-life`.
+    pub boss_life: Option<String>,
     /// The optimizer window's set-up, as JSON (a long search started from
     /// the window): asked instead of the command line's options.
     pub ask_file: Option<PathBuf>,
@@ -220,10 +222,11 @@ pub(crate) fn prepare_with(
             rotation.pack = n;
             rotation.layout = None;
         }
-        if req.layout.is_some() || req.fight.is_some() {
+        if req.layout.is_some() || req.fight.is_some() || req.boss_life.is_some() {
             crate::rotation::Overrides {
                 layout: req.layout.clone(),
                 fight: req.fight.clone(),
+                boss_life: req.boss_life.clone(),
                 ..Default::default()
             }
             .apply(&mut rotation)?;
@@ -855,6 +858,7 @@ mod tests {
                 pack: None,
                 layout: None,
                 fight: None,
+                boss_life: None,
                 ask_file: Some(set_up.clone()),
                 next_buys: false,
                 json: false,

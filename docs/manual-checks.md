@@ -1428,6 +1428,10 @@ Its list is a tab of Progress, beside the Road to 100.
       dragged or typed (the keys must not reach the game) shows the same
       number in the Skill rotation tab's "The fight", for that rotation
       only. A longer poison duration then gains less than with it off.
+- [ ] A boss's life (2026-12-28): a rotation that had only the seconds shows
+      a life beside them soon after the update, without being opened. Setting
+      the seconds changes the life and the other way round, and after an
+      upgrade the seconds go down while the life stays.
 - [ ] The map tracker (2026-12-26): Progress's Maps lists the
       log's older maps at once, with believable times. In game, a waystone
       price checked in the hideout shows as "Next map", and as the map's own

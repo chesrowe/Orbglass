@@ -115,13 +115,10 @@
       }
     },
     {
-      "expect_state": {
-        "path": "/rotation/result_fight/seconds",
-        "equals": 10.0
-      }
+      "expect_text": "life in about 10.0 s"
     },
     {
-      "expect_text": "over a fight of about 10 s"
+      "expect_text": "now, with"
     },
     {
       "expect_text": "DPS in a long fight"

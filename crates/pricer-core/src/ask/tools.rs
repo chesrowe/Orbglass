@@ -56,7 +56,7 @@ pub enum Proposal {
     Rotation {
         why: String,
         replaces: Option<String>,
-        rotation: RotationAsk,
+        rotation: Box<RotationAsk>,
     },
     /// A bug report, to a public page.
     Report(Report),
@@ -712,7 +712,7 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
             return Ok(Step::Ask(Proposal::Rotation {
                 why: a.why,
                 replaces: a.replaces,
-                rotation: a.rotation,
+                rotation: Box::new(a.rotation),
             }));
         }
         "report_bug" => {
@@ -979,6 +979,7 @@ mod tests {
             "skill_rotation" => {
                 json!({
                     "steps": ["Viper Strike+x3"], "name": "Boss", "enemy": "boss", "fight_seconds": 10,
+                    "boss_life": 20000000,
                     "layout": "adds", "pack": 5, "filler": "Viper Strike", "filler_unpoisoned": "Viper Strike",
                     "wait": true, "traps_first": "Poison Trap x3", "enemies_die": true, "enemy_life": 5000,
                     "tough_enemy": 8, "no_triggers": true, "serpent_targets": 2,

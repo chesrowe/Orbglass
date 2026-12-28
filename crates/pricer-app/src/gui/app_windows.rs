@@ -725,6 +725,19 @@ impl App {
             self.follow_build(mark, |a| (&mut a.rotation, &mut a.rotation_build));
         }
         self.send_asks(|a| (&mut a.rotation, &mut a.rotation_build));
+        if let Some(build) = self.pob.path().map(std::path::Path::to_owned) {
+            let skill = self.config().pob_skill;
+            for (id, ask) in self.rotation.ask_lives(&build) {
+                self.calc.ask(crate::pob_calc::Job {
+                    id,
+                    calc_dir: self.paths.cache_dir.join("pob-calc"),
+                    build: build.clone(),
+                    item: None,
+                    skill: skill.clone(),
+                    trader: Some(ask),
+                });
+            }
+        }
         // A preview or harness run shows it in the panel.
         if !self.rotation.open || self.in_panel() {
             return;
@@ -972,6 +985,11 @@ impl App {
             .map(|p| self.rotation.rotations_for(p))
             .unwrap_or_default();
         self.optimizer.set_rotations(rotations);
+        self.optimizer.boss_dies_in = self
+            .pob
+            .path()
+            .zip(self.optimizer.rotation())
+            .and_then(|(build, r)| self.rotation.dies_in(build, r));
         if let Some(mut ask) = self.optimizer.take_start() {
             // Bought rares: priced in the unique prices' currency (else the
             // display one), under the same budget, searched for listings of
