@@ -14181,6 +14181,34 @@ rotation_numbers_of = function(env, out)
 		local ok, w = pcall(withered, env, skill, out, facts)
 		if ok and type(w) == "table" then facts.withered = w end
 	end
+	-- A Curse, for the rotation to play out when it leaves the enemy
+	-- (rotation/mechanics/doom.rs): Imminent Doom's Doom Blast goes off
+	-- then, Impending Doom's when the Cursed enemy dies. Both name their
+	-- skill "Doom Blast", so which of the two it is comes from the support
+	-- on the Curse. Every Curse is told, not only one with such a support:
+	-- another Curse past the enemy's limit takes the supported one off.
+	pcall(function()
+		if not (types and types[SkillType.AppliesCurse]) then return end
+		local lasts = num(out.Duration)
+		if not lasts or lasts <= 0 then return end
+		local mark = types[SkillType.Mark] and true or false
+		local doom
+		for _, effect in ipairs(skill.effectList or {}) do
+			local id = effect.grantedEffect and effect.grantedEffect.id
+			if id == "SupportImpendingDoomTwoPlayer" then doom = "removed"
+			-- (Impending Doom's id: the gem was once called Vicious Hex.)
+			elseif id == "ViciousHexSupportPlayer" then doom = doom or "death" end
+		end
+		facts.curse = {
+			delay = num(out.CurseDelay) or 0,
+			lasts = lasts,
+			mark = mark,
+			limit = num(mark and out.EnemyMarkLimit or out.EnemyCurseLimit) or 1,
+			-- Cursed Ground: an area left standing, each its own Curse.
+			zone = skill.skillData and skill.skillData.curseZone and true or false,
+			doom = doom,
+		}
+	end)
 	-- Bursting Plague on this skill (patches/plague.lua maps the support's
 	-- stats): "Poison from Supported Skills also adds 100% of Damage per
 	-- Second to Enemy as Plague, up to a maximum of 20% of Enemy's maximum

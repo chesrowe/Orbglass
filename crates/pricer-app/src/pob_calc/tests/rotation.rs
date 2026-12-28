@@ -1383,3 +1383,67 @@ fn a_copy_of_pobs_source_shows_the_character_while_passives_are_ranked() {
     assert_eq!(id, TRADER | 8);
     assert_eq!(level(ranked), before);
 }
+
+/// Imminent Doom's Doom Blast counts in a rotation with its Curse, without
+/// a step of its own (Ches, 2026-12-28): one blast a Curse, at the Curse's
+/// own timing, which only PoB knows (the gem's 60% less duration too).
+/// Without the gem nothing is set off, and Impending Doom, whose skill has
+/// the same name, is told apart: it waits for a Cursed enemy to die.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_copy_of_pobs_source_counts_doom_blast_as_the_curse_ends() {
+    use pricer_core::rotation::{DOOM_BLAST, Doom, Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let xml = std::fs::read_to_string(fixture).unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let rotation = Rotation {
+        steps: vec![Step::new("Despair"), Step::new("High Velocity Rounds")],
+        ..Rotation::default()
+    };
+    // The Curse's numbers, and Doom Blast's hits a second and a hit.
+    let mut worked = |support: &str| {
+        let gem = |name: &str| {
+            format!(r#"<Gem nameSpec="{name}" level="20" quality="0" enabled="true" count="1"/>"#)
+        };
+        let support = if support.is_empty() {
+            String::new()
+        } else {
+            gem(support)
+        };
+        let group = format!(
+            r#"<Skill enabled="true" mainActiveSkill="1">{}{support}</Skill></SkillSet>"#,
+            gem("Despair")
+        );
+        let file = cache.path().join("doom.xml");
+        std::fs::write(&file, xml.replacen("</SkillSet>", &group, 1)).unwrap();
+        let b = calc.load(&file).unwrap().clone();
+        let w = calc.work_rotation(&b, &rotation, None).unwrap();
+        let r = w.result.unwrap();
+        let blast = r
+            .steps
+            .iter()
+            .find(|s| s.name.starts_with(DOOM_BLAST))
+            .cloned();
+        (w.numbers[0].variants[0].curse.clone().unwrap(), blast, r)
+    };
+    let (plain, blast, _) = worked("");
+    assert_eq!(plain.doom, None);
+    assert!(blast.is_none());
+    let (curse, blast, r) = worked("Imminent Doom");
+    println!("{plain:?}\n{curse:?}\n{blast:?}");
+    assert_eq!(curse.doom, Some(Doom::Removed));
+    assert!((curse.lasts - 0.4 * plain.lasts).abs() < 0.05, "{curse:?}");
+    let blast = blast.unwrap();
+    assert!(blast.hit_dps > 0.0);
+    // Once a cycle, as the Curse is cast once a cycle.
+    assert!((blast.uses_per_cycle - 1.0).abs() < 0.05, "{blast:?}");
+    assert!(r.missing.is_empty(), "{:?}", r.missing);
+    let (curse, blast, r) = worked("Impending Doom");
+    assert_eq!(curse.doom, Some(Doom::Death));
+    assert!(blast.is_none_or(|b| b.hit_dps == 0.0));
+    assert!(r.notes.iter().any(|n| n.contains("Impending Doom")));
+}

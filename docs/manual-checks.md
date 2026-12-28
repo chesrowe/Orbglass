@@ -1467,6 +1467,14 @@ Its list is a tab of Progress, beside the Road to 100.
       counted: skills that need a set Combo to be used (Tempest Bell,
       Combo Finisher), and lines for more Combo or keeping it across
       weapon sets.
+- [ ] Doom Blast in rotations (2026-12-28): with Imminent Doom on a Curse in
+      the rotation, "Doom Blast (triggered as ... Curse ends)" shows by
+      itself, with its icon, and "Count skills the steps trigger by
+      themselves" turns it off. Not checked against the game: that casting
+      the Curse again before it ends sets off a blast, how long after the
+      Curse the blast comes (counted as 0.2 s), and whether each Cursed
+      enemy's blast also hits the enemies beside it (counted as one blast
+      an enemy). Not counted: Hexblast taking the Curse off.
 - [ ] Rage from warcries (2026-12-25): with Raging Cry on a warcry in the
       rotation, the steps after it show "N Rage on average" and deal about
       1% more for each, and the Calcs window's Rage Loss Delay and Inherent

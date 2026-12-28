@@ -357,6 +357,57 @@ pub struct StepNumbers {
     /// how long Whispers of the Damned links the enemies it reaches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    /// A Curse's own timing ([`CurseFacts`]). None: not a Curse, or an
+    /// answer from before the app read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curse: Option<CurseFacts>,
+}
+
+/// When a Curse comes off the enemy, for the Doom Blast it leaves
+/// (Imminent Doom, Impending Doom).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CurseFacts {
+    /// Seconds after the cast before it takes hold (PoB's `CurseDelay`).
+    pub delay: f64,
+    /// Seconds it then lasts, the support's less duration counted.
+    pub lasts: f64,
+    /// A Mark: it doesn't count towards the limit on other Curses.
+    pub mark: bool,
+    /// How many Curses (or Marks) an enemy can have at once: one more
+    /// takes the oldest off.
+    pub limit: f64,
+    /// Cursed Ground: an area left standing, that a new one doesn't
+    /// replace.
+    pub zone: bool,
+    /// The Doom Blast it leaves, by the support on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doom: Option<Doom>,
+}
+
+impl Default for CurseFacts {
+    fn default() -> Self {
+        CurseFacts {
+            delay: 0.0,
+            lasts: 0.0,
+            mark: false,
+            limit: 1.0,
+            zone: false,
+            doom: None,
+        }
+    }
+}
+
+/// What sets a Curse's Doom Blast off. The game gives both supports' skill
+/// the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Doom {
+    /// Imminent Doom: "shortly after their Curses are removed from
+    /// targets".
+    Removed,
+    /// Impending Doom: "when Cursed targets die".
+    Death,
 }
 
 /// Bursting Plague on a skill, as PoB's gem data has it (the plague
