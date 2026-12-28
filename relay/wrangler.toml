@@ -1,7 +1,7 @@
 # The bug report relay's settings on Cloudflare (see README.md). The GitHub
-# token is not here: `wrangler secret put GITHUB_TOKEN` keeps it there.
-name = "poe2-pricer-relay"
-main = "worker.js"
+# token is not here: Cloudflare asks for it on its setup page and keeps it.
+name = "orbglass-reports"
+main = "index.js"
 compatibility_date = "2026-12-01"
 
 [vars]

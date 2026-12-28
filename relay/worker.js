@@ -54,7 +54,7 @@ const github = (env, path, init = {}) =>
     headers: {
       accept: "application/vnd.github+json",
       authorization: `Bearer ${env.GITHUB_TOKEN}`,
-      "user-agent": "poe2-pricer-relay",
+      "user-agent": "orbglass-reports",
       "x-github-api-version": "2022-11-28",
     },
   });

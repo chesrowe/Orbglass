@@ -1,6 +1,6 @@
 # The bug report relay
 
-A player who finds a fault while chatting with Claude in the app can send a
+A player who finds a fault while chatting with the Orbglass Agent in the app can send a
 report. It becomes an issue on this repository's public issues page, labelled
 `from-app`. The player needs no GitHub account, and the app holds no token: it
 posts the report to this small program, which runs on Cloudflare and holds the
@@ -20,26 +20,31 @@ What it does and doesn't do:
 
 ## Setting it up (about ten minutes, free)
 
-1. **A GitHub token** that can touch only this repository's issues:
-   GitHub, Settings, Developer settings, Fine-grained tokens, Generate.
-   Repository access: only `Orbglass`. Permissions: Issues, read and
-   write. Nothing else. GitHub has no "may only create issues" permission, so
-   this token could also edit or close issues here; the relay never does.
-   Give it an end date and a reminder to renew it.
-2. **The label** `from-app`, on the repository's Labels page.
-3. **A Cloudflare account** (the free plan is enough). Then, in this folder:
-
-   ```sh
-   npx wrangler login
-   npx wrangler deploy
-   npx wrangler secret put GITHUB_TOKEN   # paste the token when asked
-   ```
-
-   `deploy` prints the relay's address, like
-   `https://poe2-pricer-relay.<name>.workers.dev`.
+1. **A Cloudflare account**: <https://dash.cloudflare.com/sign-up>. The free
+   plan is enough.
+2. **A GitHub token** that can touch only this repository's issues:
+   [this link](https://github.com/settings/personal-access-tokens/new?name=Orbglass+bug+reports&description=Opens+bug+reports+from+the+app&target_name=chesrowe&expires_in=366&issues=write)
+   fills in everything but the repository. Repository access: "Only select
+   repositories", `Orbglass`. Permissions: Issues, read and write, and nothing
+   else. GitHub has no "may only create issues" permission, so this token
+   could also edit or close issues here; the relay never does. It ends after a
+   year and then has to be made again.
+3. **The relay**:
+   [Cloudflare's setup page](https://deploy.workers.cloudflare.com/?url=https://github.com/chesrowe/Orbglass/tree/main/relay)
+   copies this folder to a repository of its own in the same GitHub account,
+   asks for the token (`GITHUB_TOKEN`) and starts it. Its address is like
+   `https://orbglass-reports.<name>.workers.dev`; opened in a browser it says
+   "only reports from the app".
 4. **Tell the app**: put that address in `RELAY` in
    `crates/pricer-net/src/report.rs`. The next release sends reports.
 
+This folder stays the original. The copy Cloudflare runs doesn't follow it: a
+change here has to be put there too.
+
+A new token goes in Cloudflare: Workers & Pages, `orbglass-reports`, Settings,
+Variables and Secrets. Never in a file, a chat or an issue.
+
 To stop all reports at once, delete the token on GitHub.
 
-Tests: `npm test` here (no network, nothing to install).
+Tests: `npm test` here (no network, nothing to install). They run the code in
+Node. To start it as Cloudflare does, on your own PC: `npx wrangler dev`.
