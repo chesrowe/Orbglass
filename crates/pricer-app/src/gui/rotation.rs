@@ -462,7 +462,7 @@ impl RotationWindow {
         self.note = None;
         self.rotation.forget_gone_fillers();
         self.keep();
-        // Closed (a rotation set up from Ask Claude, a fight's length set in
+        // Closed (a rotation set up from the Orbglass Agent, a fight's length set in
         // the optimizer), it is worked out when it next opens. Asked at once,
         // a window not opened since the app started knows no build to ask
         // about, and showed "no build yet" when it was opened.
