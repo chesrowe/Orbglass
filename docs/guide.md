@@ -1356,7 +1356,13 @@ disks for the first 6 s of the channel (each disk is counted as hitting an enemy
 3 times as it flies past, a guess). "enemy Parried" as something a step
 leaves (Engage with Greentusk in the off hand) counts only on the enemies
 that step hit. Intimidate leaves the enemy Intimidated for 8 s and its next
-two melee attacks set off its Shockwave. Impale, as
+two melee attacks set off its Shockwave. With Imminent Doom on a Curse in
+the rotation, Doom Blast goes off by itself each time that Curse ends: when
+its time runs out, or sooner when you cast it again or another Curse takes
+its place. One blast is counted on each enemy for each Curse, so a tight
+pack may take more in game. Impending Doom's Doom Blast goes off when a
+Cursed enemy dies, so it counts only with "Enemies die" on. A "Doom Blast"
+step you added yourself still counts as you set it. Impale, as
 PoE2 has it (PoB has none): a skill that Impales (Ethereal Knives: every
 knife that hits, all of the fan unless "Projectiles hitting one enemy"
 says fewer) leaves Impales storing 30% of its hit's physical damage

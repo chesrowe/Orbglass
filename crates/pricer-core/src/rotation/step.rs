@@ -419,6 +419,10 @@ pub enum TriggerKind {
     /// ([`Rotation::kills`]): an enemy that never dies never bursts.
     /// `by`'s poisons build the Plague ([`Play::plague_share`]).
     OnDeath,
+    /// `by`'s Curse leaves the enemy (Imminent Doom's Doom Blast), or the
+    /// Cursed enemy dies (Impending Doom's): which one, and when, is in
+    /// the Curse's numbers ([`CurseFacts`]).
+    CurseEnds,
 }
 
 impl TriggerKind {
@@ -453,6 +457,7 @@ impl TriggerKind {
             TriggerKind::OnDeath => {
                 format!("when an enemy dies with the Plague {by}'s poisons built up")
             }
+            TriggerKind::CurseEnds => format!("triggered as {by}'s Curse ends"),
         }
     }
 }
@@ -474,6 +479,9 @@ pub const PLAGUE_BURST: &str = "Plague Burst";
 /// driver's answer has no [`PlagueFacts`] (the plague patch off).
 pub const PLAGUE_SHARE: f64 = 1.0;
 pub const PLAGUE_CAP: f64 = 0.2;
+
+/// Imminent Doom's skill, and Impending Doom's, as PoB names both.
+pub const DOOM_BLAST: &str = "Doom Blast";
 
 /// Skills that lure a serpent ([`TriggerKind::Serpent`]) and the part of
 /// the skill in PoB that is the serpent (PoB-PoE2 0.26's Viper's Bite has
@@ -568,6 +576,7 @@ pub fn trigger_of(skill: &str) -> Option<TriggerKind> {
             attacks: SHOCKWAVE_ATTACKS,
         }),
         PLAGUE_BURST => Some(TriggerKind::OnDeath),
+        DOOM_BLAST => Some(TriggerKind::CurseEnds),
         _ => None,
     }
 }

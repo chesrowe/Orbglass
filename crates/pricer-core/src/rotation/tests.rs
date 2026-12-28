@@ -44,6 +44,7 @@ fn numbers(use_time: f64, hit: f64, ailments: Vec<AilmentNumbers>) -> StepNumber
         poison_spread_on_kill: None,
         poison_spread_targets: None,
         duration: None,
+        curse: None,
     }
 }
 
@@ -5685,4 +5686,221 @@ fn a_changed_rotation_takes_the_old_ones_place_only() {
     // Gone since: nothing else is written over.
     assert_eq!(kept.replace("b", "Gone", named("Maps")), "Maps 2");
     assert_eq!(kept.names("b"), ["Maps 2", "Maps", "Bossing"]);
+}
+
+/// A Curse cast in 1 s that takes hold after 0.5 s and lasts `lasts`, with
+/// the Doom Blast `doom` leaves.
+fn curse(lasts: f64, doom: Option<Doom>) -> StepNumbers {
+    StepNumbers {
+        curse: Some(CurseFacts {
+            delay: 0.5,
+            lasts,
+            doom,
+            ..CurseFacts::default()
+        }),
+        ..numbers(1.0, 0.0, vec![])
+    }
+}
+
+/// `steps` with a Doom Blast of 100 after them, set off by the first's
+/// Curse, played against a pack; and the blasts a second on the main target.
+fn doomed(steps: &[(&str, StepNumbers)], pack: u32, life: Option<f64>) -> (RotationResult, f64) {
+    let mut played: Vec<Step> = steps.iter().map(|s| Step::new(s.0)).collect();
+    let mut answers: Vec<StepAnswer> = steps.iter().map(|s| one(s.1.clone())).collect();
+    played.push(Step {
+        free: true,
+        targets: 0,
+        ..Step::new(DOOM_BLAST)
+    });
+    answers.push(one(numbers(1.0, 100.0, vec![])));
+    let triggered = [Triggered {
+        step: steps.len(),
+        by: vec![steps[0].0.into()],
+        kind: TriggerKind::CurseEnds,
+    }];
+    let r = simulate_enemies(
+        &played,
+        &answers,
+        steps.len(),
+        None,
+        None,
+        Layout::from_pack(pack),
+        &triggered,
+        life,
+        None,
+        None,
+        Length::Settled(90.0),
+        &[],
+    )
+    .unwrap();
+    let rate = r
+        .steps
+        .iter()
+        .find(|s| s.name.starts_with(DOOM_BLAST))
+        .map_or(0.0, |s| s.hit_dps / 100.0);
+    (r, rate)
+}
+
+/// Ches, 2026-12-28: Imminent Doom's Doom Blast counts without a step of
+/// its own, once for each Curse, whether its time runs out or the next cast
+/// takes its place.
+#[test]
+fn doom_blast_goes_off_once_as_each_curse_ends() {
+    let imminent = Some(Doom::Removed);
+    // Over long before the next cast, and still up at it.
+    for lasts in [1.0, 30.0] {
+        let (_, rate) = doomed(
+            &[
+                ("Despair", curse(lasts, imminent)),
+                ("Slam", numbers(3.0, 10.0, vec![])),
+            ],
+            1,
+            None,
+        );
+        assert!(close(rate, 1.0 / 4.0), "{lasts} s: {rate}");
+    }
+    // Without the support a Curse leaves nothing.
+    let (_, rate) = doomed(&[("Despair", curse(1.0, None))], 1, None);
+    assert_eq!(rate, 0.0);
+}
+
+/// The blast waits for the Curse: cast at 0, on from 0.5 s, off at 3.5 s.
+#[test]
+fn doom_blast_waits_for_the_curse_to_end() {
+    let steps = [
+        Step::new("Despair"),
+        Step {
+            free: true,
+            ..Step::new(DOOM_BLAST)
+        },
+    ];
+    let triggered = [Triggered {
+        step: 1,
+        by: vec!["Despair".into()],
+        kind: TriggerKind::CurseEnds,
+    }];
+    let answers = [
+        one(curse(3.0, Some(Doom::Removed))),
+        one(numbers(1.0, 100.0, vec![])),
+    ];
+    let mut play = Play::new(
+        &steps,
+        &answers,
+        &triggered,
+        None,
+        Layout::from_pack(1),
+        None,
+        None,
+        None,
+        Length::Settled(90.0),
+    );
+    play.use_step(0);
+    assert_eq!(play.uses[1], 0);
+    assert_eq!(play.later.len(), 1);
+    assert!(close(play.later[0].0, 3.7), "{:?}", play.later);
+}
+
+/// Another Curse takes the first one off once the enemy has all it can
+/// have, so the first blasts then; with room for both it runs its time.
+#[test]
+fn another_curse_past_the_limit_sets_the_blast_off_sooner() {
+    let due = |limit: f64, mark: bool| {
+        let steps = [
+            Step::new("Despair"),
+            Step::new("Enfeeble"),
+            Step {
+                free: true,
+                ..Step::new(DOOM_BLAST)
+            },
+        ];
+        let mut second = curse(30.0, None);
+        if let Some(c) = &mut second.curse {
+            (c.limit, c.mark) = (limit, mark);
+        }
+        let answers = [
+            one(curse(30.0, Some(Doom::Removed))),
+            one(second),
+            one(numbers(1.0, 100.0, vec![])),
+        ];
+        let triggered = [Triggered {
+            step: 2,
+            by: vec!["Despair".into()],
+            kind: TriggerKind::CurseEnds,
+        }];
+        let mut play = Play::new(
+            &steps,
+            &answers,
+            &triggered,
+            None,
+            Layout::from_pack(1),
+            None,
+            None,
+            None,
+            Length::Settled(90.0),
+        );
+        play.use_step(0);
+        play.use_step(1);
+        // Enfeeble, cast at 1 s, takes hold at 1.5 s: its blast at 1.7 s has
+        // gone off by the end of the cast.
+        (play.uses[2], play.later.first().map(|l| l.0))
+    };
+    assert_eq!(due(1.0, false), (1, None));
+    let (blasts, at) = due(2.0, false);
+    assert_eq!(blasts, 0);
+    assert!(close(at.unwrap(), 30.7), "{at:?}");
+    // A Mark has a limit of its own.
+    assert_eq!(due(1.0, true).0, 0);
+}
+
+/// Impending Doom blasts only as a Cursed enemy dies, on those left; with
+/// enemies that never die the window says so.
+#[test]
+fn impending_doom_blasts_as_a_cursed_enemy_dies() {
+    let mut slam = numbers(1.0, 60.0, vec![]);
+    slam.radius = None;
+    let steps = [("Despair", curse(30.0, Some(Doom::Death))), ("Slam", slam)];
+    let (r, rate) = doomed(&steps, 3, None);
+    assert_eq!(rate, 0.0);
+    assert!(r.notes.iter().any(|n| n.contains("Impending Doom")));
+    // The Curse reaches one enemy; its death blasts the other two dead.
+    let (r, _) = doomed(&steps, 3, Some(100.0));
+    let blast = r.steps.iter().find(|s| s.name.starts_with(DOOM_BLAST));
+    assert!(blast.is_some_and(|s| s.uses_per_cycle > 0.0));
+    assert!(!r.notes.iter().any(|n| n.contains("Impending Doom")));
+    // Alone, there is nobody left to hit.
+    let (_, rate) = doomed(&steps, 1, Some(100.0));
+    assert_eq!(rate, 0.0);
+}
+
+/// A dead enemy's Curse leaves no blast for the next pack.
+#[test]
+fn a_dead_enemys_curse_blasts_nobody() {
+    let (_, rate) = doomed(
+        &[
+            ("Despair", curse(5.0, Some(Doom::Removed))),
+            ("Slam", numbers(1.0, 100.0, vec![])),
+        ],
+        1,
+        Some(50.0),
+    );
+    assert_eq!(rate, 0.0);
+}
+
+/// The build's Doom Blast comes with the Curse in its socket group, unless
+/// the rotation has it as a step of its own (as before it was automatic).
+#[test]
+fn doom_blast_comes_with_its_curse() {
+    let build = calc_build(&[("Despair", 1, 1), (DOOM_BLAST, 1, 2), ("Slam", 2, 1)]);
+    let rotation = |names: &[&str]| Rotation {
+        steps: names.iter().map(|n| Step::new(n)).collect(),
+        ..Rotation::default()
+    };
+    let p = rotation(&["Despair", "Slam"]).played_with(&build);
+    assert_eq!(p.triggered.len(), 1);
+    assert_eq!(p.triggered[0].kind, TriggerKind::CurseEnds);
+    assert_eq!(p.triggered[0].by, ["Despair"]);
+    assert_eq!(p.steps[p.triggered[0].step].targets, 0);
+    for own in [&["Slam"][..], &["Despair", DOOM_BLAST]] {
+        assert!(rotation(own).played_with(&build).triggered.is_empty());
+    }
 }

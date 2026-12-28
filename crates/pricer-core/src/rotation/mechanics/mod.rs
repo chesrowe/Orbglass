@@ -48,6 +48,7 @@ use super::*;
 mod cloud_vipers;
 mod combo;
 mod darkness;
+mod doom;
 mod empowered;
 mod gas_cloud;
 mod glory;
@@ -293,6 +294,9 @@ pub(super) fn build(
     }
     if cloud_vipers::CloudVipers::wanted(triggered) {
         list.push(Box::new(cloud_vipers::CloudVipers));
+    }
+    if let Some(d) = doom::DoomBlast::new(numbers, triggered) {
+        list.push(Box::new(d));
     }
     if let Some(s) = serpent::Serpent::new(triggered) {
         list.push(Box::new(s));

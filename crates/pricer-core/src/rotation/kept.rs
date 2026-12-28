@@ -730,10 +730,12 @@ impl Rotation {
                 // Plague Burst too: it "deals Physical damage around" the
                 // enemy that died (1.8 m, up to twice the area at full
                 // Plague), and a pack stands close.
+                // Doom Blast: 2 m around the enemy the Curse left.
                 let targets = match kind {
                     TriggerKind::AfterAmbush { .. }
                     | TriggerKind::AfterWarcry { .. }
-                    | TriggerKind::OnDeath => 0,
+                    | TriggerKind::OnDeath
+                    | TriggerKind::CurseEnds => 0,
                     _ => 1,
                 };
                 let mut settings = Settings::new();

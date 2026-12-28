@@ -2034,8 +2034,9 @@ fn fight(ui: &mut Ui, r: &mut RotationWindow, worked: &RotationWorked) -> bool {
              Impaling Blade on its strike's hits when its cooldown is up, Cloud of \
              Vipers biting in Pestilent Volley's gas cloud on a Poisoned target, \
              Engage's and Gladiator's Prowess's explosions, Cyclone's blood waves \
-             and sand disks for its first 6 s after Gladiator's Prowess, and \
-             Intimidate's shockwaves",
+             and sand disks for its first 6 s after Gladiator's Prowess, \
+             Intimidate's shockwaves, and Doom Blast as a Curse with Imminent \
+             Doom ends",
         )
         .changed()
     {
