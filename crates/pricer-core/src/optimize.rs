@@ -275,6 +275,14 @@ pub struct OptimizeRequest {
     /// they add.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub always: Vec<u32>,
+    /// Support gems the build must have, each on a skill: never swapped
+    /// out, and put in first when not there yet, whatever they add (Ches,
+    /// 2026-12-27). For the ones whose worth the goal can't see, as
+    /// Imminent Doom's: its Doom Blast is a skill of its own. Written only
+    /// when set, as `balance` is: a long search's file is named by its
+    /// set-up.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub always_gems: Vec<AlwaysGem>,
     /// The skill rotation, for the [`ROTATION_GOAL`] (the one picked for
     /// the build in the Skill rotation window).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -404,6 +412,7 @@ impl Default for OptimizeRequest {
             recovery: None,
             survival: 0.0,
             always: Vec::new(),
+            always_gems: Vec::new(),
             rotation: None,
             weapon_sets: None,
             deep_passives: true,
@@ -635,6 +644,13 @@ pub struct OptimizeInfo {
     /// ones the build must always have.
     #[serde(default)]
     pub passives: Vec<PassiveChoice>,
+    /// The build's skills that take supports, for picking ones to always
+    /// keep (only in the facts, as `passives`).
+    #[serde(default)]
+    pub gem_skills: Vec<GemSkill>,
+    /// What each support named in `gem_skills` does, in the game's words.
+    #[serde(default)]
+    pub gem_words: BTreeMap<String, String>,
     /// The passives allocated at the end of the search (none for the
     /// facts, or while it runs), as the tree window shows a build's.
     #[serde(default)]
@@ -695,6 +711,93 @@ impl PassiveChoice {
         let text = format!("{} {}", self.name, self.stats.join(" ")).to_lowercase();
         words.iter().all(|w| text.contains(w.as_str()))
     }
+}
+
+/// A support gem to always keep on a skill
+/// ([`OptimizeRequest::always_gems`]). Both by name: a group's number in the
+/// build changes when the character is imported again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlwaysGem {
+    pub skill: String,
+    pub gem: String,
+}
+
+/// One of the build's skills, and the supports it has and could have.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GemSkill {
+    /// The skill gem's name ([`AlwaysGem::skill`]).
+    pub name: String,
+    /// The skills it gives, as a goal or a rotation names them.
+    #[serde(default)]
+    pub uses: Vec<String>,
+    /// The supports on it now.
+    #[serde(default)]
+    pub has: Vec<String>,
+    /// Every support that works with it at the character's level.
+    #[serde(default)]
+    pub fits: Vec<String>,
+}
+
+impl GemSkill {
+    /// Whether a goal or a rotation means this one by `name`.
+    pub fn is(&self, name: &str) -> bool {
+        self.name == name || self.uses.iter().any(|u| u == name)
+    }
+}
+
+/// The support meant by `SKILL=GEM` (the command line's), any case: a skill
+/// of the build and a gem that works with it, or on it already.
+pub fn always_gem(skills: &[GemSkill], skill: &str, gem: &str) -> Result<AlwaysGem, String> {
+    let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+    let mut on = skills
+        .iter()
+        .filter(|s| same(&s.name, skill) || s.uses.iter().any(|u| same(u, skill)))
+        .peekable();
+    if on.peek().is_none() {
+        let names: Vec<&str> = skills.iter().map(|s| s.name.as_str()).collect();
+        return Err(format!(
+            "the build has no skill {skill:?} that takes supports; it has: {}",
+            names.join(", ")
+        ));
+    }
+    on.find_map(|s| {
+        let found = s.has.iter().chain(&s.fits).find(|g| same(g, gem))?;
+        Some(AlwaysGem {
+            skill: s.name.clone(),
+            gem: found.clone(),
+        })
+    })
+    .ok_or_else(|| format!("{gem:?} is no support for {skill} at this level"))
+}
+
+/// The supports a search finds for the window's box, on the skill each
+/// could go on: every word in the gem's name, what it does or the skill's
+/// name. A gem named by the words comes first, and skills keep the build's
+/// order. Not the ones a skill has: those are listed to tick.
+pub fn find_gems(info: &OptimizeInfo, words: &str, most: usize) -> Vec<AlwaysGem> {
+    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<(bool, AlwaysGem)> = Vec::new();
+    for skill in &info.gem_skills {
+        for gem in skill.fits.iter().filter(|g| !skill.has.contains(g)) {
+            let named = format!("{gem} {}", skill.name).to_lowercase();
+            let said = info.gem_words.get(gem).map(|w| w.to_lowercase());
+            let has = |w: &String| {
+                named.contains(w.as_str()) || said.as_ref().is_some_and(|s| s.contains(w.as_str()))
+            };
+            let one = AlwaysGem {
+                skill: skill.name.clone(),
+                gem: gem.clone(),
+            };
+            if words.iter().all(has) && !found.iter().any(|(_, f)| *f == one) {
+                found.push((!words.iter().all(|w| named.contains(w.as_str())), one));
+            }
+        }
+    }
+    found.sort_by_key(|(by_words, _)| *by_words);
+    found.into_iter().take(most).map(|(_, g)| g).collect()
 }
 
 /// poe.ninja's unique prices, as the optimizer is given them: the
@@ -1766,6 +1869,66 @@ mod tests {
 
     /// Anything that may be bought by a listing has the trade site at hand,
     /// each by itself; crafted rares, gems and passives need none.
+    fn gem_facts() -> OptimizeInfo {
+        serde_json::from_value(serde_json::json!({
+            "gem_skills": [
+                { "name": "Despair", "uses": ["Despair"], "has": ["Heightened Curse"],
+                  "fits": ["Heightened Curse", "Imminent Doom", "Persistence I"] },
+                { "name": "Viper Strike", "uses": ["Viper Strike"], "has": [],
+                  "fits": ["Brutality II", "Persistence I"] },
+            ],
+            "gem_words": {
+                "Imminent Doom": "Supports Curse Skills you cast yourself, causing Doom Blast",
+                "Persistence I": "Makes a Curse or a poison last longer",
+            },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn supports_to_keep_are_found_by_gem_skill_or_words() {
+        let info = gem_facts();
+        let found = |words: &str| -> Vec<String> {
+            find_gems(&info, words, 8)
+                .iter()
+                .map(|g| format!("{} on {}", g.gem, g.skill))
+                .collect()
+        };
+        assert_eq!(found("doom"), ["Imminent Doom on Despair"]);
+        // One it has is not offered again.
+        assert_eq!(
+            found("despair"),
+            ["Imminent Doom on Despair", "Persistence I on Despair"]
+        );
+        assert_eq!(found("persist viper"), ["Persistence I on Viper Strike"]);
+        // Named by the words before told by them.
+        assert_eq!(found("last longer").len(), 2);
+        assert!(found("  ").is_empty() && found("nothing").is_empty());
+        assert_eq!(find_gems(&info, "persistence", 1).len(), 1);
+    }
+
+    #[test]
+    fn a_support_to_keep_has_to_fit_its_skill() {
+        let skills = gem_facts().gem_skills;
+        let one = always_gem(&skills, "despair", "imminent doom").unwrap();
+        assert_eq!(
+            (one.skill.as_str(), one.gem.as_str()),
+            ("Despair", "Imminent Doom")
+        );
+        assert!(always_gem(&skills, "Viper Strike", "Imminent Doom").is_err());
+        let said = always_gem(&skills, "Fireball", "Imminent Doom").unwrap_err();
+        assert!(said.contains("Despair, Viper Strike"), "{said}");
+    }
+
+    /// A long search's file is named by its set-up as it is written: one
+    /// with nothing to keep must be written as it was before there was such
+    /// a thing, or the searches kept would be lost.
+    #[test]
+    fn a_set_up_with_no_supports_to_keep_is_written_as_before() {
+        let said = serde_json::to_string(&OptimizeRequest::default()).unwrap();
+        assert!(!said.contains("always"), "{said}");
+    }
+
     #[test]
     fn whatever_is_bought_by_a_listing_asks_the_trade_site() {
         let none = || OptimizeRequest {
