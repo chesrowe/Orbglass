@@ -2441,6 +2441,9 @@ fn rules_line(o: &Optimizer, facts: &OptimizeInfo) -> String {
     // (No tick for it: a gem or item you can't use does nothing.)
     parts.push("requirements always met".into());
     if o.ask.gems {
+        if !o.ask.keep_unseen_gems {
+            parts.push("may swap support gems it can't measure".into());
+        }
         let kept = o.always_gems().len();
         if kept > 0 {
             parts.push(format!(
@@ -3041,6 +3044,15 @@ fn always_gems(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
     ui.label("Tick the ones to always keep").on_hover_text(
         "A ticked support gem is never swapped for another, even if the search would find more \
          damage without it",
+    );
+    ui.checkbox(
+        &mut o.ask.keep_unseen_gems,
+        "Leave gems alone when it can't tell what they do",
+    )
+    .on_hover_text(
+        "Some support gems do things the goal's number doesn't show, such as Imminent Doom's Doom \
+         Blast, so they would look useless. The search keeps the ones you have and names them in \
+         its result. Untick this to let it swap them too",
     );
     let small = size_for(ui, egui::TextStyle::Body);
     let words = |gem: &str| facts.gem_words.get(gem).map_or("", String::as_str);

@@ -1925,7 +1925,15 @@ swaps it out, or find one by its name or a skill's ("doom", "despair") to
 have it put in before anything else, in an empty socket if there is one. Use
 it for a gem the goal's number doesn't show, like Imminent Doom, whose Doom
 Blast is a skill of its own. If a gem you keep needs more of an attribute
-than you have, the search makes up for it where it can. Both lists are kept
+than you have, the search makes up for it where it can. You mostly won't
+need to: the search leaves a support you have alone when the goal can't tell
+what it does (the goal's number is no lower without it, and it either has a
+skill of its own that the goal doesn't count or does something Path of
+Building doesn't work out), and names each one with the reason under its
+result. Imminent Doom counts, and is judged like any other, once a skill
+rotation with its Curse is the goal. "Leave gems alone when it can't tell
+what they do", in the same place, turns this off (`--swap-unseen` on the
+command line). Both lists are kept
 for each build, and the slots and budgets too (`<cache>/pob-calc/optimizer.json`),
 with the currency they were set in: after a change of display currency
 they are converted (50 ex reads as its worth in divines), or taken off if

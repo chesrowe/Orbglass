@@ -211,6 +211,13 @@ pub struct OptimizeRequest {
     /// search kept from before goes on, with it.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub keep_stuns: bool,
+    /// The build's own support gems stay when the goal can't tell what they
+    /// do (Ches, 2026-12-28, after it told a friend of his to drop Imminent
+    /// Doom, which their build is made around). Which ones those are is the
+    /// search's to find, and its notes say. Written only when off, as
+    /// `keep_stuns` is.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub keep_unseen_gems: bool,
     /// Gems and uniques above the character's level are tried too.
     pub higher_level: bool,
     /// Stop after this long, in seconds (0: when nothing gains, or when
@@ -401,6 +408,7 @@ impl Default for OptimizeRequest {
             keep_speed: true,
             keep_mana: true,
             keep_stuns: true,
+            keep_unseen_gems: true,
             higher_level: false,
             seconds: 0,
             prices: BTreeMap::new(),
@@ -2262,6 +2270,22 @@ mod tests {
         );
         info.after = info.before.clone();
         assert_eq!(says(&info), None, "unchanged: not said");
+    }
+
+    /// The same for the gems it can't measure.
+    #[test]
+    fn gems_it_cant_measure_are_left_alone_unless_told_otherwise() {
+        let text = serde_json::to_string(&OptimizeRequest::default()).unwrap();
+        assert!(!text.contains("keep_unseen_gems"), "{text}");
+        let back: OptimizeRequest = serde_json::from_str(&text).unwrap();
+        assert!(back.keep_unseen_gems);
+        let off = OptimizeRequest {
+            keep_unseen_gems: false,
+            ..back
+        };
+        let text = serde_json::to_string(&off).unwrap();
+        let back: OptimizeRequest = serde_json::from_str(&text).unwrap();
+        assert!(!back.keep_unseen_gems);
     }
 
     /// The stun rule is on unless turned off, and only written when off:
