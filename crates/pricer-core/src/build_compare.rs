@@ -221,6 +221,9 @@ pub fn score_words(label: &str, ask: &OptimizeRequest) -> String {
     if ask.weapon_sets.is_some() {
         text.push_str(" Both weapon sets are in it.");
     }
+    if let Some(held) = &ask.held {
+        text.push_str(&format!(" A limit beside it: {}.", held.words()));
+    }
     text
 }
 
@@ -328,6 +331,11 @@ pub fn sides(label: &str, ask: &OptimizeRequest, before: &Numbers, after: &Numbe
         add("DPS".into(), before.dps, after.dps);
     }
     add("EHP".into(), before.ehp, after.ehp);
+    // What the search was held to: how much of it was spent.
+    if let Some(held) = &ask.held {
+        let name = format!("{} DPS", held.rotation.shown_name());
+        add(name, before.held, after.held);
+    }
     // Both weapon sets searched: the numbers above are set 1's, and the
     // search may have paid for them with set 2's.
     if let (Some(b), Some(a)) = (&before.set2, &after.set2) {
@@ -433,6 +441,27 @@ mod tests {
             shown: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_protected_rotation_is_a_side_of_its_own() {
+        let ask = OptimizeRequest {
+            held: Some(crate::optimize::HeldRotation {
+                rotation: crate::rotation::Rotation {
+                    name: "Mapping".into(),
+                    ..Default::default()
+                },
+                lose: 5,
+            }),
+            ..OptimizeRequest::default()
+        };
+        let of = |held| Numbers {
+            held: Some(held),
+            ..Numbers::default()
+        };
+        let sides = sides("Damage", &ask, &of(100.0), &of(96.0));
+        let side = sides.iter().find(|s| s.name == "Mapping DPS").unwrap();
+        assert_eq!((side.before, side.after), (100.0, 96.0));
     }
 
     #[test]

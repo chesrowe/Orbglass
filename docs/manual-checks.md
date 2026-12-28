@@ -2023,6 +2023,13 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `optimizer_balance`) The slider from "All EHP" to "All
       DPS" starts at 75% DPS, moves, says the trade in words, and the
       results show DPS and EHP, on top and on each change.
+- [ ] (Harness, `optimizer_protect`) Rules, "Protect another rotation's
+      DPS" picks the build's other rotation at 10%, the folded Rules say
+      so, and the results show its DPS too.
+- [ ] On your own character: goal your boss rotation, protect Mapping at
+      5%: no result, and no find of a long search, shows Mapping down by
+      more than 5%. Rename Mapping in the Skill rotation tab: it is still
+      the one protected.
 - [ ] (Harness, `optimizer_life_regen`) "Look for life regen too" under
       the slider is off, ticks, says what regenerates, leeches and is
       spent now, and the results show life/s.

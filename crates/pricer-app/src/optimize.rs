@@ -24,6 +24,9 @@ pub struct Request {
     pub always: Vec<String>,
     /// Support gems always had, each as (skill, gem).
     pub always_gems: Vec<(String, String)>,
+    /// A rotation of the build's, by name, and the most of its DPS that may
+    /// go, in percent.
+    pub protect: Option<(String, u32)>,
     /// Only list the passives these words find.
     pub find_passive: Option<String>,
     /// The skill rotation of this name, for the rotation goal (none: the
@@ -233,6 +236,12 @@ pub(crate) fn prepare_with(
         }
         ask.rotation = Some(rotation);
     }
+    if let Some((name, lose)) = &req.protect {
+        ask.held = Some(pricer_core::optimize::HeldRotation {
+            rotation: kept_rotation(&req.cache_dir, &path, Some(name))?,
+            lose: *lose,
+        });
+    }
     let known = ["damage", "defence", "both", ROTATION_GOAL];
     if !known.contains(&ask.goal.as_str()) && !facts.goals.iter().any(|g| g.stat == ask.goal) {
         let stats: Vec<&str> = facts.goals.iter().map(|g| g.stat.as_str()).collect();
@@ -331,6 +340,9 @@ pub(crate) fn prepare_with(
         if ask.passives { ask.points } else { 0 },
         if ask.passives { ask.respec } else { 0 },
     );
+    if let Some(held) = &ask.held {
+        eprintln!("{}", held.words());
+    }
     if let Some(sets) = &ask.weapon_sets {
         let (one, two) = sets.shares();
         eprintln!(
@@ -853,6 +865,7 @@ mod tests {
                 save_prices: None,
                 always: Vec::new(),
                 always_gems: Vec::new(),
+                protect: None,
                 find_passive: None,
                 rotation: None,
                 pack: None,
