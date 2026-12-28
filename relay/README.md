@@ -6,8 +6,9 @@ report. It becomes an issue on this repository's public issues page, labelled
 posts the report to this small program, which runs on Cloudflare and holds the
 token.
 
-**It isn't set up yet.** Until it is, the app offers to copy a report instead
-of sending it.
+**It has run on Ches's Cloudflare account since 2026-12-28**, at
+<https://orbglass-reports.chesrowe.workers.dev>. The steps below are for
+setting it up again.
 
 What it does and doesn't do:
 

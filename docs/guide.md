@@ -2322,8 +2322,9 @@ still be wrong about what they mean.
   changed one takes the old one's place. It only uses skills your build has.
 - **Found a fault in the app?** Tell the agent to report it. You see the whole
   report, can change it, and choose. Keys, email addresses, account and character
-  names and build codes are taken out first. (The service that receives reports
-  isn't set up yet; until then you copy the report and pass it on yourself.)
+  names and build codes are taken out first. A sent
+  report becomes a page on the app's public GitHub, which anyone can read, and
+  you get its link. You need no GitHub account. You can also copy it instead.
 
 **What goes where:** your key is stored encrypted on your PC (`claude.dat`
 beside the cache folder, readable only by your Windows user) and is sent only to

@@ -297,7 +297,7 @@ crates/
     pob_copy.rs                        PoB's files from raw.githubusercontent.com, SHA-1 checked
     claude.rs                          the chat with Claude: its API (the anthropic crate), the loop
                                        over tools (Hands), cost, errors in plain words
-    report.rs                          a bug report sent to the relay (RELAY: empty until set up)
+    report.rs                          a bug report sent to the relay (RELAY: its address)
     pob_share.rs                       a build code shared on pobb.in / poe.ninja (PoB's Share)
   pricer-bundle/ reads the game's Steam install (Bundles2), read-only
     bundle.rs, index.rs                Oodle bundles; the index (path hash -> file,
@@ -519,7 +519,8 @@ docs/             guide.md (how everything works, for users); spec.md, manual-ch
                   scripts/coverage.py), coverage-notes.toml: what a person adds to it;
                   ui-art.md: the game's art for windows: how to use it, its colours
 relay/            the bug report relay (a Cloudflare Worker holding the GitHub token;
-                  not deployed yet: its README), `npm test`
+                  running since 2026-12-28, from a copy that doesn't follow
+                  this folder: its README), `npm test`
 scripts/          mock_sites.py: stand-in trade site and poe.ninja;
                   mock_claude.py: a stand-in Claude (told what to do in the question);
                   preview_mock.py: `preview` pictures against them;
