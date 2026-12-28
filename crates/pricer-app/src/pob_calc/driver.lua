@@ -14609,7 +14609,12 @@ function ops.rotation(req)
 				goto next_step
 			end
 			part_back = use_part(display.activeEffect, step.part)
-			pick_main(b, { group = tonumber(step.group), active = active })
+			-- Only noted, as make_rotation_dps does: heard.work_out is told the
+			-- group. Made the build's main skill (pick_main), PoB worked a
+			-- whole frame out for each step, which nothing read: 26 of the 28
+			-- seconds that Ches's boss rotation took, with every other window
+			-- and price check waiting (2026-12-28).
+			group.mainActiveSkill = active
 			local variants = setmetatable({}, { __jsontype = "array" })
 			-- Plague Burst deals "Physical Damage equal to 100% of Plague on
 			-- Triggering Enemy": PoB has no Plague, so the plague patch
