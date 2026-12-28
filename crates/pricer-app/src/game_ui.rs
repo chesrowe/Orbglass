@@ -37,7 +37,7 @@ use crate::icons::{install, stamp, write_atomically};
 const DIR: &str = "ui";
 const STAMP: &str = "source.txt";
 /// Bumped when what is extracted changes, so it is extracted again.
-const VERSION: &str = "ui-art";
+const VERSION: &str = "ui-art-2";
 /// The game's own list of its interface pictures: which part of each file
 /// is the picture (the files are padded).
 const CROPS_IN_GAME: &str = "art/uiimages1.txt";
@@ -58,6 +58,8 @@ pub const HEADERS: [&str; 8] = [
     "uniquesingleline",
     "raresingleline",
 ];
+/// How the header bars' files begin.
+const HEADER_FILE: &str = "itemsheader";
 pub const PARTS: [&str; 3] = ["left", "middle", "right"];
 /// The separators taken.
 pub const SEPARATORS: [&str; 6] = ["unique", "rare", "magic", "white", "currency", "gem"];
@@ -196,6 +198,11 @@ fn wanted(cache_dir: &Path) -> Vec<(String, PathBuf, Keep)> {
         .map(|(path, file)| {
             let keep = if path.contains(OPTIONS_FILE) || path.starts_with(SKILL_PANEL) {
                 Keep::Whole
+            } else if path.contains(HEADER_FILE) {
+                // Padded with their last column over again, not with clear
+                // pixels, so trimming leaves the padding on: seven columns
+                // beside each end's ornament, where the bar's parts meet.
+                Keep::GamesCrop
             } else if path.ends_with(".dds") {
                 Keep::Trimmed
             } else {
@@ -216,7 +223,7 @@ fn own_art(cache_dir: &Path) -> Vec<(String, PathBuf)> {
     let headers = HEADERS.iter().flat_map(|kind| {
         PARTS.iter().map(move |part| {
             (
-                format!("{ART_IN_GAME}itemsheader{kind}{part}.dds"),
+                format!("{ART_IN_GAME}{HEADER_FILE}{kind}{part}.dds"),
                 header_file(cache_dir, kind, part),
             )
         })
@@ -433,9 +440,9 @@ fn crop(
 }
 
 /// The image without the fully transparent rows and columns at its edges.
-/// The game pads its pictures to whole compression blocks (a header bar's
-/// middle, 79 pixels wide, is stored 88 wide); stretched, the padding
-/// would show as a gap.
+/// The game pads its pictures to whole compression blocks; stretched, the
+/// padding would show as a gap. Only clear padding is seen here: a picture
+/// padded with its own edge needs the game's crop ([`Keep::GamesCrop`]).
 fn trim(image: &dds::Image) -> dds::Image {
     let (w, h) = (image.width as usize, image.height as usize);
     let opaque = |x: usize, y: usize| image.rgba[(y * w + x) * 4 + 3] > 0;
@@ -514,6 +521,20 @@ mod tests {
             crops,
             HashMap::from([("art/textures/a.dds".to_owned(), [8, 0, 43, 78])])
         );
+    }
+
+    /// They are padded with their own edge, which trimming can't see.
+    #[test]
+    fn the_header_bars_are_cut_where_the_game_cuts_them() {
+        let cuts: Vec<Keep> = wanted(Path::new("cache"))
+            .iter()
+            .filter(|(_, file, _)| {
+                let name = file.file_name().unwrap().to_string_lossy();
+                name.starts_with("header-")
+            })
+            .map(|(_, _, keep)| *keep)
+            .collect();
+        assert_eq!(cuts, vec![Keep::GamesCrop; HEADERS.len() * PARTS.len()]);
     }
 
     #[test]
