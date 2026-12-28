@@ -4247,12 +4247,7 @@ impl Floating {
             win::set_styles(button, true);
         }
         let pressed = used.pressed || self.grab.is_some();
-        let was = self.hover;
-        let step = self.hover.step(Instant::now(), used.hovered, pressed);
-        if was != self.hover {
-            tracing::debug!(title, hover = ?self.hover, window = ?self.window.map(|w| w.0), "TEMP hover");
-        }
-        match step {
+        match self.hover.step(Instant::now(), used.hovered, pressed) {
             None => {}
             Some(Duration::ZERO) => {
                 if let Some(button) = self.window {

@@ -905,36 +905,6 @@ fn the_overlay_against_a_stand_in_game() {
             "the tip goes when the pointer leaves".into(),
         );
     }
-    // TEMPORARY: how often the tip fails, and whether another move mends it.
-    for round in 0..40 {
-        bring(other);
-        wait_for(Duration::from_secs(2), || button(false));
-        bring(game);
-        let t = Instant::now();
-        wait_for(Duration::from_secs(2), || button(true));
-        let seen = t.elapsed();
-        let Some((h, b)) = shown("Orbglass menu button") else {
-            println!("TEMP {round}: no button");
-            continue;
-        };
-        let (x, y) = ((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-        unsafe { SetCursorPos(x - 3, y) }.unwrap();
-        std::thread::sleep(Duration::from_millis(100));
-        unsafe { SetCursorPos(x, y) }.unwrap();
-        let up = wait_for(Duration::from_secs(2), || shown("Orbglass tip").is_some());
-        let now = shown("Orbglass menu button");
-        let mut mended = false;
-        if !up {
-            unsafe { SetCursorPos(x + 2, y) }.unwrap();
-            mended = wait_for(Duration::from_secs(2), || shown("Orbglass tip").is_some());
-        }
-        println!(
-            "TEMP {round}: up={up} mended={mended} seen={seen:?} was={:?} {b:?} now={now:?}",
-            h.0
-        );
-        unsafe { SetCursorPos(x, b.bottom + 200) }.unwrap();
-        wait_for(Duration::from_secs(2), || shown("Orbglass tip").is_none());
-    }
     drop(app);
 
     // 10. A first start: no config, so the Settings open (and draw).

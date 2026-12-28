@@ -62,6 +62,109 @@ env:
   MESA_SHA256: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
 
 jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      # The licence texts inside the program, against Cargo.lock.
+      - run: python3 scripts/third_party.py --check
+      # What watches over all the other tests (test-guard.yml), on its own.
+      - run: python3 -I scripts/test_guard_tests.py
+      # The bug report relay (JavaScript, for Cloudflare): nothing to install.
+      - run: npm test
+        working-directory: relay
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo check --workspace --all-targets
+
+  # The build calculator, rotation and optimizer against the real Path of
+  # Building. Until 2026-12-26 these ran only when someone thought to run them
+  # by hand. On Linux, as its machines start and build faster, and PoB's
+  # numbers are the same; the harness covers PoB on Windows.
+  pob:
+    runs-on: ubuntu-latest
+    # About 20 minutes of work, so in parts at once, done before the harness is.
+    # Two tests of the long search take 12 and 17 minutes each on one
+    # processor, which no sharing out shortens, and every pull request would
+    # wait for them: they run in the weekly check of main (and by "Run
+    # workflow"), where a failure is mailed to the repository's owner.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    timeout-minutes: 30
+    env:
+      # nextest, as cargo's own runner can't run a part of the tests, nor say
+      # how long each took. Pinned, and checked against its hash.
+      NEXTEST: 0.9.100
+      WEEKLY: >-
+        and not test(the_long_search_goes_singles_pairs_then_candidates)
+        and not test(the_long_search_aims_at_the_skill_rotation)
+      NEXTEST_SHA256: de8843f9d4cd72ba7ff3995679536b8a5638ebc8f94848cb988c7549d9dc4e7d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # The three parts build the same thing.
+          shared-key: pob
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 1 }}
+      - name: Fetch nextest and Path of Building
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          file="cargo-nextest-$NEXTEST-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfLO "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST/$file"
+          echo "$NEXTEST_SHA256  $file" | sha256sum -c
+          tar xzf "$file" -C ~/.cargo/bin
+          git clone -q --depth 1 --branch "$POB" \
+            https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 pob
+      # The tests start the program as their PoB helper.
+      - run: cargo build -p pricer-app
+      # Left out, and run by hand: what needs a player's own build (the
+      # audit's proofs, the undone tree), the app's own PoB copy, the game's
+      # files (the missing picture) or PoB's newest release from GitHub. A new
+      # test isn't left out unless it is named here, so one that can't run
+      # here shows at once.
+      - run: |
+          POE2_PRICER_POB_DIR="$RUNNER_TEMP/pob" cargo nextest run -p pricer-app \
+            --bin poe2-pricer --run-ignored only --no-fail-fast \
+            --partition count:${{ matrix.part }}/3 \
+            -E 'not test(/::tests::audit::/)
+              and not test(a_copy_of_pobs_source_undoes_a_tree_put_in_at_once)
+              and not test(the_apps_pob_answers_for_an_item)
+              and not test(a_missing_picture_is_looked_for_once)
+              and not test(the_real_latest_pob_is_fetched_and_passes_its_checks)
+              ${{ github.event_name == 'pull_request' && env.WEEKLY || '' }}'
+
+  clippy:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
   test:
     runs-on: windows-latest
     steps:
@@ -72,6 +175,7 @@ jobs:
           # Shared with release.yml's test job, which does the same build.
           shared-key: windows-test
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --workspace
       # The one test that is #[ignore]d for needing the screen and keyboard to
       # itself: the real overlay, hotkey and all, over a window that stands in
       # for the game. Nobody uses this machine, so here it runs on every pull
@@ -91,7 +195,7 @@ jobs:
            echo "$MESA_SHA256  $file" | sha256sum -c
            7z x -omesa "$file" x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null)
           cp "$RUNNER_TEMP"/mesa/x64/*.dll target/debug/
-          cargo test -p pricer-app --test standin_game -- --ignored --nocapture 2>&1 | grep -v "sizing the panel"
+          cargo test -p pricer-app --test standin_game -- --ignored --nocapture
       # It puts its own process in a job, so it can't share one with other
       # tests.
       - name: A long search outlives what started it
@@ -112,3 +216,78 @@ jobs:
           path: ${{ runner.temp }}/tested.txt
           overwrite: true
 
+  exe:
+    runs-on: windows-latest
+    env:
+      # The release's settings but for the slow last step (link-time
+      # optimisation): the same code, a little slower and larger.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --release -p pricer-app
+      - run: python scripts/check_exe.py target/release/poe2-pricer.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: poe2-pricer-test-exe
+          path: target/release/poe2-pricer.exe
+          retention-days: 14
+          if-no-files-found: error
+
+  harness:
+    needs: exe
+    runs-on: windows-latest
+    # In parts at once: the whole suite takes about 27 minutes here, and a pull
+    # request waits for the slowest part. harness_suite.py shares the scripts
+    # out by how long each takes, so the parts end together. Six, not more:
+    # each part spends most of a minute getting ready, and GitHub runs only 20
+    # jobs at once for us, over every open pull request.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    timeout-minutes: 30
+    env:
+      # Draws the overlay on a machine with no graphics card (see the top).
+      GALLIUM_DRIVER: llvmpipe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: poe2-pricer-test-exe
+          # Under a `target` folder the app never updates itself.
+          path: target/harness/release
+      - name: Fetch Mesa and Path of Building
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          file="mesa3d-$MESA-release-msvc.7z"
+          gh release download "$MESA" --repo pal1000/mesa-dist-win --pattern "$file"
+          echo "$MESA_SHA256  $file" | sha256sum -c
+          7z x -omesa "$file" x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null
+          cp mesa/x64/*.dll "$GITHUB_WORKSPACE/target/harness/release/"
+          git clone -q --depth 1 --branch "$POB" \
+            https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 pob
+      - name: Harness suite
+        shell: bash
+        run: |
+          python scripts/harness_suite.py --exe target/harness/release/poe2-pricer.exe \
+            --out-dir "$RUNNER_TEMP/harness" --pob-dir "$RUNNER_TEMP/pob" \
+            --no-game --screen off --shard ${{ matrix.part }}/6
+      # What the failing scripts saw: pictures, widgets and state.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: harness-output-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/harness/**/transcript.jsonl
+            ${{ runner.temp }}/harness/**/failed*
+            ${{ runner.temp }}/harness/**/*.png
+          retention-days: 7
