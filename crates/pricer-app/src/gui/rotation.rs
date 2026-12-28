@@ -462,7 +462,11 @@ impl RotationWindow {
         self.note = None;
         self.rotation.forget_gone_fillers();
         self.keep();
-        self.refresh();
+        // Closed (a rotation set up from Ask Claude, a fight's length set in
+        // the optimizer), it is worked out when it next opens. Asked at once,
+        // a window not opened since the app started knows no build to ask
+        // about, and showed "no build yet" when it was opened.
+        self.build_changed();
     }
 
     pub fn take_asks(&mut self) -> Vec<(u64, TraderAsk)> {
@@ -2661,6 +2665,8 @@ mod tests {
         let key = crate::rotation::build_key(Path::new("build.xml"));
         assert_eq!(kept.builds[&key].name, "Bosses");
         assert_eq!(kept.others[&key], [named("Maps", "Cyclone")]);
+        // Closed all along: asked of PoB when it opens, not before.
+        assert!(w.take_asks().is_empty() && w.wants_info());
     }
 
     /// Closed while Path of Building worked, and the build changed: the
