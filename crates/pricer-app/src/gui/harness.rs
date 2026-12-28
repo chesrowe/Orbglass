@@ -1868,7 +1868,12 @@ impl Harness {
                                 .widgets
                                 .iter()
                                 .find(|w| w.node == *id)
-                                .is_none_or(|w| w.clickable)
+                                // egui marks any text that can be selected as
+                                // clickable too: a label counts as pressed
+                                // only if the press did something. (Pressed
+                                // again and again without the target taking
+                                // it, the click still fails.)
+                                .is_none_or(|w| w.clickable && (w.role != "Label" || moved()))
                     });
                     match check_click(clicked, self.aim, self.tries) {
                         Click::Took => {}
