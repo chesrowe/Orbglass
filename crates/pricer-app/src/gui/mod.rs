@@ -835,6 +835,13 @@ impl App {
                 maps: app.maps.teller(),
             },
         );
+        // My shop looks again when the log says something sold.
+        let told = ctx.clone();
+        crate::sale_signs::follow(
+            app.market.shop.signs.clone(),
+            app.game_folder.clone(),
+            move || told.request_repaint(),
+        );
         if harness.is_some() {
             app.harness = harness;
             return Ok(app);

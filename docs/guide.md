@@ -598,6 +598,13 @@ whispers is left out.
   **Sold** is kept as a real sale; from five sales on, the prices suggested
   here move towards what your items really go for. (The price panel's own
   numbers don't change.)
+- **Sold today** needs no answer. The game's log never names what sold, but it
+  has Ange announcing a sale ("Sold it!") and the buyer leaving your hideout. The
+  app then reads your shop again, about a minute later and with the tab closed
+  too, and an item that is gone is kept as sold. **It didn't sell** takes that back, for a day.
+  When it can't be sure (you were away, or more items left than were
+  announced), the item is still asked about, marked "Ange announced a sale".
+  This works with the game in English, once the tab has read your shop.
 
 It finds your shop by the account you're signed in to GGG with (Settings,
 "Character import"), or asks for your account name, like `Name#1234`. The
@@ -605,8 +612,8 @@ search is a public one, so it needs no password or session, and works while
 you're offline. An item just put up can take a few minutes to show.
 
 It is slow on purpose, as it shares the trade site's limits with your price
-checks, which go first. Only while the tab is open, the shop is read at most
-every 15 minutes by itself, and about one item a minute is priced, the
+checks, which go first. Only while the tab is open (a sale announced aside),
+the shop is read at most every 15 minutes by itself, and about one item a minute is priced, the
 most expensive first, each good for 12 hours: 20 items take about 20 minutes. If the
 trade site blocks the app even so, it carries on more slowly.
 
@@ -1925,15 +1932,23 @@ swaps it out, or find one by its name or a skill's ("doom", "despair") to
 have it put in before anything else, in an empty socket if there is one. Use
 it for a gem the goal's number doesn't show, like Imminent Doom, whose Doom
 Blast is a skill of its own. If a gem you keep needs more of an attribute
-than you have, the search makes up for it where it can. "Protect another
-rotation's DPS", under Rules too, is for searching for one thing without
-ruining another: pick one of the build's other skill rotations (mapping,
-say, while you search for boss damage) and the most of its DPS that may go,
-10% to start with. Anything that would take more is passed over, in a long
-search and in the order of "Next five buys" too, and the results show that
-rotation's DPS now and after beside the goal's. It is a limit, not a second
-goal: the search doesn't try to raise it. It is checked on every improvement
-it finds, so a search takes somewhat longer. Both lists are kept
+than you have, the search makes up for it where it can. You mostly won't need
+to: the search leaves a support you have alone when the goal can't tell what
+it does (the goal's number is no lower without it, and it either has a skill
+of its own that the goal doesn't count or does something Path of Building
+doesn't work out), and names each one with the reason under its result.
+Imminent Doom counts, and is judged like any other, once a skill rotation with
+its Curse is the goal. "Leave gems alone when it can't tell what they do", in
+the same place, turns this off (`--swap-unseen` on the command line). "Protect
+another rotation's DPS", under Rules too, is for searching for one thing
+without ruining another: pick one of the build's other skill rotations
+(mapping, say, while you search for boss damage) and the most of its DPS that
+may go, 10% to start with. Anything that would take more is passed over, in a
+long search and in the order of "Next five buys" too, and the results show
+that rotation's DPS now and after beside the goal's. It is a limit, not a
+second goal: the search doesn't try to raise it. It is checked on every
+improvement it finds, so a search takes somewhat longer. The passives, the
+gems and the rotation to protect are kept
 for each build, and the slots and budgets too (`<cache>/pob-calc/optimizer.json`),
 with the currency they were set in: after a change of display currency
 they are converted (50 ex reads as its worth in divines), or taken off if
@@ -2315,8 +2330,9 @@ still be wrong about what they mean.
   changed one takes the old one's place. It only uses skills your build has.
 - **Found a fault in the app?** Tell the agent to report it. You see the whole
   report, can change it, and choose. Keys, email addresses, account and character
-  names and build codes are taken out first. (The service that receives reports
-  isn't set up yet; until then you copy the report and pass it on yourself.)
+  names and build codes are taken out first. A sent
+  report becomes a page on the app's public GitHub, which anyone can read, and
+  you get its link. You need no GitHub account. You can also copy it instead.
 
 **What goes where:** your key is stored encrypted on your PC (`claude.dat`
 beside the cache folder, readable only by your Windows user) and is sent only to

@@ -60,6 +60,8 @@ mod self_update;
 // What a picture shows is decided here, tested everywhere; only the overlay
 // has windows to take one of.
 #[cfg_attr(not(windows), allow(dead_code))]
+mod sale_signs;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod share_picture;
 mod shop;
 mod story;
@@ -776,6 +778,10 @@ enum Command {
         /// Let enemy hits stun more easily.
         #[arg(long)]
         any_stun: bool,
+        /// Swap support gems the goal can't measure too (Imminent Doom's
+        /// Doom Blast...), instead of leaving them alone.
+        #[arg(long)]
+        swap_unseen: bool,
         /// Try gems and uniques above the character's level too.
         #[arg(long)]
         higher_level: bool,
@@ -2098,6 +2104,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             any_speed,
             any_mana,
             any_stun,
+            swap_unseen,
             higher_level,
             seconds,
             budget,
@@ -2176,6 +2183,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 keep_speed: !any_speed,
                 keep_mana: !any_mana,
                 keep_stuns: !any_stun,
+                keep_unseen_gems: !swap_unseen,
                 higher_level,
                 seconds,
                 budget: budget.unwrap_or(0.0),

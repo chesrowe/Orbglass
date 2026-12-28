@@ -1724,11 +1724,16 @@ impl App {
 
     /// The Market's My shop tab: whose shop it is, and its next request.
     /// Nothing is asked for while the tab isn't on screen, unless the phone
-    /// page asked for a reading.
+    /// page asked for a reading or the game's log says something sold.
     fn ask_shop(&mut self, ctx: &egui::Context, config: &pricer_core::Config) {
         let presses = self.phone.presses();
         let shown = self.market.shows_shop();
-        if !shown && presses.is_empty() && !self.market.shop.wanted_unseen() {
+        let sold = self.market.shop.follow_signs(std::time::SystemTime::now());
+        if let Some(wait) = sold {
+            ctx.request_repaint_after(wait);
+        }
+        let look = sold.is_some_and(|wait| wait.is_zero());
+        if !shown && presses.is_empty() && !look && !self.market.shop.wanted_unseen() {
             self.shop_signed_in = None;
             return;
         }
@@ -1755,12 +1760,16 @@ impl App {
             let how = self.market.shop.press(&press);
             self.phone.answer(reply, how);
         }
+        if look && let Some(account) = self.market.shop.look() {
+            self.worker.read_shop(account, league, true);
+            return;
+        }
         // An answer to "Did this sell?" alone sends nothing.
         if !shown && !self.market.shop.wanted_unseen() {
             return;
         }
         match self.market.shop.next_ask(std::time::SystemTime::now()) {
-            Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league),
+            Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league, false),
             Some(shop::Ask::Price(listing)) => {
                 let pressed = self.market.shop.pressed();
                 self.worker.price_shop_item(listing, pressed);

@@ -1283,6 +1283,11 @@ Its list is a tab of Progress, beside the Road to 100.
       about, and a reading that failed takes nothing for gone.
 - [ ] (Harness, `shop_by_hand`) With "Price them by itself" off, the shop is
       listed and nothing is priced until an item's "Price it" is pressed.
+- [ ] (Harness, `shop_sold`) Ange announces a sale and the buyer leaves: the
+      item gone is under "Sold today", and "It didn't sell" forgets it. With
+      no buyer seen, the item is asked about with a hint.
+- [ ] A real sale while you're in your hideout, the tab closed: some minutes
+      later the item is under "Sold today" at the price it asked.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every
       item you have for sale on instant buyout, nobody else's, and nothing
       from a tab priced for whispers.
@@ -1467,6 +1472,11 @@ Its list is a tab of Progress, beside the Road to 100.
       counted: skills that need a set Combo to be used (Tempest Bell,
       Combo Finisher), and lines for more Combo or keeping it across
       weapon sets.
+- [ ] Gems the optimizer can't measure (2026-12-28): a search with a goal
+      other than a skill rotation, on a build with Imminent Doom (or another
+      support Path of Building doesn't work out) on the skill searched for,
+      keeps the gem and says "... was left alone" with the reason. Not
+      checked on a real build of a player's.
 - [ ] Doom Blast in rotations (2026-12-28): with Imminent Doom on a Curse in
       the rotation, "Doom Blast (triggered as ... Curse ends)" shows by
       itself, with its icon, and "Count skills the steps trigger by
@@ -2289,8 +2299,8 @@ Claude. What needs a person, and a real key (it costs money):
       pasted there scrolls in its box, with the wheel too.
 - [ ] Typing in the window over the game, Enter to send, and clicking back into
       the game all work.
-- [ ] The bug report service, once set up (`relay/README.md`): a report arrives
-      as an issue labelled `from-app`.
+- [ ] The bug report service (`relay/README.md`): a report sent from the window
+      arrives as a public issue labelled `from-app`, and its link shows in the chat.
 
 ### Share a picture (the camera on every window)
 

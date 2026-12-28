@@ -6700,6 +6700,42 @@ function heard.gem_asks(granted)
 	return false
 end
 
+-- Why the goal can't tell what a support does, in words to go after its
+-- name; nil when it can. Only what the gem's data says: whether the gem
+-- shows in the numbers anyway is the optimizer's to try (W.find_unseen).
+-- `counts(name)`: whether the goal has that skill of the group in it.
+-- `played`: the goal is a skill rotation, which plays out what PoB doesn't.
+function heard.unseen_in(gemData, counts, played)
+	-- A skill of its own (Imminent Doom's Doom Blast): PoB works it out
+	-- apart from the skill supported, whose number never has it.
+	for _, granted in ipairs(gemData.additionalGrantedEffects or {}) do
+		if not granted.support and not counts(granted.name) then
+			return string.format("its %s is a skill of its own, which this goal doesn't count", granted.name)
+		end
+	end
+	for _, granted in ipairs(gemData.grantedEffectList or { gemData.grantedEffect }) do
+		for _, set in ipairs(granted.statSets or {}) do
+			local names = {}
+			for _, stat in ipairs(set.constantStats or {}) do names[#names + 1] = stat[1] end
+			for _, stat in ipairs(set.stats or {}) do names[#names + 1] = stat end
+			for _, name in ipairs(names) do
+				local mods = (set.statMap or {})[name]
+				-- (How it looks, and whether arrows stick in walls, are
+				-- nothing to miss.)
+				if not mods and not name:find("art_variation") and not name:find("visual") and not name:find("^terrain_arrow") then
+					return "Path of Building doesn't work out all of what it does"
+				end
+				for _, m in ipairs(not played and mods or {}) do
+					if type(m) == "table" and heard.rotation_mods[m.name] then
+						return "only a skill rotation counts what it does"
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
 -- Whether a gem's own stats reach past the skill it supports (a buff on
 -- you, a debuff or curse on the enemy, as PoB maps them): trying it moves
 -- the numbers of the rotation's other skills too.
@@ -8334,6 +8370,13 @@ function full_rage.optimize(req)
 		end
 		return false
 	end
+	-- Whether the search may not swap a gem of group `gi`: one to always
+	-- keep, or one whose worth the goal can't tell (W.find_unseen).
+	function W.gem_stays(gi, gem)
+		local name = gem and gem.enabled and gem.gemData and gem.gemData.name
+		return W.gem_kept(gi, gem) or (W.unseen_gems[gi] or {})[name or ""] == true
+	end
+	W.unseen_gems = {}
 	function W.put_gems(copies)
 		for n, g in ipairs(W.gem_groups) do
 			for i = #g.list, 1, -1 do g.list[i] = nil end
@@ -9112,7 +9155,7 @@ function full_rage.optimize(req)
 			local places = {}
 			for i, gem in ipairs(gemList) do
 				local gd = gem.gemData
-				if gd and gd.grantedEffect and gd.grantedEffect.support and gem.enabled and not W.gem_kept(gi, gem) then
+				if gd and gd.grantedEffect and gd.grantedEffect.support and gem.enabled and not W.gem_stays(gi, gem) then
 					places[#places + 1] = i
 				end
 			end
@@ -9159,7 +9202,7 @@ function full_rage.optimize(req)
 				local own = gem_rules.in_the_way(gemList, c.data)
 				local where = #own == 0 and places or #own == 1 and own or {}
 				for _, t in ipairs(where) do
-					if (not gemList[t] or gemList[t].gemData ~= c.data) and not W.gem_kept(gi, gemList[t]) and gem_rules.allowed(b, c.data, gemList[t]) then
+					if (not gemList[t] or gemList[t].gemData ~= c.data) and not W.gem_stays(gi, gemList[t]) and gem_rules.allowed(b, c.data, gemList[t]) then
 						try(c, t, not c.wide)
 					end
 				end
@@ -9229,6 +9272,53 @@ function full_rage.optimize(req)
 		end
 		return improved
 	end
+	-- The build's own supports whose worth the goal can't tell, left alone
+	-- by the search and said (Ches, 2026-12-28: "I didn't mess with this gem
+	-- because I can't model it"). The optimizer had told a friend of his to
+	-- drop Imminent Doom, which their build is made around: it judged only
+	-- by the number, where such a gem is a socket used for nothing.
+	--
+	-- Two things make one: the goal is no lower without it, and its data
+	-- says something is missing from that (heard.unseen_in). Either alone
+	-- would be wrong. Nearly half of all supports have a stat PoB doesn't
+	-- read, most beside others it does, and holding every one of those
+	-- would leave little to search; and a gem that adds nothing, all of it
+	-- worked out, is what a search is for swapping.
+	function W.find_unseen()
+		if not req.gems or req.keep_unseen_gems == false then return end
+		for _, g in ipairs(W.gem_groups) do
+			-- The skills of the group the goal has in it.
+			local function counts(name)
+				if useFull and g.group.includeInFullDPS then return true end
+				for _, step in ipairs(rot_steps or {}) do
+					if tonumber(step.group) == g.at then
+						local shown = (g.group.displaySkillList or {})[tonumber(step.active) or 1]
+						if shown and shown.activeEffect.grantedEffect.name == name then return true end
+					end
+				end
+				return false
+			end
+			for _, gem in ipairs(g.only_kept and {} or g.list) do
+				if time_up() then return end
+				local gd = gem.gemData
+				local why = gem.enabled and gd and gd.grantedEffect and gd.grantedEffect.support
+					and not W.gem_kept(g.at, gem) and heard.unseen_in(gd, counts, rot_steps ~= nil)
+				if why then
+					-- (Unguarded: without it the build may break a rule, and
+					-- a rotation isn't worked out for one that does.)
+					gem.enabled, W.unguarded = false, true
+					local output = calc({})
+					local s = output and score(output)
+					gem.enabled, W.unguarded = true, nil
+					if s and s >= current_score - 1e-6 * math.max(1, math.abs(current_score)) then
+						W.unseen_gems[g.at] = W.unseen_gems[g.at] or {}
+						W.unseen_gems[g.at][gd.name] = true
+						W.note_once(string.format("%s on %s was left alone: %s.", gd.name, g.name, why))
+					end
+				end
+			end
+		end
+	end
 	-- The supports to always keep that aren't there yet, put in before
 	-- anything is searched and whatever they do to the numbers: in an empty
 	-- socket if there is one, else where they cost least. Never in place of
@@ -9275,7 +9365,9 @@ function full_rage.optimize(req)
 						local output = calc({})
 						g.list[t] = old
 						if output then
-							local fine, s = allowed(output), score(output)
+							-- (In place of one the search leaves alone only
+							-- when there is no other: the player asked.)
+							local fine, s = allowed(output) and not W.gem_stays(g.at, old), score(output)
 							if not best or (fine and not best.fine) or (fine == best.fine and s > best.s) then
 								best = { t = t, output = output, fine = fine, s = s }
 							end
@@ -11593,7 +11685,7 @@ function full_rage.optimize(req)
 					local ge = gem.gemData and gem.gemData.grantedEffect
 					-- (Of the gems there at the start: one a seed put in an
 					-- empty socket has a row of its own, told by its place.)
-					if ge and t <= #g.saved and ge.support and gem.enabled and not W.gem_kept(g.at, gem) and not time_up() then
+					if ge and t <= #g.saved and ge.support and gem.enabled and not W.gem_stays(g.at, gem) and not time_up() then
 						local before = W.lacking(current, a)
 						table.remove(g.list, t)
 						-- (An empty place isn't what it ends with: the gem put
@@ -13627,6 +13719,9 @@ function full_rage.optimize(req)
 		-- tells every find's gain against. Here, and not only before the
 		-- trees, so a worker handed the seed tells it too.
 		if long_req then L.start_score = start_score end
+		-- On the build as it stands too, so a worker handed the seed leaves
+		-- the same gems alone as the search that found it.
+		W.find_unseen()
 		-- A long search's worker given the seed another worker found
 		-- (long_req.seed: its edits, as "Put in plan" makes them, and its
 		-- moves): put in as it was found, instead of the greedy search run

@@ -991,7 +991,6 @@ fn a_long_searchs_finds_hold_for_both_weapon_sets() {
         }),
         ..LongAsk::default()
     };
-    let held = |f: &pricer_core::long_search::Find| f.after.as_ref().and_then(|n| n.held);
     let mut finds = Vec::new();
     let started = std::time::Instant::now();
     calc.optimize_long_test(&ask, set1, &long, &mut |_| {}, &mut |e| match e {
@@ -1283,7 +1282,6 @@ fn the_long_searchs_trees_keep_the_passive_an_off_hand_needs() {
         tick_seconds: Some(0.5),
         ..LongAsk::default()
     };
-    let held = |f: &pricer_core::long_search::Find| f.after.as_ref().and_then(|n| n.held);
     let mut finds = Vec::new();
     let started = std::time::Instant::now();
     calc.optimize_long_test(&ask, None, &long, &mut |_| {}, &mut |e| match e {

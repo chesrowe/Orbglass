@@ -12,7 +12,10 @@
 //! request that one took (a fixed half minute an item, however many it took,
 //! used up the limits of a user with 19 items), longer once the site has
 //! blocked the app, and it sends nothing the user's own price checks may
-//! need the room for. As with the Market's gems
+//! need the room for. The one thing read with the tab not on screen is what
+//! the game's log calls for: when it says something sold
+//! (`pricer_core::sale_signs`), the shop is read once more, a background
+//! look like the others', to see which item that was. As with the Market's gems
 //! (`gem_scan`), every step is started by the app's own tick, so a tab
 //! left simply stops and one shown again carries on.
 //!
@@ -27,7 +30,7 @@ use std::time::{Duration, Instant, SystemTime};
 use eframe::egui::{self, RichText, Ui};
 use pricer_core::item::Rarity;
 use pricer_core::price::{Money, age_text};
-use pricer_core::shop::{self, Gone, Item, Judged, Reading, Shop, Shops, Verdict, Worth};
+use pricer_core::shop::{self, Gone, Item, Judged, Reading, Shop, Shops, Sign, Verdict, Worth};
 use pricer_core::trade::{FetchResult, FetchedItem};
 use pricer_net::NetError;
 use pricer_net::pricer::ShopQuote;
@@ -55,6 +58,16 @@ const UNSEEN: Duration = Duration::from_secs(60 * 60);
 /// The phone gets no new reading this soon after the last: nothing would
 /// have changed, and it is one press away from being pressed again and again.
 const JUST_READ: u64 = 60;
+
+/// After the log says something sold, the shop is read this much later: a
+/// buyer often takes several things, and the site may need a moment.
+const LOOK_AFTER: Duration = Duration::from_secs(60);
+/// How long a sign is of use: a day, as the item it is of may be missed only
+/// when the shop is next read.
+const HEARD_FOR: Duration = Duration::from_secs(24 * 3600);
+/// The site still had everything: one more look, after this. No third, as
+/// the sign may have been of something else; the next reading catches it.
+const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
 
 /// A request for the app to send.
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +117,16 @@ pub struct ShopTab {
     /// Items the user said sold, with their asking prices, since
     /// [`Self::take_sold`]: the Flips tab may have bought one.
     sold: Vec<(FetchedItem, Money)>,
+    /// Items that hadn't sold after all, since [`Self::take_unsold`].
+    unsold: Vec<FetchedItem>,
+    /// What the log's follower found.
+    pub signs: crate::sale_signs::Found,
+    /// Signs that may yet be of an item the next reading misses.
+    heard: Vec<Sign>,
+    /// When to read the shop for them, and whether that is the second look.
+    look_at: Option<(Instant, bool)>,
+    /// The reading under way is such a look, and whether the second.
+    looking: Option<bool>,
     pub pause: Duration,
     /// Whether items are priced by themselves (`shop_auto_price`, from the
     /// app each frame), or only the one pressed for.
@@ -155,6 +178,11 @@ impl ShopTab {
             skip: HashMap::new(),
             unseen: None,
             sold: Vec::new(),
+            unsold: Vec::new(),
+            signs: crate::sale_signs::Found::default(),
+            heard: Vec::new(),
+            look_at: None,
+            looking: None,
             pause: if stand_in { Duration::ZERO } else { PAUSE },
             auto: true,
             may_ask: !scripted || stand_in,
@@ -269,6 +297,103 @@ impl ShopTab {
     /// Whether the item [`Self::next_ask`] just named was pressed for.
     pub fn pressed(&self) -> bool {
         self.pressed
+    }
+
+    /// Takes what the log's follower found. How long until the shop is to be
+    /// read for it ([`Self::look`]); `None`: nothing to look for. Called
+    /// every frame, whatever is on screen.
+    pub fn follow_signs(&mut self, now: SystemTime) -> Option<Duration> {
+        let new = self.signs.take();
+        if !new.is_empty() {
+            // Whose shop isn't known before the tab was shown this run: the
+            // one read last, if any ever was.
+            let read = match self.shop() {
+                Some(s) => Some(s.read),
+                None => self.shops.shops.iter().map(|s| s.read).max(),
+            };
+            // Older ones are of sales a reading has shown already.
+            if new.iter().any(|s| read.is_some_and(|read| s.at >= read)) {
+                self.look_at = Some((Instant::now() + self.waits(LOOK_AFTER), false));
+            }
+            self.heard.extend(new);
+            // The matching wants the last hours' at most.
+            let old = unix(now).saturating_sub(HEARD_FOR.as_secs());
+            self.heard.retain(|s| s.at >= old);
+        }
+        if !self.may_ask {
+            self.look_at = None;
+        }
+        let (at, _) =
+            (self.look_at).filter(|_| self.reading.is_none() && self.pricing.is_none())?;
+        // A wait the site asked for comes first.
+        let at = self.not_before.map_or(at, |b| b.max(at));
+        Some(at.saturating_duration_since(Instant::now()))
+    }
+
+    /// The account to read the shop of now (marked as asked for), as
+    /// [`Self::follow_signs`] said it is time. `None` for a shop never read:
+    /// there is nothing to compare with, and its owner may not want it read.
+    pub fn look(&mut self) -> Option<String> {
+        // Taken: a sign that comes during this reading starts a look anew.
+        let (_, again) = self.look_at.take()?;
+        let account = self.account.clone().filter(|_| self.shop().is_some())?;
+        self.looking = Some(again);
+        self.reading = Some((account.clone(), self.league.clone().unwrap_or_default()));
+        Some(account)
+    }
+
+    /// `wait`, or none at all on a stand-in.
+    fn waits(&self, wait: Duration) -> Duration {
+        if self.pause.is_zero() {
+            self.pause
+        } else {
+            wait
+        }
+    }
+
+    /// After a reading: what the log says sold is kept as sold.
+    fn use_signs(&mut self, looked: Option<bool>) {
+        let heard = std::mem::take(&mut self.heard);
+        let Some(shop) = self.shop_mut() else {
+            self.heard = heard;
+            return;
+        };
+        // Up again under its own listing: it hadn't sold.
+        let up: Vec<String> = (shop.sales.iter())
+            .filter_map(|s| Some(&s.noticed.as_ref()?.listing.id))
+            .filter(|id| shop.items.iter().any(|i| i.listing.id == **id))
+            .cloned()
+            .collect();
+        let back: Vec<Item> = up.iter().filter_map(|id| shop.unsell(id)).collect();
+        // (An older hint still unanswered is no answer to a new sign.)
+        let hinted = |shop: &Shop| shop.gone.iter().filter(|g| g.hinted).count();
+        let before = hinted(shop);
+        let sold = shop.take_signs(&heard);
+        let found = !sold.is_empty() || hinted(shop) > before;
+        self.heard = heard;
+        self.unsold.extend(back.into_iter().map(|i| i.listing.item));
+        self.sold.extend(
+            sold.into_iter()
+                .filter_map(|i| Some((i.listing.item.clone(), Money::of(&i.listing)?))),
+        );
+        if found {
+            self.look_at = None;
+        } else if looked == Some(false) && self.look_at.is_none() {
+            self.look_at = Some((Instant::now() + self.waits(LOOK_AGAIN), true));
+        }
+    }
+
+    /// The user says an item the log gave away hadn't sold.
+    fn unsell(&mut self, id: &str) {
+        if let Some(item) = self.shop_mut().and_then(|s| s.unsell(id)) {
+            self.unsold.push(item.listing.item);
+            self.save();
+        }
+    }
+
+    /// The items that hadn't sold after all, since the last call.
+    pub fn take_unsold(&mut self) -> Vec<FetchedItem> {
+        std::mem::take(&mut self.unsold)
     }
 
     /// How many requests the item about to be [`Self::priced`] took.
@@ -439,10 +564,17 @@ impl ShopTab {
         let current =
             self.account.as_deref() == Some(account) && self.league.as_deref() == Some(league);
         self.reading = None;
+        let looked = self.looking.take();
         if !current {
             return;
         }
         match result {
+            // Not a background look's turn yet: nothing was sent, and nothing
+            // is wrong.
+            Err(NetError::RateLimited { retry_in }) if looked.is_some() => {
+                let again = looked == Some(true);
+                self.look_at = Some((Instant::now() + retry_in, again));
+            }
             Ok(quote) => {
                 if quote.others > 0 {
                     tracing::warn!(
@@ -463,6 +595,8 @@ impl ShopTab {
                     },
                     now,
                 );
+                self.read_at = Some(Instant::now());
+                self.use_signs(looked);
                 self.not_before = Some(Instant::now() + self.pause * self.slower);
                 self.save();
             }
@@ -595,9 +729,16 @@ impl ShopTab {
                 "failed": self.skip.get(&i.listing.id).map(|(_, why)| why),
             })).collect::<Vec<_>>()),
             "gone": shop.map(|s| s.gone.iter().map(|g| g.item.title()).collect::<Vec<_>>()),
+            "hinted": shop.map(|s| s.gone.iter().filter(|g| g.hinted).count()),
+            "noticed": shop.map(|s| s.noticed(now).map(|(i, _)| i.title()).collect::<Vec<_>>()),
             "sales": shop.map(|s| &s.sales),
         })
     }
+}
+
+fn unix(at: SystemTime) -> u64 {
+    at.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// What a row's buttons were pressed for.
@@ -605,6 +746,7 @@ enum Used {
     PriceAgain(String),
     Open(String),
     Answer(String, bool),
+    Unsell(String),
 }
 
 /// The tab's contents; the list is at most `height` tall.
@@ -656,6 +798,30 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
                     gone(ui, shop, g, icons, &mut used);
                 }
             }
+            let mut noticed = shop.noticed(now).peekable();
+            if noticed.peek().is_some() {
+                super::look::separator(ui);
+                ui.label(
+                    RichText::new("Sold today")
+                        .strong()
+                        .size(16.0)
+                        .color(RISING),
+                )
+                .on_hover_text(
+                    "The game's log shows Ange announcing a sale and the buyer leaving, and then \
+                     the item was gone",
+                );
+                for (item, at) in noticed {
+                    sold_row(
+                        ui,
+                        shop,
+                        item,
+                        unix(now).saturating_sub(at),
+                        icons,
+                        &mut used,
+                    );
+                }
+            }
             if shop.items.is_empty() {
                 super::look::separator(ui);
                 ui.label("Nothing for sale on instant buyout.");
@@ -692,6 +858,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
         Some(Used::Answer(id, sold)) => {
             s.answer(&id, sold);
         }
+        Some(Used::Unsell(id)) => s.unsell(&id),
         None => {}
     }
     switched
@@ -907,6 +1074,42 @@ fn gone(ui: &mut Ui, shop: &Shop, g: &Gone, icons: &mut Icons, used: &mut Option
             {
                 *used = Some(Used::Answer(id.clone(), false));
             }
+            if g.hinted {
+                ui.label(RichText::new("Ange announced a sale").small().color(MUTED))
+                    .on_hover_text(
+                        "The game's log says something sold while this was up, but not what",
+                    );
+            }
+        });
+    });
+}
+
+/// An item the game's log gave away as sold, `ago` seconds ago, and the way
+/// to say it wasn't.
+fn sold_row(
+    ui: &mut Ui,
+    shop: &Shop,
+    item: &Item,
+    ago: u64,
+    icons: &mut Icons,
+    used: &mut Option<Used>,
+) {
+    let id = &item.listing.id;
+    ui.push_id(("sold", id), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            item_line(ui, shop, item, icons);
+            let when = match age_text(Duration::from_secs(ago)) {
+                t if t == "now" => "just now".to_owned(),
+                t => format!("{t} ago"),
+            };
+            ui.label(RichText::new(when).small().color(MUTED));
+            if ui
+                .small_button("It didn't sell")
+                .on_hover_text("You took it out, or used it: forget this sale")
+                .clicked()
+            {
+                *used = Some(Used::Unsell(id.clone()));
+            }
         });
     });
 }
@@ -1080,6 +1283,79 @@ mod tests {
         assert_eq!(s.press(&sold), Ok(()));
         assert!(s.press(&sold).is_err());
         assert!(!s.wanted_unseen(), "an answer sends nothing");
+    }
+
+    fn sign(sure: bool) -> Sign {
+        Sign {
+            at: unix(SystemTime::now()),
+            sure,
+        }
+    }
+
+    /// The log says something sold, with the tab not on screen: the shop is
+    /// read once, and the one item gone is kept as sold. Said not to be, the
+    /// sale is forgotten, and the Flips tab is told both.
+    #[test]
+    fn a_sale_the_log_shows_is_looked_for_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let mut s = opened(dir.path());
+        s.next_ask(now);
+        s.read("Me#1", "", Ok(quote(&["a", "bb"])), now);
+        assert_eq!(s.follow_signs(now), None);
+
+        // (Later than the reading, which was this very second.)
+        let later = now + Duration::from_secs(60);
+        let sold = Sign {
+            at: unix(later),
+            sure: true,
+        };
+        s.signs.add(vec![sold]);
+        assert_eq!(s.follow_signs(later), Some(Duration::ZERO));
+        assert_eq!(s.look(), Some("Me#1".into()));
+        assert_eq!(s.follow_signs(later), None, "one at a time");
+        // Not its turn yet: asked again when it is, with nothing said.
+        let busy = NetError::RateLimited {
+            retry_in: Duration::from_secs(90),
+        };
+        s.read("Me#1", "", Err(busy), later);
+        assert!(s.failed.is_none());
+        assert!(s.follow_signs(later) > Some(Duration::from_secs(80)));
+        s.look_at = Some((Instant::now(), false));
+        assert!(s.look().is_some());
+        s.read("Me#1", "", Ok(quote(&["a"])), later);
+        assert_eq!(s.gone().count(), 0, "not asked about");
+        assert_eq!(s.shop().unwrap().sales.len(), 1);
+        assert_eq!(s.take_sold().len(), 1);
+        assert_eq!(s.follow_signs(later), None);
+
+        s.unsell("bb");
+        assert_eq!(s.shop().unwrap().sales, []);
+        assert_eq!(s.take_unsold().len(), 1);
+    }
+
+    /// Everything is still for sale: one more look, and no third.
+    #[test]
+    fn a_sign_of_nothing_is_looked_into_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let mut s = opened(dir.path());
+        // Nobody's shop was ever read: not a reason to begin.
+        s.signs.add(vec![sign(true)]);
+        assert_eq!(s.follow_signs(now), None);
+        s.next_ask(now);
+        s.read("Me#1", "", Ok(quote(&["a"])), now);
+        let later = now + Duration::from_secs(60);
+        s.signs.add(vec![Sign {
+            at: unix(later),
+            sure: false,
+        }]);
+        for _ in 0..2 {
+            assert!(s.follow_signs(later).is_some());
+            assert!(s.look().is_some());
+            s.read("Me#1", "", Ok(quote(&["a"])), later);
+        }
+        assert_eq!(s.follow_signs(later), None);
     }
 
     /// The shop is read once, then an item at a time.

@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::error::NetError;
 use crate::http;
 
-/// The relay's address. Empty until Ches has set one up (it needs an
-/// account and a token of theirs: relay/README.md says how), and until then
-/// the window offers to copy a report instead of sending it.
-pub const RELAY: &str = "";
+/// The relay's address: Ches's own, on Cloudflare since 2026-12-28
+/// (relay/README.md says how it is set up). It is no secret: anyone who
+/// posts here can only add an issue, slowly. Were it ever emptied, the
+/// window would offer to copy a report instead of sending it. Tests must
+/// not post here: they name a stand-in (`POE2_PRICER_REPORT_URL`).
+pub const RELAY: &str = "https://orbglass-reports.chesrowe.workers.dev";
 
 const SERVICE: &str = "the bug report service";
 const TIMEOUT: Duration = Duration::from_secs(20);
