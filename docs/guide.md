@@ -315,8 +315,8 @@ poison and bleeding, "Armoured" and "Evasive". A broken armour line says
 what's left with all your armour broken, and isn't in the total. From the
 command line: `poe2-pricer waystone --file item.txt`.
 
-**Links out:** the panel's title row links the item to poe2db (mods, tiers
-and weights) and the Path of Exile 2 wiki: a unique's own page, gear's base,
+**Links out:** the panel's title bar links the item, at its left end, to poe2db
+(mods, tiers and weights) and the Path of Exile 2 wiki: a unique's own page, gear's base,
 a currency's or gem's own. Each link lights up under the pointer.
 
 **Recent checks:** the last 50 items you priced, newest first, are kept
@@ -2616,13 +2616,15 @@ extracted the first time it is needed (the game's index takes about half a
 second to open, once; a picture about 10 ms) and kept in the cache's
 `icons/items` folder until a patch.
 
-The panel also looks like the game's own tooltips, from the same files: the
-item's name sits in its rarity's header bar (a unique's or a rare's name over
-its base type) in Fontin SmallCaps and the rarity's colour, sections are
-parted by the rarity's separator line, and all text is Fontin SmallCaps, as
-the game's labels and buttons are. The panel closes with the game's own
-round close button (brighter under the pointer, darker when pressed), and
-so do the app's other windows, which
+The price panel is a window like the app's others, in the game's art from the
+same files. Under the title bar, the item's name sits in its rarity's header bar
+(a unique's or a rare's name over its base type) in Fontin SmallCaps and the
+rarity's colour. Then each part has a box of its own: the item's picture over
+what it is worth and how sure that is, what makes the price go up, what the item
+does for your character, the search with its filters, and the listings. All text
+is Fontin SmallCaps, as the game's labels and buttons are. The panel closes with
+the game's own round close button (brighter under the pointer, darker when
+pressed), and so do the app's other windows, which
 have the app's own title bar instead of Windows' frame: drag it to move
 the window, double-click it to maximize, drag an edge or corner to resize.
 They wear the game's art too: its title bar, its stash's tabs with a picture

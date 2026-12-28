@@ -14,14 +14,14 @@ use eframe::egui::{self, Color32, CursorIcon, Rect, ResizeDirection, Sense, Ui, 
 /// here, as these windows cover the game.)
 pub const HEIGHT: f32 = 36.0;
 /// How wide the game's close button is drawn in it.
-const CLOSE_SIDE: f32 = 24.0;
+pub(super) const CLOSE_SIDE: f32 = 24.0;
 /// How far in from each edge a drag resizes the window.
 const GRIP: f32 = 5.0;
 /// The bar, a little darker than the window.
-const FILL: Color32 = Color32::from_rgb(16, 16, 20);
+pub(super) const FILL: Color32 = Color32::from_rgb(16, 16, 20);
 /// Its name, and the line under it and round the window: the game's gold.
-const TEXT: Color32 = Color32::from_rgb(200, 180, 130);
-const LINE: Color32 = Color32::from_rgb(120, 96, 50);
+pub(super) const TEXT: Color32 = Color32::from_rgb(200, 180, 130);
+pub(super) const LINE: Color32 = Color32::from_rgb(120, 96, 50);
 
 /// Set (for the frame being drawn) on a window the app moves and resizes
 /// itself ([`app_moved`]): one that never takes the keyboard, which

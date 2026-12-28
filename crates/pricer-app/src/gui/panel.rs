@@ -24,6 +24,11 @@ use pricer_net::pricer::{BulkQuote, NinjaQuote, TradeQuote};
 use super::textures::Icons;
 
 pub const WIDTH: f32 = 460.0;
+/// From the window's edge to what it holds, at each side: the game's heavy
+/// frame is 8 points thick there, and its corners reach over a little more.
+const INSET: f32 = 18.0;
+/// A price check's whole width, its frame included.
+pub const OUTER_WIDTH: f32 = WIDTH + 2.0 * INSET;
 pub(super) const MUTED: Color32 = Color32::from_gray(140);
 pub(super) const PRICE: Color32 = Color32::from_rgb(232, 196, 104);
 pub(super) const BAD: Color32 = Color32::from_rgb(230, 110, 100);
@@ -264,17 +269,29 @@ fn plan_line(ui: &mut Ui, import: &PobImport) -> Option<Action> {
             "Changes you tried in the app but haven't saved. Importing your character waits until \
              you save or discard them.",
         );
-        if ui
-            .small_button("Save plan")
-            .on_hover_text("Save them to your build (a copy of the old one is kept)")
-            .clicked()
+        if super::look::word_button(
+            ui,
+            true,
+            "button",
+            None,
+            super::look::Size::Small,
+            "Save plan",
+        )
+        .on_hover_text("Save them to your build (a copy of the old one is kept)")
+        .clicked()
         {
             action = Some(Action::SavePlan);
         }
-        if ui
-            .small_button("Discard plan")
-            .on_hover_text("Undo all of them: back to the last saved build")
-            .clicked()
+        if super::look::word_button(
+            ui,
+            true,
+            "button",
+            None,
+            super::look::Size::Small,
+            "Discard plan",
+        )
+        .on_hover_text("Undo all of them: back to the last saved build")
+        .clicked()
         {
             action = Some(Action::DropPlan);
         }
@@ -299,7 +316,14 @@ fn import_button(ui: &mut Ui, import: &PobImport) -> bool {
         ui.label(RichText::new("Importing...").small().color(MUTED));
         return false;
     }
-    let button = ui.small_button("Import from game");
+    let button = super::look::word_button(
+        ui,
+        true,
+        "button",
+        None,
+        super::look::Size::Small,
+        "Import from game",
+    );
     if import.signed_in {
         button.on_hover_text(
             "Import your character's items, skills and passive tree into this build now, \
@@ -460,6 +484,69 @@ pub fn draw(
     force_tooltip: Option<usize>,
     beside: Beside<'_>,
 ) -> Option<Action> {
+    // The bar and the frame under it touch: no gap of egui's between them.
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let action = title_bar(ui, item);
+    let body = egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: INSET as i8,
+            right: INSET as i8,
+            top: 12,
+            bottom: 16,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            contents(ui, item, art, content, icons, force_tooltip, beside)
+        });
+    // Painted once the height is known. It is only edges, and what is held
+    // stays clear of them ([`INSET`]).
+    super::look::paint_piece(
+        ui,
+        "frame-ornate",
+        "normal",
+        body.response.rect.shrink(2.0),
+        Color32::WHITE,
+    );
+    action.or(body.inner)
+}
+
+/// Whether `content` is drawn by [`draw`]: a price check, or a word from the
+/// app. The rest are other windows shown in the panel (a harness run's).
+pub fn is_own_window(content: &Content) -> bool {
+    matches!(
+        content,
+        Content::Pricing
+            | Content::Error(_)
+            | Content::Ninja { .. }
+            | Content::Planned { .. }
+            | Content::Trade { .. }
+            | Content::Notice { .. }
+    )
+}
+
+/// One section, in a box as the other windows' sections are, a little
+/// tighter: this window covers the game while it is played.
+fn section<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let edge = ui.visuals().widgets.noninteractive.bg_stroke.color;
+    let pad = egui::Margin::symmetric(10, 7);
+    let out = super::look::card(ui, super::look::CARD, edge, pad, add);
+    ui.add_space(3.0);
+    out
+}
+
+/// What is under the title bar: the item's name, then a section each for
+/// its price, what sits in its sockets, a waystone's mods, the character's
+/// gear and the trade search. The price comes first (Ches's ask,
+/// 2026-12-28): it is what the key is pressed for.
+fn contents(
+    ui: &mut Ui,
+    item: Option<&ParsedItem>,
+    art: Option<&str>,
+    content: &mut Content,
+    icons: &mut Icons,
+    force_tooltip: Option<usize>,
+    beside: Beside<'_>,
+) -> Option<Action> {
     let Beside {
         triage,
         sockets,
@@ -471,86 +558,92 @@ pub fn draw(
         rotation,
         import,
     } = beside;
-    let mut action = match item.zip(super::look::current(ui.ctx())) {
-        Some((item, dress)) => game_title(ui, item, art, icons, dress),
-        None => plain_title(ui, item, art, icons),
-    };
-    super::look::separator(ui);
-    if let Some(t) = triage.filter(|_| {
-        matches!(
-            content,
-            Content::Pricing | Content::Planned { .. } | Content::Trade { .. }
-        )
-    }) {
-        // Before the search, the headline; once listings are in, a note
-        // beside the price they set.
-        let priced = matches!(content, Content::Trade { .. });
-        first_look(ui, t, priced);
-        super::look::separator(ui);
+    // egui's own, put to nothing around the title bar.
+    ui.spacing_mut().item_spacing.y = 3.0;
+    if let Some(item) = item {
+        item_name(ui, item);
+        ui.add_space(4.0);
     }
-    if let Some(s) = sockets.filter(|_| {
-        matches!(
-            content,
-            Content::Pricing | Content::Planned { .. } | Content::Trade { .. }
-        )
-    }) {
-        socketed(ui, s, item, icons);
-        super::look::separator(ui);
-    }
-    if let Some(check) = waystone {
-        action = action.or(waystone_check(ui, check, map));
-        super::look::separator(ui);
-    }
-    if !yours.is_empty() || pob.is_some() {
-        for y in yours {
-            versus_worn(ui, y);
-        }
-        // So gear changed in game since the last import shows as old.
-        if let Some(note) = pob_saved.filter(|_| !yours.is_empty()) {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(note).small().color(MUTED))
-                    .on_hover_text(
-                        "The gear compared is what this build holds. Import from game updates it \
-                         with what your character wears now.",
-                    );
-                if import_button(ui, &import) {
-                    action = action.take().or(Some(Action::ImportPob));
-                }
-            });
-            if let Some(why) = &import.failed {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!("Import failed: {why}"))
-                            .small()
-                            .color(egui::Color32::from_rgb(232, 196, 104)),
-                    )
-                    .wrap(),
-                );
-            }
-            if let Some(a) = plan_line(ui, &import) {
-                action = action.take().or(Some(a));
-            }
-        }
-        if let Some(pob) = pob
-            && let Some(picked) = pob_says_by(ui, pob, rotation)
-        {
-            action = action.take().or(Some(match picked {
-                NumbersFor::Skill(skill) => Action::PobSkill(skill),
-                NumbersFor::Rotation(name) => Action::PobRotation(name),
-            }));
-        }
-        super::look::separator(ui);
-    }
-    // One per item: each item checked starts with its filters closed, and
-    // they stay as left while that item is searched again.
-    let filters_id = egui::IdSalt::new(("search filters", item.map(|i| i.copied.as_str())));
-    let inner = match content {
+    let picture = art.and_then(|a| icons.item(ui.ctx(), a));
+    let picture = picture.as_ref();
+    let mut action = match content {
         Content::Pricing => {
-            super::look::line(ui, |ui| {
-                ui.spinner();
-                ui.label("Pricing...");
+            section(ui, |ui| {
+                item_picture(ui, picture);
+                if let Some(t) = triage {
+                    first_look(ui, t, false);
+                }
+                super::look::line(ui, |ui| {
+                    ui.spinner();
+                    ui.label("Pricing...");
+                });
             });
             None
+        }
+        Content::Planned { .. } => {
+            section(ui, |ui| {
+                item_picture(ui, picture);
+                if let Some(t) = triage {
+                    first_look(ui, t, false);
+                }
+                not_searched(ui);
+            });
+            None
+        }
+        Content::Notice {
+            text, url, notes, ..
+        } => section(ui, |ui| {
+            ui.label(RichText::new(text.as_str()).strong());
+            release_notes(ui, notes);
+            let link = if notes.is_empty() {
+                "What's new"
+            } else {
+                "Release notes on GitHub"
+            };
+            url.as_ref()
+                .filter(|_| ui.link(link).clicked())
+                .map(|u| Action::Open(u.clone()))
+        }),
+        Content::Error(f) => {
+            section(ui, |ui| {
+                item_picture(ui, picture);
+                failure(ui, Some(f));
+            });
+            None
+        }
+        Content::Ninja {
+            quote,
+            bulk,
+            min_stock,
+            searching,
+            failed,
+        } => section(ui, |ui| {
+            item_picture(ui, picture);
+            ninja(
+                ui,
+                quote,
+                bulk,
+                min_stock,
+                (*searching, failed.as_ref()),
+                item,
+                icons,
+            )
+        }),
+        Content::Trade {
+            quote,
+            plan,
+            searching,
+            ..
+        } => {
+            let priced = section(ui, |ui| {
+                trade_price(ui, quote, plan, *searching, picture, triage, icons)
+            });
+            let found = &quote.summary.drivers;
+            if found.is_empty() {
+                priced
+            } else {
+                priced.or(section(ui, |ui| drivers(ui, found, plan, *searching)))
+            }
         }
         // Drawn by the app itself (`market::contents`, `settings::contents`).
         Content::Market
@@ -578,54 +671,40 @@ pub fn draw(
         | Content::Tree
         | Content::Build
         | Content::Optimizer => None,
-        Content::Notice {
-            text, url, notes, ..
-        } => {
-            ui.label(RichText::new(text.as_str()).strong());
-            release_notes(ui, notes);
-            let link = if notes.is_empty() {
-                "What's new"
-            } else {
-                "Release notes on GitHub"
-            };
-            url.as_ref()
-                .filter(|_| ui.link(link).clicked())
-                .map(|u| Action::Open(u.clone()))
-        }
-        Content::Error(f) => {
-            failure(ui, Some(f));
-            None
-        }
-        Content::Ninja {
-            quote,
-            bulk,
-            min_stock,
-            searching,
-            failed,
-        } => ninja(
-            ui,
-            quote,
-            bulk,
-            min_stock,
-            (*searching, failed.as_ref()),
-            item,
-            icons,
-        ),
+    };
+    if let Some(s) = sockets.filter(|_| {
+        matches!(
+            content,
+            Content::Pricing | Content::Planned { .. } | Content::Trade { .. }
+        )
+    }) {
+        section(ui, |ui| socketed(ui, s, item, icons));
+    }
+    if let Some(check) = waystone {
+        action = action.or(section(ui, |ui| waystone_check(ui, check, map)));
+    }
+    if !yours.is_empty() || pob.is_some() {
+        action = action.or(section(ui, |ui| {
+            on_character(ui, yours, pob_saved, pob, rotation, &import)
+        }));
+    }
+    // One per item: each item checked starts with its filters closed, and
+    // they stay as left while that item is searched again.
+    let filters_id = egui::IdSalt::new(("search filters", item.map(|i| i.copied.as_str())));
+    let magic = item.is_some_and(|i| i.rarity == Rarity::Magic);
+    let searched = match content {
         Content::Planned {
             plan,
             searching,
             failed,
         } => {
-            let magic = item.is_some_and(|i| i.rarity == Rarity::Magic);
-            planned(
-                ui,
-                plan,
-                *searching,
-                failed.as_ref(),
-                icons,
+            let shown = Shown {
+                searching: *searching,
+                failed: failed.as_ref(),
                 magic,
                 filters_id,
-            )
+            };
+            section(ui, |ui| search(ui, None, plan, shown, icons))
         }
         Content::Trade {
             quote,
@@ -633,106 +712,194 @@ pub fn draw(
             searching,
             failed,
         } => {
-            let magic = item.is_some_and(|i| i.rarity == Rarity::Magic);
             let shown = Shown {
                 searching: *searching,
                 failed: failed.as_ref(),
-                force_tooltip,
                 magic,
                 filters_id,
             };
-            trade(ui, quote, plan, shown, icons)
+            let asked = section(ui, |ui| search(ui, Some(quote), plan, shown, icons));
+            section(ui, |ui| listings(ui, quote, force_tooltip, icons));
+            asked
         }
+        _ => None,
     };
-    action.or(inner)
+    action.or(searched)
 }
 
-/// The title row, as egui draws it; it moves the panel: its picture, its
-/// name and the room between the name and the links.
-fn plain_title(
+/// The item against the character: the gear worn in its place, what PoB
+/// makes of it, and how old the build compared with is.
+fn on_character(
     ui: &mut Ui,
-    item: Option<&ParsedItem>,
-    art: Option<&str>,
-    icons: &mut Icons,
+    yours: &[Yours],
+    pob_saved: Option<&str>,
+    pob: Option<&PobCalc>,
+    rotation: Option<&RotationCheck>,
+    import: &PobImport,
 ) -> Option<Action> {
-    ui.horizontal(|ui| {
-        if let Some(texture) = art.and_then(|a| icons.item(ui.ctx(), a)) {
-            let picture = item_picture(ui, &texture, PICTURE);
-            drag_handle(ui, picture);
-        }
-        let title = item.map_or_else(|| "Orbglass".to_owned(), title);
-        drag_title(ui, RichText::new(title).strong().size(15.0));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let action = links_and_close(ui, item);
-            // The room left between the links and the name.
-            let room = ui.available_rect_before_wrap();
-            if room.width() > 0.0 {
-                let response = ui.allocate_rect(room, egui::Sense::drag());
-                drag_handle(ui, response);
+    let mut action = None;
+    super::look::section_name(ui, "menu-character", "On your character");
+    for y in yours {
+        versus_worn(ui, y);
+    }
+    if let Some(pob) = pob
+        && let Some(picked) = pob_says_by(ui, pob, rotation)
+    {
+        action = Some(match picked {
+            NumbersFor::Skill(skill) => Action::PobSkill(skill),
+            NumbersFor::Rotation(name) => Action::PobRotation(name),
+        });
+    }
+    // So gear changed in game since the last import shows as old.
+    if let Some(note) = pob_saved.filter(|_| !yours.is_empty()) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(note).small().color(MUTED))
+                .on_hover_text(
+                    "The gear compared is what this build holds. Import from game updates it \
+                     with what your character wears now.",
+                );
+            if import_button(ui, import) {
+                action = action.take().or(Some(Action::ImportPob));
             }
-            action
-        })
-        .inner
-    })
-    .inner
+        });
+        if let Some(why) = &import.failed {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("Import failed: {why}"))
+                        .small()
+                        .color(egui::Color32::from_rgb(232, 196, 104)),
+                )
+                .wrap(),
+            );
+        }
+        if let Some(a) = plan_line(ui, import) {
+            action = action.take().or(Some(a));
+        }
+    }
+    action
 }
 
-/// The title row in the game's header bar for the item's rarity: its name
-/// (over its base type, for a rare or unique) centred in Fontin SmallCaps
-/// and the rarity's colour, the picture at the left, the links and the x
-/// at the right. All of the bar but the links moves the panel.
-fn game_title(
-    ui: &mut Ui,
-    item: &ParsedItem,
-    art: Option<&str>,
-    icons: &mut Icons,
-    dress: super::look::Dress,
-) -> Option<Action> {
+/// The item's picture, in the middle above the price (Ches's pick,
+/// 2026-12-28). It moves the panel, as the name above it does.
+fn item_picture(ui: &mut Ui, picture: Option<&egui::TextureHandle>) {
+    let Some(texture) = picture else {
+        return;
+    };
+    let size = egui::vec2(ui.available_width(), PICTURE);
+    let (row, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let mut at = egui::Rect::from_center_size(row.center(), egui::Vec2::splat(PICTURE));
+    // Without the game's look the lines under it start at the left
+    // ([`super::look::line`]), so it does too.
+    if super::look::current(ui.ctx()).is_none() {
+        at = at.translate(egui::vec2(row.left() - at.left(), 0.0));
+    }
+    let handle = ui.interact(at, ui.scope_id().with("item picture"), egui::Sense::drag());
+    drag_handle(ui, handle);
+    // A shade of the section itself: the listings' own blue-grey square
+    // stood out against its brown.
+    ui.painter()
+        .rect_filled(at, 4.0, Color32::from_black_alpha(90));
+    // In its own shape inside the square.
+    let [w, h] = texture.resolution().map(|v| v as f32);
+    let scale = (PICTURE - 2.0 * PICTURE_PAD) / w.max(h);
+    let size = egui::vec2(w * scale, h * scale);
+    egui::Image::new(texture).paint_at(ui, egui::Rect::from_center_size(at.center(), size));
+}
+
+/// The bar at the top, as every window of the app has it: the item's links
+/// at the left, the window's name in the middle, the camera and the x at the
+/// right. All of it but those moves the panel (it is placed by the app, not
+/// by Windows, so it isn't `title_bar::show`'s bar).
+fn title_bar(ui: &mut Ui, item: Option<&ParsedItem>) -> Option<Action> {
+    use super::title_bar as bar;
+    let name = if item.is_some() {
+        "Price check"
+    } else {
+        "Orbglass"
+    };
+    let (rect, handle) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), bar::HEIGHT),
+        egui::Sense::drag(),
+    );
+    handle.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    drag_handle(ui, handle);
+    let art = super::look::paint_piece(ui, "title", "normal", rect, Color32::WHITE);
+    if !art {
+        ui.painter().rect_filled(rect, 0.0, bar::FILL);
+        ui.painter().hline(
+            rect.x_range(),
+            rect.bottom(),
+            egui::Stroke::new(1.0, bar::LINE),
+        );
+    }
+    let row = |ui: &mut Ui, side: &str, layout| {
+        ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(side)
+                // The left end's ornament has the first of the bar.
+                .max_rect(
+                    rect.with_min_x(rect.left() + 34.0)
+                        .with_max_x(rect.right() - 6.0),
+                )
+                .layout(layout),
+        )
+    };
+    let mut right = row(
+        ui,
+        "bar buttons",
+        egui::Layout::right_to_left(egui::Align::Center),
+    );
+    let closed = camera_and_close(&mut right, item.is_some());
+    let mut left = row(
+        ui,
+        "bar links",
+        egui::Layout::left_to_right(egui::Align::Center),
+    );
+    let opened = item.and_then(|i| links(&mut left, i));
+    // In the window's middle, unless the links reach that far.
+    let font = egui::FontId::new(16.0, super::look::small_caps());
+    let colour = if art { super::look::TITLE } else { bar::TEXT };
+    let words = ui.painter().layout_no_wrap(name.to_owned(), font, colour);
+    let x = (rect.center().x - words.size().x / 2.0).max(left.min_rect().right() + 8.0);
+    let at = egui::pos2(x, rect.center().y - words.size().y / 2.0);
+    ui.painter().galley(at, words, colour);
+    closed.or(opened)
+}
+
+/// The item's name in the game's header bar for its rarity (over its base
+/// type, for a rare or unique), in Fontin SmallCaps and the rarity's colour;
+/// a plain heading without the art. It moves the panel. Its picture is
+/// below, above the price (Ches's ask, 2026-12-28), so a long name has the
+/// whole bar.
+fn item_name(ui: &mut Ui, item: &ParsedItem) {
+    let one_line = title(item);
+    let plain = |ui: &mut Ui| drag_title(ui, RichText::new(&one_line).strong().size(15.0));
+    let Some(dress) = super::look::current(ui.ctx()) else {
+        plain(ui);
+        return;
+    };
     let base = item
         .base_type
         .as_deref()
         .filter(|b| *b != item.name && matches!(item.rarity, Rarity::Rare | Rarity::Unique));
     let (bar, height) = match base {
-        Some(_) => (dress.two_line_bar, 64.0),
-        None => (dress.bar, 46.0),
+        Some(_) => (dress.two_line_bar, 60.0),
+        None => (dress.bar, 42.0),
     };
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::drag(),
     );
     // One line for screen readers (and the harness), as the plain title.
-    let one_line = title(item);
-    let response = response.on_hover_cursor(egui::CursorIcon::Grab);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &one_line));
     drag_handle(ui, response);
     let Some(room) = super::look::paint_bar(ui, bar, rect) else {
-        return plain_title(ui, Some(item), art, icons);
+        return;
     };
-    // Inside the bar's top and bottom edges.
-    let room = room.shrink2(egui::vec2(0.0, height * 0.12));
-    let mut row = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(room)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    if let Some(texture) = art.and_then(|a| icons.item(row.ctx(), a)) {
-        let side = room.height().min(PICTURE);
-        let picture = item_picture(&mut row, &texture, side);
-        drag_handle(&row, picture);
-    }
-    let left = row.min_rect().right().max(room.left());
-    let links = row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        let action = links_and_close(ui, Some(item));
-        (action, ui.min_rect().left())
-    });
-    let (action, right) = links.inner;
-    // The name, centred in what is left between the picture and the links.
-    let right = right.min(room.right());
-    let name_room =
-        egui::Rect::from_x_y_ranges(left + 6.0..=(right - 6.0).max(left + 6.0), rect.y_range());
     let lines: Vec<&str> = std::iter::once(item.name.as_str()).chain(base).collect();
-    // As large as fits inside the bar: a long name wraps, then shrinks.
-    let fits = room.height() + 4.0;
+    // As large as fits inside the bar's edges: a long name wraps, then
+    // shrinks.
+    let fits = height * 0.76 + 4.0;
     let mut sizes = [18.0, 16.0, 14.0, 12.0].into_iter().peekable();
     let (galleys, total) = loop {
         let size = sizes.next().unwrap_or(12.0);
@@ -741,7 +908,7 @@ fn game_title(
             .iter()
             .map(|l| {
                 ui.painter()
-                    .layout(l.to_string(), font.clone(), dress.colour, name_room.width())
+                    .layout(l.to_string(), font.clone(), dress.colour, room.width())
             })
             .collect();
         let total: f32 = galleys.iter().map(|g| g.size().y).sum();
@@ -749,70 +916,63 @@ fn game_title(
             break (galleys, total);
         }
     };
-    let mut y = name_room.center().y - total / 2.0;
-    let painter = ui.painter_at(name_room);
+    let mut y = room.center().y - total / 2.0;
+    let painter = ui.painter_at(room);
     for galley in galleys {
-        let x = name_room.center().x - galley.size().x / 2.0;
+        let x = room.center().x - galley.size().x / 2.0;
         let h = galley.size().y;
         painter.galley(egui::pos2(x, y), galley, dress.colour);
         y += h;
     }
-    action
 }
 
-/// The item's links (poe2db, wiki...) and the x that closes the panel,
-/// right to left: the last link sits next to the x. Each shows the hand
-/// cursor: the title bar under them is a drag handle, and egui counts both
-/// as hovered (one hit for clicks, one for drags), so without this the
-/// bar's grab cursor would show over them.
-fn links_and_close(ui: &mut Ui, item: Option<&ParsedItem>) -> Option<Action> {
-    let mut action = None;
+/// The x that closes the panel and, left of it, the camera (`camera`: not on
+/// a word from the app). Each shows the hand cursor: the title bar under
+/// them is a drag handle, and egui counts both as hovered (one hit for
+/// clicks, one for drags), so without this the bar's grab cursor would show
+/// over them.
+fn camera_and_close(ui: &mut Ui, camera: bool) -> Option<Action> {
     // The game's own close button when its art is there, else a plain x.
     let close = super::look::close_button(ui, CLOSE_SIDE)
         .unwrap_or_else(|| ui.small_button("x"))
-        .on_hover_text("Close");
-    if close
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-    {
-        action = Some(Action::Close);
-    }
-    // Not on a notice or a scripted run's other screens. Its note hangs
-    // below the title: a short panel's window grows for it, as for a tip.
-    if item.is_some()
-        && let Some(bottom) = super::picture::button(ui, CLOSE_SIDE)
-    {
+        .on_hover_text("Close")
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    // Its note hangs below the title: a short panel's window grows for it,
+    // as for a tip.
+    if camera && let Some(bottom) = super::picture::button(ui, CLOSE_SIDE) {
         let id = egui::Id::unique(TOOLTIP_BOTTOM);
         ui.ctx().data_mut(|d| d.insert_temp(id, bottom + 6.0));
     }
-    if let Some(item) = item
-        && pricer_core::craft::item::refuses(item).is_none()
-        && title_link(ui, "Craft", "Open the item in the crafting simulator").clicked()
-    {
-        action = Some(Action::Craft);
-    }
-    for link in item
-        .map(pricer_core::links::for_item)
-        .unwrap_or_default()
-        .into_iter()
-        .rev()
-    {
+    close.clicked().then_some(Action::Close)
+}
+
+/// The item's links: poe2db, the wiki, and the crafting simulator for an
+/// item it takes.
+fn links(ui: &mut Ui, item: &ParsedItem) -> Option<Action> {
+    let mut action = None;
+    ui.spacing_mut().item_spacing.x = 4.0;
+    for link in pricer_core::links::for_item(item) {
         if title_link(ui, link.label, &link.hint).clicked() {
             action = Some(Action::Open(link.url));
         }
     }
+    if pricer_core::craft::item::refuses(item).is_none()
+        && title_link(ui, "Craft", "Open the item in the crafting simulator").clicked()
+    {
+        action = Some(Action::Craft);
+    }
     action
 }
 
-/// How wide the game's close button is drawn in the title row.
-const CLOSE_SIDE: f32 = 22.0;
+/// How wide the game's close button is drawn, as in every window's bar.
+const CLOSE_SIDE: f32 = super::title_bar::CLOSE_SIDE;
 
 /// The text of a title-row link when the pointer is over it.
 const LINK_HOVER: Color32 = Color32::from_gray(230);
 /// The faint backdrop behind a hovered title-row link.
 const LINK_HOVER_FILL: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 20);
 
-/// A title-row link: muted small text that, hovered, brightens, gets an
+/// A title-row link: small text that, hovered, brightens, gets an
 /// underline and a faint backdrop (so it reads as a button) and shows the
 /// hand cursor and `hint`. Read by the harness as a button named `text`.
 fn title_link(ui: &mut Ui, text: &str, hint: &str) -> egui::Response {
@@ -827,7 +987,8 @@ fn title_link(ui: &mut Ui, text: &str, hint: &str) -> egui::Response {
         ui.painter().rect_filled(rect, 3.0, LINK_HOVER_FILL);
         LINK_HOVER
     } else {
-        MUTED
+        // The bar's own gold: grey was hard to read on the game's bar.
+        super::title_bar::TEXT
     };
     let at = rect.min + pad;
     if response.hovered() {
@@ -846,7 +1007,7 @@ fn title_link(ui: &mut Ui, text: &str, hint: &str) -> egui::Response {
 
 /// The square an item's picture sits in, in points, and the room around it:
 /// a ring's square art fills it, a bow's tall art is as tall and half as wide.
-const PICTURE: f32 = 56.0;
+const PICTURE: f32 = 64.0;
 const PICTURE_PAD: f32 = 3.0;
 /// A little lighter than the panel, as the game's inventory cells are.
 const CELL: Color32 = Color32::from_rgb(30, 31, 38);
@@ -879,16 +1040,6 @@ pub fn take_drag(ctx: &egui::Context) -> bool {
         .unwrap_or(false)
 }
 
-fn item_picture(ui: &mut Ui, texture: &egui::TextureHandle, side: f32) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::drag());
-    ui.painter().rect_filled(rect, 4.0, CELL);
-    let [w, h] = texture.resolution().map(|v| v as f32);
-    let scale = (side - 2.0 * PICTURE_PAD) / w.max(h);
-    let size = egui::vec2(w * scale, h * scale);
-    egui::Image::new(texture).paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
-    response
-}
-
 fn title(item: &ParsedItem) -> String {
     match (&item.rarity, &item.base_type) {
         (Rarity::Rare | Rarity::Unique, Some(base)) if *base != item.name => {
@@ -899,7 +1050,21 @@ fn title(item: &ParsedItem) -> String {
 }
 
 /// The size headline prices are drawn at.
-const BIG: f32 = 16.0;
+const BIG: f32 = 22.0;
+/// A headline's row, as tall as its number and that number's orb.
+const HEADLINE: f32 = 30.0;
+
+/// [`super::look::line`] for a headline: small words beside a [`BIG`] number.
+/// egui sets each word in the middle of the row as tall as it is so far, so
+/// in a row of the usual height the words come first and end up higher than
+/// the number that then makes it taller.
+fn headline<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let usual = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = HEADLINE;
+    let out = super::look::line(ui, add);
+    ui.spacing_mut().interact_size.y = usual;
+    out
+}
 
 /// An amount followed by its currency's icon (from the game's files), or
 /// the amount and the currency's short name when there is no icon.
@@ -937,7 +1102,7 @@ pub(super) fn money(
 }
 
 fn price(ui: &mut Ui, label: &str, m: &Money, icons: &mut Icons) {
-    super::look::line(ui, |ui| {
+    headline(ui, |ui| {
         ui.label(RichText::new(label).color(MUTED));
         money(ui, icons, m, PRICE, Some(BIG));
     });
@@ -992,10 +1157,16 @@ fn ninja(
     if unique {
         failure(ui, exact_failed);
         let clicked = super::look::line(ui, |ui| {
-            let clicked = ui
-                .add_enabled(!exact_searching, egui::Button::new("Search exact rolls"))
-                .on_hover_text("A trade search with this item's rolls")
-                .clicked();
+            let clicked = super::look::word_button(
+                ui,
+                !exact_searching,
+                "button-green",
+                None,
+                super::look::Size::Usual,
+                "Search exact rolls",
+            )
+            .on_hover_text("A trade search with this item's rolls")
+            .clicked();
             if exact_searching {
                 ui.spinner();
             }
@@ -1012,8 +1183,7 @@ fn ninja(
     let ask = |ui: &mut Ui, min_stock: &mut u32, again: bool| {
         ui.horizontal(|ui| {
             let label = if again { "Ask again" } else { "Bulk offers" };
-            let asked = ui
-                .button(label)
+            let asked = super::look::word_button(ui, true, "button", None, super::look::Size::Usual, label)
                 .on_hover_text(
                     "The trade site's bulk exchange: what sellers ask in exalted, \
                      divine and chaos, and how many they have (one request)",
@@ -1196,44 +1366,83 @@ fn age(age: Duration) -> String {
 pub(super) const SURE: Color32 = Color32::from_rgb(120, 200, 120);
 const UNSURE: Color32 = Color32::from_rgb(230, 190, 90);
 
-/// The headline: what the item would likely sell for, how fast, and how sure
-/// that is (hover for why).
-fn estimate(ui: &mut Ui, icons: &mut Icons, e: &Estimate) {
-    // "Label: value", grey then the value, as the game writes an item's
-    // properties ("Item Level: 80"): the panel reads as a tooltip.
-    super::look::line(ui, |ui| {
-        let worth = if e.at_least {
-            "Worth at least:"
-        } else {
-            "Worth:"
-        };
-        ui.label(RichText::new(worth).color(MUTED));
-        money(ui, icons, &e.fair, PRICE, Some(BIG));
-        if e.fast != e.fair {
-            ui.label(RichText::new("· Sells fast at:").color(MUTED));
-            money(ui, icons, &e.fast, PRICE, None);
-        }
-    });
-    confidence(ui, e);
+/// The headline: what the item would likely sell for, or "Trash" for one
+/// that won't sell (the note below says why). Nothing when there is no
+/// estimate: the lowest price is the headline then.
+fn worth(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
+    if s.worthless {
+        headline(ui, |ui| {
+            ui.label(RichText::new("Worth:").color(MUTED));
+            ui.label(RichText::new("Trash").size(BIG).strong().color(UNSURE))
+                .on_hover_text("It won't sell for anything worth the trouble: vendor it");
+        });
+    } else if let Some(e) = &s.estimate {
+        // "Label: value", grey then the value, as the game writes an item's
+        // properties ("Item Level: 80").
+        headline(ui, |ui| {
+            let worth = if e.at_least {
+                "Worth at least:"
+            } else {
+                "Worth:"
+            };
+            ui.label(RichText::new(worth).color(MUTED));
+            money(ui, icons, &e.fair, PRICE, Some(BIG));
+        });
+    }
 }
 
-/// The headline of a worthless item: "worth Trash" in place of a price
-/// (the line below the listings says why), and how sure that is.
-fn worthless(ui: &mut Ui, e: Option<&Estimate>) {
-    super::look::line(ui, |ui| {
-        ui.label(RichText::new("Worth:").color(MUTED));
-        ui.label(RichText::new("Trash").size(BIG).strong().color(UNSURE))
-            .on_hover_text("It won't sell for anything worth the trouble: vendor it");
+/// Under the headline: what it sells fast at, and the lowest listing.
+fn other_prices(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
+    // The headline is the estimate, or "Trash", when there is one; the
+    // lowest price is when there is neither.
+    let has_headline = s.estimate.is_some() || s.worthless;
+    let row = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        if has_headline {
+            super::look::line(ui, add);
+        } else {
+            headline(ui, add);
+        }
+    };
+    row(ui, &mut |ui| {
+        if let Some(e) = s
+            .estimate
+            .as_ref()
+            .filter(|e| !s.worthless && e.fast != e.fair)
+        {
+            ui.label(RichText::new("Sells fast at:").color(MUTED));
+            money(ui, icons, &e.fast, PRICE, None);
+            ui.add_space(8.0);
+        }
+        match &s.lowest {
+            Some(lowest) => {
+                ui.label(RichText::new("Lowest:").color(MUTED));
+                let size = (!has_headline).then_some(BIG);
+                money(ui, icons, lowest, PRICE, size);
+            }
+            None => {
+                ui.label(RichText::new("no listings").color(BAD));
+            }
+        }
     });
-    if let Some(e) = e {
-        confidence(ui, e);
+}
+
+/// How many listings match, and how many of those shown say nothing about
+/// the price: the end of a line of small text.
+fn matching(ui: &mut Ui, s: &pricer_core::price::Summary) {
+    let small = |text: String| RichText::new(text).small().color(MUTED);
+    let more = if s.inexact { "+" } else { "" };
+    ui.label(small(format!("{}{more} matching", s.total)));
+    let skipped = s.listings.iter().filter(|l| l.left_out.is_some()).count();
+    if skipped > 0 {
+        ui.label(small(format!("· {skipped} not counted")))
+            .on_hover_text("Listings left out of the estimate: hover one to see why");
     }
 }
 
 /// How sure the estimate is, at a glance: a three-bar meter, the level, how
-/// many sellers it rests on and what most of them ask, and the main reason
-/// it isn't sure (the rest on hover).
-fn confidence(ui: &mut Ui, e: &Estimate) {
+/// many sellers it rests on and what most of them ask, the main reason it
+/// isn't sure (the rest on hover), and how many listings match.
+fn confidence(ui: &mut Ui, e: &Estimate, s: &pricer_core::price::Summary) {
     let color = match e.confidence {
         Confidence::High => SURE,
         Confidence::Medium => UNSURE,
@@ -1272,6 +1481,8 @@ fn confidence(ui: &mut Ui, e: &Estimate) {
             ui.label(RichText::new(format!("· {reason}")).small().color(color))
                 .on_hover_text(&why);
         }
+        ui.label(RichText::new("·").small().color(MUTED));
+        matching(ui, s);
     });
 }
 
@@ -1299,49 +1510,17 @@ fn meter(ui: &mut Ui, filled: u8, color: Color32) -> egui::Response {
     response
 }
 
-/// A trade search before it is sent: the filters to check, and Search.
-fn planned(
-    ui: &mut Ui,
-    plan: &mut QueryPlan,
-    searching: bool,
-    failed: Option<&Failure>,
-    icons: &mut Icons,
-    magic: bool,
-    filters_id: egui::IdSalt,
-) -> Option<Action> {
-    let mut action = None;
-    ui.label(
-        RichText::new("Not searched yet: check the Search filters, then Search.").color(MUTED),
-    )
+/// In place of a price, before the search is sent.
+fn not_searched(ui: &mut Ui) {
+    super::look::line(ui, |ui| {
+        ui.label(
+            RichText::new("Not searched yet: check the Search filters, then Search.").color(MUTED),
+        )
+    })
     .on_hover_text(
         "Rare and magic items and most gems wait for Search, so just looking at one uses none of \
          your trade searches (you can change this in Settings)",
     );
-    failure(ui, failed);
-    ui.add_space(4.0);
-    search_filters(ui, plan, icons, filters_id);
-    ui.horizontal(|ui| {
-        if ui
-            .add_enabled(
-                !searching,
-                egui::Button::new(RichText::new("Search").strong()),
-            )
-            .on_hover_text("Search the trade site with these filters")
-            .clicked()
-        {
-            action = Some(Action::Search(Box::new(plan.clone())));
-        }
-        if let Some(other) = selection_button(ui, plan, searching) {
-            action = Some(other);
-        }
-        if magic && let Some(base) = base_button(ui, plan, searching) {
-            action = Some(base);
-        }
-        if searching {
-            ui.spinner();
-        }
-    });
-    action
 }
 
 /// "Search all mods" on a search of the top mods, "Search top mods" on one
@@ -1371,10 +1550,16 @@ fn selection_button(ui: &mut Ui, plan: &mut QueryPlan, searching: bool) -> Optio
              one)",
         ),
     };
-    let clicked = ui
-        .add_enabled(!searching, egui::Button::new(label))
-        .on_hover_text(hover)
-        .clicked();
+    let clicked = super::look::word_button(
+        ui,
+        !searching,
+        "button",
+        None,
+        super::look::Size::Usual,
+        label,
+    )
+    .on_hover_text(hover)
+    .clicked();
     (clicked && plan.select(other)).then(|| Action::Search(Box::new(plan.clone())))
 }
 
@@ -1390,8 +1575,7 @@ fn base_button(ui: &mut Ui, plan: &mut QueryPlan, searching: bool) -> Option<Act
     {
         return None;
     }
-    let clicked = ui
-        .add_enabled(!searching, egui::Button::new("Price as a base"))
+    let clicked = super::look::word_button(ui, !searching, "button", None, super::look::Size::Usual, "Price as a base")
         .on_hover_text("Search for this base at your item level or more, without its mods: what crafters pay for it")
         .clicked();
     (clicked && pricer_core::base::as_base(plan)).then(|| Action::Search(Box::new(plan.clone())))
@@ -1537,33 +1721,31 @@ fn drivers(
     searching: bool,
 ) -> Option<Action> {
     let mut action = None;
-    ui.add_space(2.0);
-    super::look::line(ui, |ui| {
-        ui.label(
-            RichText::new("What makes the price go up")
-                .strong()
-                .color(PRICE),
-        )
-        .on_hover_text(
-            "Modifiers that the more expensive listings have and the cheaper ones don't. This \
-                 is a hint, not proof: a modifier can just happen to be on items that are \
-                 expensive for another reason.",
-        )
-    });
+    super::look::section_name(ui, "coin", "What makes the price go up").on_hover_text(
+        "Modifiers that the more expensive listings have and the cheaper ones don't. This \
+         is a hint, not proof: a modifier can just happen to be on items that are \
+         expensive for another reason.",
+    );
     for d in drivers {
-        super::look::line(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
             let (mark, color) = match d.on_item {
                 Some(_) => ("yours", RISING),
                 None => ("not on yours", MUTED),
             };
-            ui.label(RichText::new(mark).small().color(color));
             ui.label(&d.text);
+            ui.label(RichText::new(mark).small().color(color));
             ui.label(RichText::new(d.text()).small().color(MUTED));
             if let Some(i) = d.on_item
-                && ui
-                    .add_enabled(!searching, egui::Button::new("Search with it").small())
-                    .on_hover_text("Turn this mod's filter on and search again")
-                    .clicked()
+                && super::look::word_button(
+                    ui,
+                    !searching,
+                    "button",
+                    None,
+                    super::look::Size::Small,
+                    "Search with it",
+                )
+                .on_hover_text("Turn this mod's filter on and search again")
+                .clicked()
             {
                 plan.stats[i].enabled = true;
                 action = Some(Action::Search(Box::new(plan.clone())));
@@ -1573,70 +1755,46 @@ fn drivers(
     action
 }
 
-/// How a trade search's listings are shown.
+/// How a trade search's own section is shown.
 struct Shown<'a> {
     searching: bool,
     /// Why the last Search failed: said above the filters.
     failed: Option<&'a Failure>,
-    force_tooltip: Option<usize>,
     magic: bool,
     /// The search filters' section (see `search_filters`).
     filters_id: egui::IdSalt,
 }
 
-fn trade(
+/// What a trade search says the item is worth, how sure that is, and
+/// whatever there is to know about the search.
+fn trade_price(
     ui: &mut Ui,
     quote: &TradeQuote,
     plan: &mut QueryPlan,
-    shown: Shown<'_>,
+    searching: bool,
+    picture: Option<&egui::TextureHandle>,
+    triage: Option<&Triage>,
     icons: &mut Icons,
 ) -> Option<Action> {
-    let Shown {
-        searching,
-        failed,
-        force_tooltip,
-        magic,
-        filters_id,
-    } = shown;
     let mut action = None;
     let s = &quote.summary;
+    item_picture(ui, picture);
     if let Some(v) = &quote.base {
         base_verdict(ui, v);
+    }
+    worth(ui, s, icons);
+    other_prices(ui, s, icons);
+    match &s.estimate {
+        Some(e) => confidence(ui, e, s),
+        None => super::look::line(ui, |ui| matching(ui, s)),
+    }
+    // Once listings are in, only a note under the price they set.
+    if let Some(t) = triage {
+        first_look(ui, t, true);
     }
     if !quote.could_be.is_empty() {
         could_be(ui, &quote.could_be, icons);
     }
-    if s.worthless {
-        worthless(ui, s.estimate.as_ref());
-    } else if let Some(e) = &s.estimate {
-        estimate(ui, icons, e);
-    }
-    // The headline is the estimate, or "Trash", when there is one.
-    let headline = s.estimate.is_some() || s.worthless;
-    super::look::line(ui, |ui| {
-        match &s.lowest {
-            Some(lowest) => {
-                ui.label(RichText::new("Lowest:").color(MUTED));
-                let size = (!headline).then_some(BIG);
-                let color = if headline { MUTED } else { PRICE };
-                money(ui, icons, lowest, color, size);
-            }
-            None => {
-                ui.label(RichText::new("no listings").color(BAD));
-            }
-        }
-        let total = if s.inexact {
-            format!("{}+", s.total)
-        } else {
-            s.total.to_string()
-        };
-        ui.label(RichText::new(format!("· {total} matching")).color(MUTED));
-        let skipped = s.listings.iter().filter(|l| l.left_out.is_some()).count();
-        if skipped > 0 {
-            ui.label(RichText::new(format!("· {skipped} not counted")).color(MUTED))
-                .on_hover_text("Listings left out of the estimate: hover one to see why");
-        }
-    });
     if let Some(note) = &quote.note {
         super::look::line(ui, |ui| ui.label(RichText::new(note).color(MUTED).small()));
     }
@@ -1671,13 +1829,16 @@ fn trade(
                 .small()
                 .color(BAD),
             );
-            if ui
-                .add_enabled(
-                    !searching,
-                    egui::Button::new("Exalted or divine only").small(),
-                )
-                .on_hover_text("Search again for listings priced in exalted or divine orbs")
-                .clicked()
+            if super::look::word_button(
+                ui,
+                !searching,
+                "button",
+                None,
+                super::look::Size::Small,
+                "Exalted or divine only",
+            )
+            .on_hover_text("Search again for listings priced in exalted or divine orbs")
+            .clicked()
             {
                 plan.price_in = PriceIn::ExaltedDivine;
                 action = Some(Action::Search(Box::new(plan.clone())));
@@ -1696,18 +1857,39 @@ fn trade(
             )
         });
     }
-    if !s.drivers.is_empty() {
-        action = action.or(drivers(ui, &s.drivers, plan, searching));
-    }
+    action
+}
 
-    ui.add_space(4.0);
+/// The trade search itself: its filters, Search, and what else can be done
+/// with it (`quote`: what the last one found, when one was sent).
+fn search(
+    ui: &mut Ui,
+    quote: Option<&TradeQuote>,
+    plan: &mut QueryPlan,
+    shown: Shown<'_>,
+    icons: &mut Icons,
+) -> Option<Action> {
+    let Shown {
+        searching,
+        failed,
+        magic,
+        filters_id,
+    } = shown;
+    let mut action = None;
     failure(ui, failed);
     search_filters(ui, plan, icons, filters_id);
+    ui.add_space(2.0);
     super::look::line(ui, |ui| {
-        if ui
-            .add_enabled(!searching, egui::Button::new("Search"))
-            .on_hover_text("Search again with these filters")
-            .clicked()
+        if super::look::word_button(
+            ui,
+            !searching,
+            "button-green",
+            None,
+            super::look::Size::Usual,
+            "Search",
+        )
+        .on_hover_text("Search the trade site with these filters")
+        .clicked()
         {
             action = Some(Action::Search(Box::new(plan.clone())));
         }
@@ -1717,26 +1899,50 @@ fn trade(
         if searching {
             ui.spinner();
         }
-        if ui.button("Open on trade site").clicked() {
-            action = Some(Action::Open(quote.url.clone()));
-        }
-        if super::live_shown()
-            && ui
-                .button("Live alert")
+        if let Some(quote) = quote {
+            if super::look::word_button(
+                ui,
+                true,
+                "button",
+                Some("icon-web"),
+                super::look::Size::Usual,
+                "Open on trade site",
+            )
+            .clicked()
+            {
+                action = Some(Action::Open(quote.url.clone()));
+            }
+            if super::live_shown()
+                && super::look::word_button(
+                    ui,
+                    true,
+                    "button",
+                    None,
+                    super::look::Size::Usual,
+                    "Live alert",
+                )
                 .on_hover_text(
                     "Watch this search for new listings (Market at a glance, Live tab); \
-                 needs your POESESSID in Settings",
+                         needs your POESESSID in Settings",
                 )
                 .clicked()
-        {
-            action = Some(Action::LiveAlert);
+            {
+                action = Some(Action::LiveAlert);
+            }
         }
         if magic && let Some(base) = base_button(ui, plan, searching) {
             action = Some(base);
         }
     });
+    action
+}
 
-    super::look::separator(ui);
+/// The listings found, cheapest first; hovering one shows its item.
+fn listings(ui: &mut Ui, quote: &TradeQuote, force_tooltip: Option<usize>, icons: &mut Icons) {
+    let s = &quote.summary;
+    super::look::section_name(ui, "menu-market", "Listings");
+    // The usual stripe is as dark as the section's own box.
+    ui.visuals_mut().faint_bg_color = Color32::from_rgb(43, 37, 29);
     if s.listings.is_empty() {
         super::look::line(ui, |ui| {
             ui.label(RichText::new("No priced listings.").color(MUTED))
@@ -1791,12 +1997,16 @@ fn trade(
                                 if l.left_out.is_some() {
                                     ui.label(RichText::new("not counted").small().color(MUTED));
                                 }
-                                // Last in the row, so the words before it
-                                // stay where they were for listings without.
-                                if let Some(result) = &l.result {
-                                    super::travel::button(ui, result, "Travel");
-                                }
-                                ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+                                // At the row's end, in a column of their own.
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if let Some(result) = &l.result {
+                                            super::travel::button(ui, result, "Travel");
+                                        }
+                                        ui.allocate_space(egui::vec2(ui.available_width(), 0.0));
+                                    },
+                                );
                             })
                             .response;
                         ui.end_row();
@@ -1823,7 +2033,6 @@ fn trade(
             .iter()
             .filter_map(|l| l.result.as_ref().map(|r| r.id.as_str())),
     );
-    action
 }
 
 const IMPLICIT: Color32 = Color32::from_rgb(184, 218, 242);
@@ -2132,7 +2341,7 @@ pub fn take_tooltip_bottom(ctx: &egui::Context) -> Option<f32> {
 /// section closed at first: most checks are read without them.
 fn search_filters(ui: &mut Ui, plan: &mut QueryPlan, icons: &mut Icons, id: egui::IdSalt) {
     top_mods_line(ui, plan);
-    egui::CollapsingHeader::new("Search filters")
+    egui::CollapsingHeader::new(RichText::new("Search filters").color(super::look::TITLE))
         .id_salt(id)
         .default_open(false)
         .show(ui, |ui| {
@@ -2421,7 +2630,9 @@ fn versus_worn(ui: &mut Ui, y: &Yours) {
                 .small()
                 .color(MUTED),
         );
-        ui.label(RichText::new(y.item.title()).small())
+        // The colon is part of the name: a word of its own had a space before it.
+        let colon = if y.deltas.is_empty() { "" } else { ":" };
+        ui.label(RichText::new(format!("{}{colon}", y.item.title())).small())
             .on_hover_ui(|ui| {
                 ui.label(RichText::new(y.item.title()).strong());
                 ui.label(RichText::new("in your build").small().color(MUTED));
@@ -2452,8 +2663,9 @@ fn versus_worn(ui: &mut Ui, y: &Yours) {
             );
         }
         for (i, d) in y.deltas.iter().enumerate() {
-            let sep = if i == 0 { ":" } else { "·" };
-            ui.label(RichText::new(sep).small().color(MUTED));
+            if i > 0 {
+                ui.label(RichText::new("·").small().color(MUTED));
+            }
             // Each piece whole on a line: "-18% cold res" never splits.
             let whole =
                 |text: RichText| egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend);
@@ -2712,7 +2924,8 @@ fn pob_slot(ui: &mut Ui, answer: &CalcAnswer, skill: &CalcSlot, rotation: Option
                 } else {
                     BAD
                 };
-                ui.add(whole(RichText::new(text).small().strong().color(color)));
+                // Larger than the words round it: what the line is read for.
+                ui.add(whole(RichText::new(text).strong().color(color)));
             }
             _ if s.lines.is_empty() => {
                 ui.label(RichText::new("no change").small().color(MUTED));
@@ -2722,7 +2935,7 @@ fn pob_slot(ui: &mut Ui, answer: &CalcAnswer, skill: &CalcSlot, rotation: Option
         for l in s.key_lines() {
             ui.label(RichText::new("·").small().color(MUTED));
             let color = if l.good { RISING } else { BAD };
-            ui.add(whole(RichText::new(&l.text).small().color(color)));
+            ui.add(whole(RichText::new(&l.text).color(color)));
         }
     });
     row.response.on_hover_ui(|ui| {
@@ -2875,10 +3088,16 @@ fn waystone_check(ui: &mut Ui, check: &Check, map: Option<&MapCheck>) -> Option<
         }
     }
     // Here, because the marks above are what it searches by.
-    if ui
-        .small_button("Find waystones in your stash...")
-        .on_hover_text("Text for the stash's search box that lights up the maps you want")
-        .clicked()
+    if super::look::word_button(
+        ui,
+        true,
+        "button",
+        Some("icon-search-mods"),
+        super::look::Size::Small,
+        "Find waystones in your stash...",
+    )
+    .on_hover_text("Text for the stash's search box that lights up the maps you want")
+    .clicked()
     {
         action = Some(Action::StashSearch);
     }
