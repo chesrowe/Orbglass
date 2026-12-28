@@ -5730,6 +5730,84 @@ function gem_rules.allowed(b, gemData, leaving)
 	return used < most
 end
 
+-- A group's skill, by the name on its gem: how a support to always keep says
+-- which skill it is on. The name and not the group's number, which changes
+-- when the character is imported again. Nil: nothing there can be supported,
+-- or the search never touches it (a skill an item gives).
+function gem_rules.skill_name(group)
+	if group.enabled == false or group.noSupports or group.source then return nil end
+	for _, gem in ipairs(group.gemList or {}) do
+		local gd = gem.gemData
+		if gd and gd.grantedEffect and not gd.grantedEffect.support then return gd.name end
+	end
+	return nil
+end
+-- Whether a group has a support, turned on.
+function gem_rules.has(group, name)
+	for _, gem in ipairs(group.gemList or {}) do
+		if gem.enabled and gem.gemData and gem.gemData.name == name then return true end
+	end
+	return false
+end
+-- The supports PoB says work with a group's skill, at the level the character
+-- can use (any level with `higher`), by name: what the optimizer tries, and
+-- what its window offers to always have.
+function gem_rules.fitting(b, group, higher)
+	local character = tonumber(b.characterLevel) or 100
+	local list = {}
+	for _, gemData in pairs((b.data or data).gems) do
+		local ge = gemData.grantedEffect
+		if ge and ge.support and not ge.fromItem and not ge.fromTree and not ge.legacy and not ge.hidden
+			and not (tonumber(gemData.Tier) == 0 and not ge.isLineage) then
+			local fits = false
+			for _, active in ipairs(group.displaySkillList or {}) do
+				local ok, yes = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, active)
+				if ok and yes then fits = true break end
+			end
+			if fits then
+				local ok, level = pcall(b.skillsTab.ProcessGemLevel, b.skillsTab, gemData)
+				level = (ok and tonumber(level)) or gemData.naturalMaxLevel or 1
+				local lv = ge.levels and (ge.levels[level] or ge.levels[1])
+				local needs = lv and lv.levelRequirement or 0
+				if higher or needs <= character then list[#list + 1] = { data = gemData, level = level } end
+			end
+		end
+	end
+	table.sort(list, function(x, y) return x.data.name < y.data.name end)
+	return list
+end
+-- For the optimizer's window: each skill that takes supports, the ones it has
+-- and the ones it could have; and each gem's own words, once.
+function gem_rules.choices(b, higher)
+	local skills = setmetatable({}, { __jsontype = "array" })
+	local words = setmetatable({}, { __jsontype = "object" })
+	for _, group in ipairs(b.skillsTab.socketGroupList or {}) do
+		local name = gem_rules.skill_name(group)
+		if name then
+			local one = { name = name, uses = setmetatable({}, { __jsontype = "array" }),
+				has = setmetatable({}, { __jsontype = "array" }), fits = setmetatable({}, { __jsontype = "array" }) }
+			-- What the gem's skills are called where a goal or a rotation
+			-- names one, which need not be the gem's name.
+			for _, active in ipairs(group.displaySkillList or {}) do
+				local ge = active.activeEffect and active.activeEffect.grantedEffect
+				if ge then one.uses[#one.uses + 1] = ge.name end
+			end
+			for _, gem in ipairs(group.gemList) do
+				local gd = gem.gemData
+				if gd and gd.grantedEffect and gd.grantedEffect.support and gem.enabled then
+					one.has[#one.has + 1] = gd.name
+					words[gd.name] = gd.grantedEffect.description or ""
+				end
+			end
+			for _, c in ipairs(gem_rules.fitting(b, group, higher)) do
+				one.fits[#one.fits + 1] = c.data.name
+				words[c.data.name] = c.data.grantedEffect.description or ""
+			end
+			skills[#skills + 1] = one
+		end
+	end
+	return skills, words
+end
 -- How many copies of one Lineage support the build may have, each in a skill
 -- of its own: one, and what its items add (Solus Ipse).
 function gem_rules.lineage_most(b)
@@ -6989,6 +7067,8 @@ function full_rage.optimize(req)
 			return x.id < y.id
 		end)
 		facts.passives = list
+		-- And the supports that can (each skill's own, and what fits it).
+		facts.gem_skills, facts.gem_words = gem_rules.choices(b, req.higher_level)
 		return facts
 	end
 
@@ -7235,6 +7315,8 @@ function full_rage.optimize(req)
 	-- (A build may start short of it, as PoB sees it: never by more.)
 	local spirit0 = W.spirit_short(base)
 	local dps0, ehp0 = dps_fn(base), ehp_of(base)
+	-- The share of each to hold (`loosen` may lower one).
+	local keep_dps, keep_ehp = keep, keep
 	local mana_net0, mana_seconds0 = mana_net(base), mana_seconds(base)
 	local speed0 = tonumber(base.EffectiveMovementSpeedMod)
 	-- The most it may come to: 1% over the start, for rounding (PoB rounds
@@ -7271,9 +7353,9 @@ function full_rage.optimize(req)
 		if stun0 and (W.stun_load(output) or 0) > stun0 + 1e-9 then return false, "stun protection" end
 		if keep > 0 then
 			if goal_of == "defence" then
-				if dps0 > 0 and dps_fn(output) < dps0 * keep then return false, "damage" end
+				if dps0 > 0 and dps_fn(output) < dps0 * keep_dps then return false, "damage" end
 			elseif goal_of ~= "both" then
-				if ehp0 > 0 and ehp_of(output) < ehp0 * keep then return false, "defence" end
+				if ehp0 > 0 and ehp_of(output) < ehp0 * keep_ehp then return false, "defence" end
 			end
 		end
 		return true
@@ -7311,9 +7393,9 @@ function full_rage.optimize(req)
 		end
 		if keep > 0 then
 			if goal_of == "defence" then
-				if dps0 > 0 then v = v + 100 * math.max(0, keep - dps_fn(output) / dps0) end
+				if dps0 > 0 then v = v + 100 * math.max(0, keep_dps - dps_fn(output) / dps0) end
 			elseif goal_of ~= "both" and ehp0 > 0 then
-				v = v + 100 * math.max(0, keep - ehp_of(output) / ehp0)
+				v = v + 100 * math.max(0, keep_ehp - ehp_of(output) / ehp0)
 			end
 		end
 		return v
@@ -7342,9 +7424,9 @@ function full_rage.optimize(req)
 		v[#v + 1] = stun and (stun0 > 0 and (stun0 - stun) / stun0 * 20 or -stun) or 0
 		local held = 0
 		if keep > 0 and goal_of == "defence" and dps0 > 0 then
-			held = (dps_fn(output) / dps0 - keep) * 50
+			held = (dps_fn(output) / dps0 - keep_dps) * 50
 		elseif keep > 0 and goal_of ~= "defence" and goal_of ~= "both" and ehp0 > 0 then
-			held = (ehp_of(output) / ehp0 - keep) * 50
+			held = (ehp_of(output) / ehp0 - keep_ehp) * 50
 		end
 		v[#v + 1] = held
 		v[#v + 1] = ((tonumber(output.SpiritUnreserved) or 0) + spirit0) / 10
@@ -7362,10 +7444,32 @@ function full_rage.optimize(req)
 		end
 		spirit0 = math.min(spirit0, W.spirit_short(output))
 	end
-	return allowed, shortfall, slacks, tighten
+	-- What the player insisted on (a support to always keep) may cost mana,
+	-- Spirit or an attribute the build hasn't got to spare. It goes in all the
+	-- same, and the guards then hold the rest of the search to where that
+	-- left the build: held to where it was before, every change after would
+	-- be refused for what the gem did, and the search would find nothing.
+	-- (W.meet still makes up for the attributes, where it can.)
+	local function loosen(output)
+		for _, a in ipairs(OPT_ATTRS) do
+			short0[a] = math.max(short0[a], short(output, a))
+			other0[a] = math.max(other0[a], other_short(output, a))
+		end
+		spirit0 = math.max(spirit0, W.spirit_short(output))
+		for _, r in ipairs(OPT_RESISTS) do resist0[r] = math.min(resist0[r], tonumber(output[r]) or 0) end
+		if speed0 then speed0 = math.min(speed0, tonumber(output.EffectiveMovementSpeedMod) or speed0) end
+		local secs = mana_seconds(output)
+		if secs and (not mana_seconds0 or secs < mana_seconds0) then
+			mana_net0, mana_seconds0 = mana_net(output), secs
+		end
+		if stun0 then stun0 = math.max(stun0, W.stun_load(output) or 0) end
+		if dps0 > 0 then keep_dps = math.min(keep_dps, dps_fn(output) / dps0) end
+		if ehp0 > 0 then keep_ehp = math.min(keep_ehp, ehp_of(output) / ehp0) end
+	end
+	return allowed, shortfall, slacks, tighten, loosen
 	end
 	W.note_other_needs(calcBase)
-	W.allowed_one, W.shortfall_one, W.slacks_one, W.tighten_one = W.guard_for(calcBase, goal, dps_of)
+	W.allowed_one, W.shortfall_one, W.slacks_one, W.tighten_one, W.loosen_one = W.guard_for(calcBase, goal, dps_of)
 	-- Set 2's guards: set below, once set 2's start is known.
 	W.allowed_two, W.shortfall_two = nil, nil
 	-- Weapon set 2's calculation of each output set 1's is (see `calc`).
@@ -7452,7 +7556,7 @@ function full_rage.optimize(req)
 			W.set2_empty = not weapon
 		end
 		W.pair_of[calcBase] = W.base2
-		W.allowed_two, W.shortfall_two, W.slacks_two, W.tighten_two = W.guard_for(W.base2, W.goal2, W.dps2_of)
+		W.allowed_two, W.shortfall_two, W.slacks_two, W.tighten_two, W.loosen_two = W.guard_for(W.base2, W.goal2, W.dps2_of)
 	end
 	local function allowed(output)
 		local ok, why = W.allowed_one(output)
@@ -8081,6 +8185,42 @@ function full_rage.optimize(req)
 		for _, step in ipairs(rot_steps or {}) do
 			add((b.skillsTab.socketGroupList or {})[tonumber(step.group) or 0], step.group)
 		end
+		-- The supports to always keep, each on a skill (Ches, 2026-12-27:
+		-- "a way to set specific support gem's as mandatory"). He asked it of
+		-- Imminent Doom, whose Doom Blast is a skill of its own to PoB: told
+		-- by the damage of the skill searched for, it only takes a socket up,
+		-- and was the first to go.
+		W.kept_gems = {}
+		for _, k in ipairs(req.gems and type(req.always_gems) == "table" and req.always_gems or {}) do
+			local one = { skill = tostring(k.skill), gem = tostring(k.gem) }
+			local at_group
+			for gi, grp in ipairs(b.skillsTab.socketGroupList or {}) do
+				if gem_rules.skill_name(grp) == one.skill then
+					-- Two groups of one skill: the one that has it, else one
+					-- that's searched, else the first.
+					if gem_rules.has(grp, one.gem) then at_group = gi break end
+					if not at_group or (seen[gi] and not seen[at_group]) then at_group = gi end
+				end
+			end
+			one.at = at_group
+			W.kept_gems[#W.kept_gems + 1] = one
+		end
+		-- A skill the goal isn't about gets its gem as well, and nothing
+		-- else: its other supports show in no number here.
+		for _, k in ipairs(W.kept_gems) do
+			if k.at and not seen[k.at] then
+				add(b.skillsTab.socketGroupList[k.at], k.at)
+				W.gem_groups[#W.gem_groups].only_kept = true
+			end
+		end
+	end
+	-- Whether a gem of group `gi` is one to always keep.
+	function W.gem_kept(gi, gem)
+		local name = gem and gem.enabled and gem.gemData and gem.gemData.name
+		for _, k in ipairs(W.kept_gems) do
+			if k.at == gi and k.gem == name then return true end
+		end
+		return false
 	end
 	function W.put_gems(copies)
 		for n, g in ipairs(W.gem_groups) do
@@ -8454,7 +8594,7 @@ function full_rage.optimize(req)
 	-- Whether a group's skill is one the search is for: the main skill,
 	-- weapon set 2's, or one of the rotation's.
 	function W.searched_group(group)
-		for _, g in ipairs(W.gem_groups) do if g.group == group then return true end end
+		for _, g in ipairs(W.gem_groups) do if g.group == group and not g.only_kept then return true end end
 		return false
 	end
 	-- What a change just made takes off for good, each a row of its own
@@ -8793,7 +8933,6 @@ function full_rage.optimize(req)
 	-- with its skill, at the level the character can use.
 	function W.gem_candidates(g)
 		local gi = g.at
-		local actives = g.group.displaySkillList or {}
 		local elsewhere, copies, most_copies = {}, {}, 1 + W.lineage_room()
 		for g, other in ipairs(b.skillsTab.socketGroupList or {}) do
 			if g ~= gi and other.enabled ~= false then
@@ -8807,27 +8946,12 @@ function full_rage.optimize(req)
 			end
 		end
 		local candidates = {}
-		for _, gemData in pairs((b.data or data).gems) do
-			local ge = gemData.grantedEffect
-			if ge and ge.support and not ge.fromItem and not ge.fromTree and not ge.legacy and not ge.hidden
-				and not (tonumber(gemData.Tier) == 0 and not ge.isLineage) and not elsewhere[gemData.name] then
-				local fits = false
-				for _, active in ipairs(actives) do
-					local ok, yes = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, active)
-					if ok and yes then fits = true break end
-				end
-				if fits then
-					local ok, level = pcall(b.skillsTab.ProcessGemLevel, b.skillsTab, gemData)
-					level = (ok and tonumber(level)) or gemData.naturalMaxLevel or 1
-					local lv = ge.levels and (ge.levels[level] or ge.levels[1])
-					local needs = lv and lv.levelRequirement or 0
-					if allow_higher or needs <= character then
-						candidates[#candidates + 1] = { data = gemData, level = level, wide = heard.gem_reaches(ge) }
-					end
-				end
+		for _, c in ipairs(gem_rules.fitting(b, g.group, allow_higher)) do
+			if not elsewhere[c.data.name] then
+				c.wide = heard.gem_reaches(c.data.grantedEffect)
+				candidates[#candidates + 1] = c
 			end
 		end
-		table.sort(candidates, function(x, y) return x.data.name < y.data.name end)
 		return candidates
 	end
 	function W.new_gem(c)
@@ -8859,7 +8983,7 @@ function full_rage.optimize(req)
 	-- first.
 	function W.gem_phase_for(g)
 		local group, gi, gemList, gems_saved = g.group, g.at, g.list, g.saved
-		if not req.gems or not gemList or group.noSupports or group.source then return false end
+		if not req.gems or g.only_kept or not gemList or group.noSupports or group.source then return false end
 		local actives = group.displaySkillList or {}
 		if not actives[1] then return false end
 		local candidates = W.gem_candidates(g)
@@ -8876,7 +9000,7 @@ function full_rage.optimize(req)
 			local places = {}
 			for i, gem in ipairs(gemList) do
 				local gd = gem.gemData
-				if gd and gd.grantedEffect and gd.grantedEffect.support and gem.enabled then
+				if gd and gd.grantedEffect and gd.grantedEffect.support and gem.enabled and not W.gem_kept(gi, gem) then
 					places[#places + 1] = i
 				end
 			end
@@ -8923,7 +9047,7 @@ function full_rage.optimize(req)
 				local own = gem_rules.in_the_way(gemList, c.data)
 				local where = #own == 0 and places or #own == 1 and own or {}
 				for _, t in ipairs(where) do
-					if (not gemList[t] or gemList[t].gemData ~= c.data) and gem_rules.allowed(b, c.data, gemList[t]) then
+					if (not gemList[t] or gemList[t].gemData ~= c.data) and not W.gem_kept(gi, gemList[t]) and gem_rules.allowed(b, c.data, gemList[t]) then
 						try(c, t, not c.wide)
 					end
 				end
@@ -8990,6 +9114,82 @@ function full_rage.optimize(req)
 			::next_round::
 		end
 		return improved
+	end
+	-- The supports to always keep that aren't there yet, put in before
+	-- anything is searched and whatever they do to the numbers: in an empty
+	-- socket if there is one, else where they cost least. Never in place of
+	-- another to be kept. One that can't go in is left out, and said.
+	function W.put_kept_gems()
+		for _, k in ipairs(W.kept_gems) do
+			local g
+			for _, one in ipairs(W.gem_groups) do if one.at == k.at then g = one end end
+			if time_up() then break end
+			if not k.at then
+				W.note_once(string.format("%s couldn't be kept on %s: your build doesn't have that skill.", k.gem, k.skill))
+			elseif g and not gem_rules.has(g.group, k.gem) then
+				local c
+				for _, one in ipairs(W.gem_candidates(g)) do if one.data.name == k.gem then c = one end end
+				-- (The sockets not known, in a build never imported: two,
+				-- which every skill gem has.)
+				local places, why = {}, nil
+				if not c then
+					why = "it doesn't support that skill, needs a higher level, or another skill has your only copy"
+				else
+					places = gem_rules.in_the_way(g.list, c.data)
+					if #places > 1 then
+						places, why = {}, "two of the gems there can't be beside it"
+					elseif #places == 0 and #g.list - 1 < (g.sockets or 2) then
+						places = { #g.list + 1 }
+					elseif #places == 0 then
+						for t, gem in ipairs(g.list) do
+							local ge = gem.gemData and gem.gemData.grantedEffect
+							if ge and ge.support then places[#places + 1] = t end
+						end
+					end
+				end
+				local best
+				for _, t in ipairs(places) do
+					local old = g.list[t]
+					if W.gem_kept(g.at, old) then
+						why = "the other gems you keep leave no room for it"
+					elseif not gem_rules.allowed(b, c.data, old) then
+						why = "you can't use another gem like it"
+					else
+						g.list[t] = W.new_gem(c)
+						local output = calc({})
+						g.list[t] = old
+						if output then
+							local fine, s = allowed(output), score(output)
+							if not best or (fine and not best.fine) or (fine == best.fine and s > best.s) then
+								best = { t = t, output = output, fine = fine, s = s }
+							end
+						end
+					end
+				end
+				if best then
+					local was = g.list[best.t]
+					g.list[best.t] = W.new_gem(c)
+					W.loosen(best.output)
+					record("gem", string.format("%s %s (always)", k.gem,
+						not was and "in an empty socket" or gem_name(was) == k.gem and "turned on" or "in place of " .. gem_name(was)),
+						{ kind = "add_gem", group = g.at, name = k.gem, replace = was and best.t or nil }, best.output, true)
+					local made = moves[#moves]
+					made.wanted = true
+					made.tip = gem_tip_lines(b, g.list[best.t])
+					made.lineage = c.data.grantedEffect.isLineage and true or nil
+					made.skill = g.name
+				else
+					W.note_once(string.format("%s couldn't be put on %s: %s.", k.gem, k.skill, why or "Path of Building couldn't work it out"))
+				end
+			end
+		end
+		committed()
+	end
+	-- The guards of both weapon sets, let down to where `output` stands.
+	function W.loosen(output)
+		W.loosen_one(output)
+		local o2 = W.dual and W.pair_of[output]
+		if o2 then W.loosen_two(o2) end
 	end
 	local function gem_phase()
 		local improved = false
@@ -11251,12 +11451,12 @@ function full_rage.optimize(req)
 	function W.meet_by_gem(a, weigh)
 		local place
 		for _, g in ipairs(W.gem_groups) do
-			if not g.group.noSupports and not g.group.source then
+			if not g.only_kept and not g.group.noSupports and not g.group.source then
 				for t, gem in ipairs(g.list) do
 					local ge = gem.gemData and gem.gemData.grantedEffect
 					-- (Of the gems there at the start: one a seed put in an
 					-- empty socket has a row of its own, told by its place.)
-					if ge and t <= #g.saved and ge.support and gem.enabled and not time_up() then
+					if ge and t <= #g.saved and ge.support and gem.enabled and not W.gem_kept(g.at, gem) and not time_up() then
 						local before = W.lacking(current, a)
 						table.remove(g.list, t)
 						local output = calc({})
@@ -13338,8 +13538,12 @@ function full_rage.optimize(req)
 				local worn = slot and b.itemsTab.items[slot.selItemId or 0]
 				L.base_worn[name] = worn and worn.name
 			end
-		elseif #wanted_list > 0 then
-			take_wanted()
+			-- (Only what was to be kept can have left it worse than the
+			-- build in anything guarded: see put_kept_gems.)
+			if #W.kept_gems > 0 then W.loosen(out) end
+		else
+			if #W.kept_gems > 0 then W.put_kept_gems() end
+			if #wanted_list > 0 then take_wanted() end
 		end
 		-- Before the first tree or gem is tried. (Also for a seed, which an
 		-- older version may have left short.)

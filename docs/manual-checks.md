@@ -2038,6 +2038,10 @@ Its list is a tab of Progress, beside the Road to 100.
       running (no Continue needed).
 - [ ] On your own character: a long search's find put in the plan shows,
       in the Character window, the number its row said.
+- [ ] (Harness, `optimizer_always_gems`) Under Rules, "Support gems" lists the
+      skill's supports with a tick each and each gem's picture; a ticked one
+      is still there after a search, and one found in the box ("+ ... on
+      ...") is the first change, marked "you asked for it".
 - [ ] (Harness, `optimizer_always`) A notable found by its words goes on
       "Passives to always have", the search takes it first, and × takes it
       off. Needs PoB.

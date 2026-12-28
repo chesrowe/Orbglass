@@ -22,6 +22,8 @@ pub struct Request {
     pub save_prices: Option<PathBuf>,
     /// Passives always had, by name or id.
     pub always: Vec<String>,
+    /// Support gems always had, each as (skill, gem).
+    pub always_gems: Vec<(String, String)>,
     /// Only list the passives these words find.
     pub find_passive: Option<String>,
     /// The skill rotation of this name, for the rotation goal (none: the
@@ -282,6 +284,11 @@ pub(crate) fn prepare_with(
         }
         let one = notable.first().map(|p| **p).unwrap_or(found[0]);
         ask.always.push(one.id);
+    }
+    for (skill, gem) in &req.always_gems {
+        let one = pricer_core::optimize::always_gem(&facts.gem_skills, skill, gem)
+            .map_err(|e| anyhow::anyhow!(e))?;
+        ask.always_gems.push(one);
     }
     let mut priced = None;
     if ask.needs_prices() {
@@ -842,6 +849,7 @@ mod tests {
                 prices: None,
                 save_prices: None,
                 always: Vec::new(),
+                always_gems: Vec::new(),
                 find_passive: None,
                 rotation: None,
                 pack: None,

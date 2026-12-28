@@ -4274,3 +4274,153 @@ fn the_optimizer_keeps_the_passive_an_off_hand_needs() {
         );
     }
 }
+
+/// Ches, 2026-12-27: "a way to set specific support gem's as mandatory and
+/// can't be changed", asked of Imminent Doom. A support to keep that the
+/// search would swap out stays, its other supports still searched; one that
+/// isn't there is put in first, on a skill the goal isn't about too, and
+/// leaves that skill's own supports be. What it costs doesn't stop the rest.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn supports_to_always_keep_are_never_swapped_and_put_in_first() {
+    use pricer_core::account::GemSockets;
+    use pricer_core::optimize::{AlwaysGem, OptimizeRequest, always_gem};
+    use pricer_core::pob::Change;
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let cache = tempfile::tempdir().unwrap();
+    let build = usable_fixture(cache.path());
+    // A curse beside the two skills, two supports on it.
+    let xml = std::fs::read_to_string(&build).unwrap();
+    let group = |gems: &[&str]| {
+        let gems: String = gems
+            .iter()
+            .map(|g| {
+                format!(r#"<Gem nameSpec="{g}" level="1" quality="0" enabled="true" count="1"/>"#)
+            })
+            .collect();
+        format!(r#"<Skill enabled="true" mainActiveSkill="1">{gems}</Skill>"#)
+    };
+    let curse = group(&["Despair", "Heightened Curse", "Magnified Area I"]);
+    let xml = xml.replacen("</SkillSet>", &format!("{curse}</SkillSet>"), 1);
+    std::fs::write(&build, xml).unwrap();
+    let mut calc = Calc::start(&find(&dir).unwrap(), &cache.path().join("pob-calc")).unwrap();
+    calc.load(&build).unwrap();
+    // One that does nothing for the damage, on the skill searched for.
+    let weak = "Magnified Area I";
+    calc.edit(
+        &Change::AddGem {
+            group: 1,
+            name: weak.into(),
+            replace: None,
+        },
+        None,
+    )
+    .unwrap();
+
+    let facts = calc.optimize_facts(None).unwrap();
+    println!(
+        "{:?}",
+        facts
+            .gem_skills
+            .iter()
+            .map(|s| (&s.name, &s.has, s.fits.len()))
+            .collect::<Vec<_>>()
+    );
+    let skill = |n: &str| facts.gem_skills.iter().find(|s| s.is(n)).unwrap();
+    assert_eq!(skill("Fragmentation Rounds").has, [weak]);
+    assert_eq!(skill("Despair").has.len(), 2);
+    assert!(facts.gem_words["Imminent Doom"].contains("Doom Blast"));
+    let keep = |skill: &str, gem: &str| always_gem(&facts.gem_skills, skill, gem).unwrap();
+    // (Imminent Doom supports curses only.)
+    assert!(always_gem(&facts.gem_skills, "Fragmentation Rounds", "Imminent Doom").is_err());
+
+    // The sockets not known: only swaps, so a lone support has to go.
+    let ask = OptimizeRequest {
+        gems: true,
+        ..only_the_tree()
+    };
+    let ask = OptimizeRequest {
+        passives: false,
+        ..ask
+    };
+    let free = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+    println!("free: {:#?}", free.moves);
+    let out = |m: &pricer_core::optimize::Move| m.text.contains(&format!("in place of {weak}"));
+    assert!(free.moves.iter().any(out), "swapped when it may be");
+    let held = OptimizeRequest {
+        always_gems: vec![keep("Fragmentation Rounds", weak)],
+        ..ask.clone()
+    };
+    let info = calc.optimize(&held, None, &mut |_| {}).unwrap();
+    assert!(
+        info.moves.is_empty(),
+        "nothing else to swap: {:#?}",
+        info.moves
+    );
+
+    // Two sockets more: filled, and the kept one still there. The curse
+    // gets its gem in place of one of its own, and keeps the other.
+    let known = [("Fragmentation Rounds", 3), ("Despair", 2)].map(|(name, sockets)| GemSockets {
+        name: name.into(),
+        sockets,
+        unknown_needs: Default::default(),
+    });
+    let path = calc.copy_of.clone().unwrap_or(build.clone());
+    crate::gem_sockets::keep(cache.path(), &path, known.to_vec()).unwrap();
+    let both = OptimizeRequest {
+        always_gems: vec![
+            keep("Fragmentation Rounds", weak),
+            keep("Despair", "Imminent Doom"),
+            AlwaysGem {
+                skill: "Fireball".into(),
+                gem: "Imminent Doom".into(),
+            },
+        ],
+        ..ask.clone()
+    };
+    let info = calc.optimize(&both, None, &mut |_| {}).unwrap();
+    println!("both: {:#?} {:?}", info.moves, info.notes);
+    let first = &info.moves[0];
+    assert!(first.wanted && first.text.starts_with("Imminent Doom in place of "));
+    assert!(matches!(
+        first.change,
+        Change::AddGem {
+            group: 3,
+            replace: Some(_),
+            ..
+        }
+    ));
+    assert!(info.moves.len() > 1, "the search goes on");
+    assert!(info.moves[1..].iter().all(|m| {
+        matches!(
+            m.change,
+            Change::AddGem {
+                group: 1,
+                replace: None,
+                ..
+            }
+        )
+    }));
+    assert!(
+        info.notes
+            .iter()
+            .any(|n| n.contains("doesn't have that skill")),
+        "{:?}",
+        info.notes
+    );
+
+    // Left as it was, and the changes make that build.
+    let after = calc.optimize_facts(None).unwrap();
+    assert_eq!(after.gem_skills, facts.gem_skills);
+    for change in info.changes() {
+        calc.edit(&change, None).unwrap();
+    }
+    let made = calc.optimize_facts(None).unwrap();
+    let has = |n: &str| &made.gem_skills.iter().find(|s| s.is(n)).unwrap().has;
+    assert!(has("Fragmentation Rounds").iter().any(|g| g == weak));
+    assert_eq!(has("Despair").len(), 2);
+    assert!(has("Despair").iter().any(|g| g == "Imminent Doom"));
+    let (now, said) = (made.build.dps.unwrap(), info.after.unwrap().dps.unwrap());
+    assert!((now - said).abs() < 1e-6 * said, "{now} vs {said}");
+}
