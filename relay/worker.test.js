@@ -1,6 +1,8 @@
 // `npm test` in relay/: the relay against a stand-in GitHub, no network.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
+import * as door from "./index.js";
 import relay, { LONGEST_BODY, MOST_A_DAY, plain } from "./worker.js";
 
 const realFetch = globalThis.fetch;
@@ -95,4 +97,11 @@ test("GitHub's refusal is said without its words", async () => {
 test("a report can't get out of its box", () => {
   assert.equal(plain("a ```` @someone"), "`````text\na ```` @someone\n`````");
   assert.equal(plain("hi"), "```text\nhi\n```");
+});
+
+test("Cloudflare finds one door and no plain values", () => {
+  assert.deepEqual(Object.keys(door), ["default"]);
+  assert.equal(door.default, relay);
+  const settings = readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
+  assert.ok(settings.includes('main = "index.js"'));
 });
