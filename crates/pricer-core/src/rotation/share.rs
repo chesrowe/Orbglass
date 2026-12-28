@@ -106,6 +106,11 @@ impl Rotation {
         // sees the sender's numbers, and an app without the timer can read
         // the code.
         sent.fight_timed = false;
+        // Nor the length once the boss has a life: it's how long the
+        // sender's build took, and the boss is what they share.
+        if sent.boss_life.is_some() {
+            sent.fight = None;
+        }
         check(&sent)?;
         let json = serde_json::to_vec(&sent).map_err(|e| e.to_string())?;
         let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
@@ -260,6 +265,11 @@ fn check(r: &Rotation) -> Result<(), String> {
         .is_some_and(|s| !within(s, FIGHT_RANGE.0, FIGHT_RANGE.1))
     {
         return Err("its fight's length is out of range".into());
+    }
+    if r.boss_life
+        .is_some_and(|l| !within(l, BOSS_LIFE_RANGE.0, BOSS_LIFE_RANGE.1))
+    {
+        return Err("its boss's life is out of range".into());
     }
     if let Some(o) = &r.opener {
         if o.traps.len() > OPENER_SKILLS_MAX {
@@ -430,6 +440,9 @@ mod tests {
             tough: Some(7.3),
             enemy: Some(Enemy::Pinnacle),
             fight: Some(12.5),
+            // Sent instead of the length, never beside it: tested by itself
+            // (`a_boss_life_is_kept_sent_and_set`).
+            boss_life: None,
             // Not sent, so not set (`fight_timed` says whose number it is here).
             fight_timed: false,
             opener: Some(Opener {

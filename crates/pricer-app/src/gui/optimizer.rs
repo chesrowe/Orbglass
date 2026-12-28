@@ -383,6 +383,9 @@ pub struct Optimizer {
     /// rotation's own ([`Rotation::fight`]) is set once it's let go of,
     /// and is read again every frame.
     fight_dragged: Option<FightLength>,
+    /// How soon the build kills that goal's boss now
+    /// ([`super::rotation::RotationWindow::dies_in`]), where it's known.
+    pub boss_dies_in: Option<f64>,
     /// The rotation (by name) whose fight's length was just set here, for
     /// the app to write to it ([`Optimizer::take_fight`]). Unlike the
     /// layout it isn't this search's alone: a layout is tried out, how long
@@ -497,6 +500,7 @@ impl Optimizer {
             layout: None,
             fight_dragged: None,
             fight_set: None,
+            boss_dies_in: None,
             averages: Default::default(),
             long: long::LongPage::default(),
             evolution: evolution::Evolution::default(),
@@ -958,7 +962,7 @@ impl Optimizer {
 
     /// The rotation the rotation goal is of: the one picked here, else the
     /// Skill rotation window's (none: the build has none with steps).
-    fn rotation(&self) -> Option<&Rotation> {
+    pub fn rotation(&self) -> Option<&Rotation> {
         let key = self.build_key();
         self.rotation_picked
             .as_ref()
@@ -1551,6 +1555,8 @@ impl Optimizer {
             "fight": self.rotation().and_then(Rotation::fight_given),
             "weapon_sets": self.ask.weapon_sets,
         });
+        // (One more in there and the macro gives up.)
+        v["boss_life"] = json!(self.rotation().and_then(|r| r.boss_life));
         // The slots' budgets are set after the macro, not inside it: one
         // json! with every key passed serde_json's macro recursion limit
         // (128) once the budget's currency was added, and splitting the
@@ -2028,7 +2034,7 @@ fn goal_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
     });
 }
 
-/// How long the bosses of the rotation picked last, set on the rotation
+/// The boss of the rotation picked, set on the rotation
 /// itself. Not for one whose enemies die: it's played from the start of
 /// each pack already.
 fn fight_row(ui: &mut Ui, o: &mut Optimizer) {
@@ -2042,7 +2048,7 @@ fn fight_row(ui: &mut Ui, o: &mut Optimizer) {
     };
     let was = o.fight_dragged.unwrap_or(kept);
     let mut fight = was;
-    if super::rotation::fight_length(ui, &mut fight, o.averages.of(kind)) {
+    if super::rotation::fight_length(ui, &mut fight, o.averages.of(kind), o.boss_dies_in) {
         o.fight_dragged = None;
         o.fight_set = Some((name, fight));
     } else if fight != was {
@@ -3317,8 +3323,8 @@ fn setup_words(o: &Optimizer, facts: &OptimizeInfo) -> SetupWords {
         .flatten();
     let skill = facts.build.main_name().filter(|_| rotation.is_none());
     let whose = match rotation {
-        Some(r) => match r.fight_given() {
-            Some(s) => format!("\"{}\" in a {s:.0} s fight", r.shown_name()),
+        Some(r) => match r.boss_fight() {
+            Some(b) => format!("\"{}\" against {}", r.shown_name(), b.words()),
             None => format!("\"{}\"", r.shown_name()),
         },
         None => skill.unwrap_or("the main skill").to_owned(),

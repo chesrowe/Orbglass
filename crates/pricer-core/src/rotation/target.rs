@@ -334,6 +334,35 @@ impl Target {
         }
     }
 
+    /// How long from `now` (not past `until`) its ailments go on dealing
+    /// what they do now, and how much a second that is. [`Target::pass`]
+    /// goes by the same slices.
+    pub(super) fn steady(&mut self, now: f64, until: f64) -> (f64, f64) {
+        self.expire(now);
+        self.wither_by_aura(now);
+        let rate = self
+            .rates()
+            .iter()
+            .zip(self.counted())
+            .map(|(r, s)| r * s)
+            .sum();
+        (self.next_change(now, until), rate)
+    }
+
+    /// When something on it next runs out or comes, before `until`.
+    fn next_change(&self, now: f64, until: f64) -> f64 {
+        self.on
+            .iter()
+            .map(|i| i.ends)
+            // The rates change as a Festering Wound runs out.
+            .chain(self.wounds.iter().map(|w| w.0))
+            // And as Withered comes and goes.
+            .chain(self.withered.iter().map(|w| w.0))
+            .chain(self.wither_aura.iter().map(|_| self.wither_next))
+            .filter(|&e| e > now && e < until)
+            .fold(until, f64::min)
+    }
+
     /// Time passes from `now` to `until`: ailments deal damage, expire,
     /// and are re-inflicted.
     pub(super) fn pass(&mut self, mut now: f64, until: f64) {
@@ -345,17 +374,7 @@ impl Target {
         self.expire(now);
         while now < until {
             self.wither_by_aura(now);
-            let next = self
-                .on
-                .iter()
-                .map(|i| i.ends)
-                // The rates change as a Festering Wound runs out.
-                .chain(self.wounds.iter().map(|w| w.0))
-                // And as Withered comes and goes.
-                .chain(self.withered.iter().map(|w| w.0))
-                .chain(self.wither_aura.iter().map(|_| self.wither_next))
-                .filter(|&e| e > now && e < until)
-                .fold(until, f64::min);
+            let next = self.next_change(now, until);
             let share = self.counted();
             let rates = self.rates();
             let mut dt = next - now;

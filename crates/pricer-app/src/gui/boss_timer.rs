@@ -636,7 +636,7 @@ pub fn contents(ui: &mut Ui, b: &mut BossTimer, height: f32) {
     ui.add(
         egui::Label::new(
             RichText::new(
-                "To work out your damage over your own average, tick \"Use my boss timer\" under \
+                "To set your bosses' life by your own average, tick \"Use my boss timer\" under \
                  The fight in the Skill rotation tab.",
             )
             .small()

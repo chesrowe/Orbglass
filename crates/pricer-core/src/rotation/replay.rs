@@ -541,7 +541,15 @@ pub fn replay(
         true => Some(life_played(rotation, known)?),
         false => None,
     };
-    let fight = rotation.fight_given();
+    // Until the boss is dead: as long as the numbers say it takes, so the
+    // film and the words over it agree.
+    let fight = match rotation.boss_fight() {
+        Some(BossFight::Life(_)) => simulate_rotation(rotation, played, known)?
+            .fight
+            .map(|f| f.seconds.min(FIGHT_RANGE.1)),
+        Some(BossFight::Seconds(s)) => Some(s),
+        None => None,
+    };
     let limit = match (life, fight) {
         (Some(_), _) => LONGEST,
         (None, Some(seconds)) => seconds,

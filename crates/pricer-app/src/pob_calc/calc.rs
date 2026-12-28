@@ -100,6 +100,10 @@ const KEEPS_SETTLED: [&str; 6] = [
 pub(super) struct Settled {
     /// The skill the build was worked out for.
     pub(super) main: Option<SkillAt>,
+    /// The rotation as it was asked for, to know it by.
+    asked: pricer_core::rotation::Rotation,
+    /// It again, against a boss whose life is known
+    /// ([`Calc::settle_rotation`]): what every try is played with.
     rotating: Rotating,
     /// Its DPS as the build is, as [`rotation_dps`] counts it.
     pub(super) dps: f64,
@@ -590,15 +594,13 @@ impl Calc {
         }
         let build = self.build.clone().context("no build loaded")?;
         let (worked, steps) = self.settle_rotation(&build, rotation, main, None)?;
+        let rotation = worked.same_boss(rotation);
         if let Some(problem) = worked.problem {
             bail!("the skill rotation: {problem}");
         }
         request["rotation_steps"] = json!(steps);
-        Ok(Some((
-            rotation.clone(),
-            rotation.played_with(&build),
-            steps,
-        )))
+        let played = rotation.played_with(&build);
+        Ok(Some((rotation, played, steps)))
     }
 
     /// Asks the helper, answering each rotation's numbers it sends back
@@ -730,18 +732,21 @@ impl Calc {
     ) -> Result<Settled> {
         if let Some(s) = &self.settled
             && s.main == main
-            && s.rotating.0 == *rotation
+            && s.asked == *rotation
         {
             return Ok(s.clone());
         }
         let build = self.build.clone().context("no build loaded")?;
         let (worked, steps) = self.settle_rotation(&build, rotation, main, None)?;
+        let fought = worked.same_boss(rotation);
         if let Some(problem) = worked.problem {
             bail!(problem);
         }
+        let played = fought.played_with(&build);
         let settled = Settled {
             main,
-            rotating: (rotation.clone(), rotation.played_with(&build), steps),
+            asked: rotation.clone(),
+            rotating: (fought, played, steps),
             dps: worked.result.map_or(0.0, |r| headline_dps(rotation, &r)),
         };
         self.settled = Some(settled.clone());
@@ -790,6 +795,7 @@ impl Calc {
                 return Ok(None);
             }
             Ok(Some(RotationChange {
+                boss_life: settled.rotating.0.boss_life,
                 base: settled.dps,
                 after: v["after"].as_f64(),
                 with_way: v["with_way"].as_f64(),
@@ -819,7 +825,7 @@ impl Calc {
     ) -> Result<[f64; 2]> {
         use pricer_core::rotation::{learn, simulate_rotation};
         let settled = self.settled_rotation(rotation, main)?;
-        let (_, played, steps) = &settled.rotating;
+        let (rotation, played, steps) = &settled.rotating;
         let off = pricer_core::gems::GemPlace {
             gem: String::new(),
             ..place.clone()
@@ -1181,13 +1187,21 @@ impl Calc {
         if !uses_group {
             return;
         }
+        let Ok(now) = self.work_rotation(build, rotation, main) else {
+            return;
+        };
+        // Every gem is tried on the boss the build as it is fights.
+        let rotation = &now.same_boss(rotation);
+        let Some(base) = now
+            .result
+            .map(|r| super::service::headline_dps(rotation, &r))
+        else {
+            return;
+        };
         let dps = |calc: &mut Calc, with: Option<&GemPlace>| {
             calc.work_rotation_with(build, rotation, main, with)
                 .ok()
                 .and_then(|w| w.result.map(|r| super::service::headline_dps(rotation, &r)))
-        };
-        let Some(base) = dps(self, None) else {
-            return;
         };
         let mut found = Vec::new();
         for (c, t) in info.rotation_shortlist(ROTATION_SHORTLIST) {
@@ -1264,6 +1278,25 @@ impl Calc {
         self.work_rotation_with(build, rotation, main, None)
     }
 
+    /// `rotation` against a boss whose life is known: as it is, or with the
+    /// life `build` (loaded) gives the length it has
+    /// ([`pricer_core::rotation::Rotation::life_by_its_length`]). For
+    /// whoever then works it out on other builds.
+    pub fn with_its_boss(
+        &mut self,
+        build: &CalcBuild,
+        rotation: &pricer_core::rotation::Rotation,
+        main: Option<SkillAt>,
+    ) -> Result<pricer_core::rotation::Rotation> {
+        use pricer_core::rotation::BossFight;
+        Ok(match rotation.boss_fight() {
+            Some(BossFight::Seconds(_)) => self
+                .work_rotation(build, rotation, main)?
+                .same_boss(rotation),
+            _ => rotation.clone(),
+        })
+    }
+
     /// `work_rotation` with a support gem put in a place for it (`with`),
     /// taken back after.
     pub fn work_rotation_with(
@@ -1309,6 +1342,7 @@ impl Calc {
         let mut unknown = Vec::new();
         let mut last;
         let mut round = 0;
+        let mut rotation = rotation.clone();
         loop {
             let mut answer = self.rotation(&asks, main, with)?;
             learn(&mut known, &asks, std::mem::take(&mut answer.steps));
@@ -1319,10 +1353,19 @@ impl Calc {
             }
             last = answer;
             round += 1;
-            let missing = match simulate_rotation(rotation, &played, &known) {
-                Ok(r) => r.missing,
-                Err(_) => Vec::new(),
+            let play = |rotation: &pricer_core::rotation::Rotation| {
+                simulate_rotation(rotation, &played, &known).map_or(Vec::new(), |r| r.missing)
             };
+            let mut missing = play(&rotation);
+            // All it asks is known: so is the life of a boss given by how
+            // long it takes. Against that boss a step can still be used under
+            // something new (a tougher one's fight goes on a little longer).
+            if missing.is_empty()
+                && let Some(life) = rotation.life_by_its_length(&played, &known)
+            {
+                rotation.boss_life = Some(life);
+                missing = play(&rotation);
+            }
             // Six rounds, not the four it was until 2026-12-22: which hits
             // are Opening Blows depends on the damage of the hits before,
             // so better numbers can show one more setting to ask for.
@@ -1370,7 +1413,7 @@ impl Calc {
             last = answer;
         }
         Ok((
-            RotationWorked::from_known(rotation, &known, last, unknown),
+            RotationWorked::from_known(&rotation, &known, last, unknown),
             settled,
         ))
     }
@@ -1508,12 +1551,13 @@ impl Calc {
                 )?;
             let build = self.build.clone().context("no build loaded")?;
             let (worked, steps) = self.settle_rotation(&build, rotation, main, None)?;
+            let rotation = worked.same_boss(rotation);
             if let Some(problem) = worked.problem {
                 bail!("the skill rotation: {problem}");
             }
             let played = rotation.played_with(&build);
             request["rotation_steps"] = json!(steps);
-            rotating = Some((rotation.clone(), played, steps));
+            rotating = Some((rotation, played, steps));
         }
         if let Some((ask, _)) = &long {
             let mut ask = (*ask).clone();

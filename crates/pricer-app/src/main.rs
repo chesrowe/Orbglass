@@ -710,10 +710,13 @@ enum Command {
         /// --layout`; default: the rotation's own).
         #[arg(long, value_name = "LAYOUT[@SPACING]")]
         layout: Option<String>,
-        /// How long the rotation goal's boss fight lasts (as `rotation
-        /// --fight`; default: the rotation's own).
+        /// How long the rotation goal's boss takes to die now (as `rotation
+        /// --fight`; default: the rotation's own boss).
         #[arg(long, value_name = "SECONDS|off")]
         fight: Option<String>,
+        /// The rotation goal's boss's life (as `rotation --boss-life`).
+        #[arg(long, value_name = "LIFE|off")]
+        boss_life: Option<String>,
         /// The skill (default: the config's pob_skill, else the build's
         /// main skill).
         #[arg(long)]
@@ -1014,17 +1017,23 @@ enum Command {
         /// on all but `normal`.
         #[arg(long, value_name = "KIND")]
         enemy: Option<String>,
-        /// About how many seconds the boss lives (`--fight 10`): the DPS is
-        /// then over that fight from its first second, so damage that pays
-        /// late (long poisons) counts only as far as it's dealt by then. Or
-        /// `off` (the default): the long run, once all has built up. Of no
-        /// account with --kills.
+        /// About how many seconds the boss takes to die now (`--fight 10`):
+        /// its life is worked out from that on the build as it is, and the
+        /// DPS is that life over the time it takes, from the fight's first
+        /// second, so damage that pays late (long poisons) counts only as
+        /// far as it's dealt by then. Kept with --save as the life. Or `off`
+        /// (the default): the long run, once all has built up. Of no account
+        /// with --kills.
         #[arg(long, value_name = "SECONDS|off")]
         fight: Option<String>,
+        /// The boss's life instead of the seconds (`--boss-life 21.4M`), or
+        /// `off`: a stronger build then kills the same boss sooner.
+        #[arg(long, value_name = "LIFE|off")]
+        boss_life: Option<String>,
         /// Traps set before the boss wakes, going off as you break Stealth
         /// and costing the fight no time ("Shrapnel Trap x4, Poison Trap
         /// x3": one of each in turn, the first named first), or `off` / `on` for the ones the rotation has. Needs a
-        /// fight's length (--fight); the DPS without them is shown too.
+        /// boss that dies (--fight or --boss-life); the DPS without them is shown too.
         #[arg(long, value_name = "TRAPS|off|on")]
         opener: Option<String>,
         /// Which of the build's named rotations (default: the one picked
@@ -1078,7 +1087,7 @@ enum Command {
     /// "trap","changes":[...],"steps":["Poison Trap","Viper Strike"],
     /// "filler":"..","filler_unpoisoned":"..","wait":false,"pack":5,
     /// "no_triggers":false,"serpent_targets":"all","serpent_threshold":false,"kills":"pob"|5000|"off",
-    /// "tough":8|"off","enemy":"rare","fight":10|"off",
+    /// "tough":8|"off","enemy":"rare","fight":10|"off","boss_life":"21.4M"|"off",
     /// "opener":"Shrapnel Trap x4"|"off"}. Exits 1 if a variant failed (its error is in the output; the others still run).
     Compare {
         /// The build file (default: your character's, else the newest).
@@ -1148,6 +1157,9 @@ enum Command {
         /// As `rotation --fight`.
         #[arg(long, value_name = "SECONDS|off")]
         fight: Option<String>,
+        /// As `rotation --boss-life`.
+        #[arg(long, value_name = "LIFE|off")]
+        boss_life: Option<String>,
         /// As `rotation --opener`.
         #[arg(long, value_name = "TRAPS|off|on")]
         opener: Option<String>,
@@ -2075,6 +2087,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             pack,
             layout,
             fight,
+            boss_life,
             skill,
             no_gems,
             no_items,
@@ -2196,6 +2209,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 pack,
                 layout,
                 fight,
+                boss_life,
                 ask_file,
                 next_buys,
                 json,
@@ -2252,6 +2266,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             tough,
             enemy,
             fight,
+            boss_life,
             opener,
             name,
             copy,
@@ -2277,6 +2292,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 tough,
                 enemy,
                 fight,
+                boss_life,
                 opener,
                 name,
                 copy,
@@ -2312,6 +2328,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             tough,
             enemy,
             fight,
+            boss_life,
             opener,
             no_rotation,
             saved,
@@ -2343,6 +2360,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     tough,
                     enemy,
                     fight,
+                    boss_life,
                     opener,
                 },
                 no_rotation,

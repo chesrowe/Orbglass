@@ -19,7 +19,7 @@
 //! ([`RotationResult::opener_first`]; Ches, 2026-12-26: "to see if it'd be
 //! better to have a poison trap or a shrapnel trap first").
 //!
-//! Only counted in a fight of a set length ([`Rotation::fight_given`]). What
+//! Only counted in a fight of a set length ([`Rotation::boss_fight`]). What
 //! happens once is nothing in the long run, and enemies that die are a
 //! map's packs, with no intro.
 
@@ -151,7 +151,7 @@ impl Rotation {
     pub fn opener_given(&self) -> Option<&Opener> {
         self.opener
             .as_ref()
-            .filter(|o| !o.off && o.total() > 0 && self.fight_given().is_some())
+            .filter(|o| !o.off && o.total() > 0 && self.boss_fight().is_some())
     }
 
     /// The same rotation with each kind of its opener's traps thrown first,
@@ -188,10 +188,7 @@ impl Rotation {
         if self.opener_given().is_none() {
             return Vec::new();
         }
-        let long = Rotation {
-            fight: None,
-            ..self.clone()
-        };
+        let long = self.in_the_long_run();
         [self.without_opener(), long]
             .into_iter()
             .map(|r| (r, self.played_with(build)))

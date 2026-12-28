@@ -830,6 +830,100 @@ fn a_copy_of_pobs_source_tells_a_passives_change_to_the_rotation() {
     assert!(near(base, alone), "{base} vs {alone}");
 }
 
+/// Ches (2026-12-28): with fights of a set time, "the better DPS you do the
+/// quicker that time will get". A boss known only by how long it takes to die
+/// is given its life by the build as it is, once, and everything that tries a
+/// change (a passive's tooltip, the passives' ranking, the optimizer) fights
+/// that same boss: a passive that helps kills it sooner.
+#[test]
+#[ignore]
+fn a_change_to_the_build_is_tried_on_the_same_boss() {
+    use pricer_core::optimize::{OptimizeRequest, ROTATION_GOAL};
+    use pricer_core::rotation::{BossFight, Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let b = calc.load(&build).unwrap().clone();
+    let by_time = Rotation {
+        steps: vec![
+            Step::new("High Velocity Rounds"),
+            Step::new("Fragmentation Rounds"),
+        ],
+        fight: Some(10.0),
+        ..Rotation::default()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * b.abs();
+    let now = calc.work_rotation(&b, &by_time, None).unwrap();
+    let fight = now.result.as_ref().unwrap().fight.unwrap();
+    let life = fight.life.expect("a life worked out");
+    assert!((fight.seconds - 10.0).abs() < 0.2, "{fight:?}");
+    let known = calc.with_its_boss(&b, &by_time, None).unwrap();
+    assert_eq!(known.boss_fight(), Some(BossFight::Life(life)));
+    assert_eq!(known.fight, Some(10.0), "what it was worked out from");
+    // Asked by the time or by the life, the numbers are the same.
+    let dps = now.result.as_ref().unwrap().dps;
+    let again = calc.work_rotation(&b, &known, None).unwrap();
+    assert!(near(again.result.unwrap().dps, dps));
+
+    let info = calc
+        .passives_with(6, None, Some((&by_time, SmallRotation::No)))
+        .unwrap();
+    assert!(near(info.rotation_base.unwrap(), dps));
+    let helps = info
+        .nodes
+        .iter()
+        .find(|n| info.rotation_pct(n).is_some_and(|p| p > 0.5))
+        .expect("a passive that helps the rotation");
+    let node = helps.id.unwrap() as u32;
+    let change = calc.node_rotation(node, None, &by_time).unwrap();
+    assert_eq!(change.boss_life, Some(life));
+    assert!(near(change.base, dps));
+    let ask = OptimizeRequest {
+        goal: ROTATION_GOAL.into(),
+        gems: false,
+        items: false,
+        rares: false,
+        anoints: false,
+        jewels: false,
+        socketables: false,
+        flasks: false,
+        points: 0,
+        respec: 0,
+        rotation: Some(by_time.clone()),
+        ..OptimizeRequest::default()
+    };
+    let found = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+    assert!(near(found.before.unwrap().score, dps));
+
+    // Taken: the same boss dies sooner, by as much as the ranking said.
+    let stronger = calc
+        .edit(
+            &Change::Alloc {
+                node,
+                attribute: None,
+                weapon_set: None,
+            },
+            None,
+        )
+        .map(|_| calc.work_rotation(&b, &known, None).unwrap())
+        .unwrap()
+        .result
+        .unwrap();
+    assert!(near(
+        stronger.dps,
+        change.with_way.or(change.after).unwrap()
+    ));
+    let sooner = stronger.fight.unwrap();
+    assert_eq!(sooner.life, Some(life));
+    assert!(
+        sooner.seconds < fight.seconds,
+        "{sooner:?} against {fight:?}"
+    );
+}
+
 /// Ches asked (2026-12-22) whether Opening Blows are modelled: First
 /// Approach ("Opening Blows deal 60% increased Damage") scored 0. With
 /// enemies that die, PoB is asked for each step's hit as an Opening

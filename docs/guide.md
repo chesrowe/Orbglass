@@ -1469,15 +1469,22 @@ passives, ranks passives for single rare and unique enemies. With
 the enemy it lands on still has 65% of its life (a rare 90%, a boss 95%),
 each enemy by its own; a step's "Worked out with" says how many were. Against an
 enemy that never dies nothing counts as one: a boss is under 95% within a
-few hits. With "Enemies die" off, "My bosses die in about ... seconds"
-counts the damage over a boss fight that long (3 to 120 s), from its
-first second, rather than once everything has built up: damage that comes
-late, like long poisons, then counts only as far as it's dealt before the
-boss is dead. Fights a quarter shorter to a quarter longer are averaged,
-and the long fight's DPS stands beside it. It's kept with the rotation
-and everything that ranks by the rotation follows it; it starts off
-(`--fight 10` from the command line). "Use my boss timer" under it takes
-your own average from Progress's Boss times. With a fight's length set and a trap
+few hits. With "Enemies die" off, "My bosses die in about ... seconds now,
+with ... life" gives the boss a life: the fight lasts from its first second
+until that life is gone, rather than for ever. Damage that comes late,
+like long poisons, then counts only as far as it's dealt before the boss
+is dead, and a stronger build kills the same boss sooner. Set how long your
+bosses take now (3 to 120 s) and the app works out their life, once, with
+your build as it is; or set the life yourself, higher for a tougher boss.
+The life is in the damage this app counts, not the number in the game: the
+time you spend moving, and hits that miss, are part of it. Bosses with a
+quarter less to a quarter more life are averaged, and the long fight's DPS
+stands beside it. It's kept with the rotation and everything that ranks by
+the rotation fights the same boss; it starts off (`--fight 10` or
+`--boss-life 21.4M` from the command line). Rotations from before this,
+which had only a time, get their boss's life by themselves. "Use my boss
+timer" under it takes the time from your own average in Progress's Boss
+times. With a boss that dies and a trap
 skill on the build, "Traps set before the boss wakes" adds the traps you
 throw during its intro: you say how many of each, and throwing them takes
 none of the fight's time. By the game's rules they wait while you're in
@@ -1763,9 +1770,12 @@ each change worked out over all its steps (slower, as each try is
 several calculations). "Where the enemies stand" beside it starts at the
 rotation's own layout and can be changed for the search (with more than
 one enemy, it's the whole pack's DPS; `--layout loose` or `--pack N` from
-the command line). "My bosses die in about ... seconds" under it is the
-rotation's own (see the Skill rotation above): turn it on if your bosses
-die fast, or changes that only pay off in a long fight are overvalued.
+the command line). "My bosses die in about ... seconds now, with ... life"
+under it is the rotation's own (see the Skill rotation above): every
+change is tried on that same boss. Turn it on if your bosses die fast, or
+changes that only pay off in a long fight are overvalued. A long search
+keeps to the boss it began with; one kept from before bosses had a life
+tries what it had found again when it goes on.
 The slider under it weighs that against your EHP: all
 the way right is full DPS, all the way left full EHP, and between them the
 words under it say the trade ("1% more DPS counts as much as 3% more
@@ -2428,8 +2438,10 @@ How long your bosses take to die.
   forgets one timed wrong.
 - **Your damage over your own average:** from 3 kills on, tick "Use my boss
   timer" under "The fight" in the Skill rotation tab (or beside the
-  optimizer's rotation goal). The fight's length then keeps up with your
-  average, in whole seconds, once it has moved by a second or more.
+  optimizer's rotation goal). Your bosses' life is worked out from your
+  average, and again once that has moved by a second or more. A stronger
+  build kills sooner, so the life stays about the same unless the bosses
+  get tougher.
 
 - **By itself:** Settings > In game, "Start and stop the boss timer automatically (new)"
   (`boss_timer_auto`, off to start with; new, and still being tested).

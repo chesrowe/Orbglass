@@ -1197,6 +1197,43 @@ pub fn dps_number(v: f64) -> String {
     }
 }
 
+/// `21412345.0` -> `21.4M`, `830,000` -> `830k`: for a number that is an
+/// estimate, where every digit written out would be noise.
+pub fn short_number(v: f64) -> String {
+    let (n, unit) = match v.abs() {
+        a if a >= 999.5e6 => (v / 1e9, "B"),
+        a if a >= 999.5e3 => (v / 1e6, "M"),
+        a if a >= 10e3 => (v / 1e3, "k"),
+        _ => return thousands(v),
+    };
+    // Three figures, a whole number without its zeros.
+    let digits = match n.abs() {
+        a if a >= 99.95 => 0,
+        a if a >= 9.995 => 1,
+        _ => 2,
+    };
+    let text = format!("{n:.digits$}");
+    let text = match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.'),
+        false => &text,
+    };
+    format!("{text}{unit}")
+}
+
+/// A number as a player types it: `21400000`, `21,400,000`, `21.4M`,
+/// `830 k`. None for anything else.
+pub fn read_short_number(text: &str) -> Option<f64> {
+    let text = text.trim().replace(',', "").to_ascii_lowercase();
+    let (digits, times) = match text.chars().last()? {
+        'k' => (&text[..text.len() - 1], 1e3),
+        'm' => (&text[..text.len() - 1], 1e6),
+        'b' => (&text[..text.len() - 1], 1e9),
+        _ => (text.as_str(), 1.0),
+    };
+    let n: f64 = digits.trim().parse().ok()?;
+    n.is_finite().then_some(n * times)
+}
+
 /// `143455.2` -> `143,455`.
 pub fn thousands(v: f64) -> String {
     let n = v.round() as i64;
@@ -1213,6 +1250,25 @@ pub fn thousands(v: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_short_number_reads_as_an_estimate() {
+        for (n, words) in [
+            (950.0, "950"),
+            (9_999.0, "9,999"),
+            (830_000.0, "830k"),
+            (999_900.0, "1M"),
+            (21_412_345.0, "21.4M"),
+            (1.5e9, "1.5B"),
+        ] {
+            assert_eq!(super::short_number(n), words);
+        }
+        let read = super::read_short_number;
+        assert_eq!(read(" 21.4M "), Some(21.4e6));
+        assert_eq!(read("830 k"), Some(830e3));
+        assert_eq!(read("21,400,000"), Some(21.4e6));
+        assert_eq!((read("a lot"), read(""), read("M")), (None, None, None));
+    }
 
     /// Audit (2026-12-18): the worn-item reader kept only the lines of the
     /// one variant the `<Item>` names, so a unique with variant groups

@@ -310,10 +310,10 @@ pub struct RotationChoice {
     /// DPS is a clear speed, averaged over a range of enemy lives. The
     /// window says so beside the pick.
     pub kills: bool,
-    /// Its DPS is over a boss fight of about so many seconds
-    /// ([`crate::rotation::Rotation::fight`]), said beside the pick too.
+    /// The boss it fights, in words ([`crate::rotation::BossFight::words`]),
+    /// said beside the pick too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fight: Option<f64>,
+    pub boss: Option<String>,
 }
 
 /// A stat and how much it counts in a search and in the scores.

@@ -595,6 +595,27 @@ impl LongState {
         if std::mem::replace(&mut self.rules, RULES) >= RULES {
             return 0;
         }
+        self.try_all_again(
+            "This version checks more of what the game allows: what was found is tried again",
+            now,
+        )
+    }
+
+    /// Has the finds of a search whose boss was given by how long it takes to
+    /// die, until its life was known (2026-12-28), tried again against that
+    /// life. Each was scored over the same number of seconds however soon it
+    /// would have killed the boss, so their scores and the ones to come don't
+    /// compare. How many are tried again.
+    pub fn boss_has_a_life(&mut self, now: u64) -> usize {
+        self.try_all_again(
+            "A fight now lasts until the boss's life is gone: what was found is tried again",
+            now,
+        )
+    }
+
+    /// Everything found tried again, the workers' places kept, `note` in the
+    /// tally. Nothing found, nothing said.
+    fn try_all_again(&mut self, note: &str, now: u64) -> usize {
         let found = self.top.len();
         for f in std::mem::take(&mut self.top) {
             self.try_again(f);
@@ -607,10 +628,7 @@ impl LongState {
         self.ideas_are_old();
         // The workers measure against the best they had, gone with it.
         self.forget_scores();
-        self.note(
-            "This version checks more of what the game allows: what was found is tried again",
-            now,
-        );
+        self.note(note, now);
         found
     }
 
@@ -1060,6 +1078,21 @@ mod tests {
         assert_eq!(cursor["trees"]["round"], 2);
         assert!(s.tally.last().unwrap().note.is_some());
         assert_eq!(s.check_rules(6), 0);
+    }
+
+    /// A search whose boss had only a time to die in, its life known now:
+    /// tried again as after a change of the rules, and a new one is left be.
+    #[test]
+    fn finds_against_a_boss_without_a_life_are_tried_again() {
+        let mut s = state();
+        let new = s.clone();
+        assert_eq!(s.boss_has_a_life(1), 0);
+        assert_eq!(s, new, "nothing found, nothing said");
+        s.add_find(find("pairs", 190.0, &["Ring A"]), 3);
+        assert_eq!(s.boss_has_a_life(5), 1);
+        assert_eq!((s.best(), s.to_retry().len()), (None, 1));
+        let note = s.tally.last().unwrap().note.clone().unwrap();
+        assert!(note.contains("boss's life"), "{note}");
     }
 
     /// Kept to the passives, then to every kind again (Ches, 2026-12-24):

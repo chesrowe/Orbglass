@@ -86,7 +86,8 @@ impl PlannerBuild {
             .filter(|s| build.skill_named(s).is_some())
             .or(build.main_name())
             .map(str::to_owned);
-        let sides = |helper: &mut Calc, build: &CalcBuild| -> Result<_> {
+        type Named = (String, pricer_core::rotation::Rotation);
+        let sides = |helper: &mut Calc, build: &CalcBuild, rotations: &[Named]| -> Result<_> {
             let at = |name: Option<&str>| name.and_then(|n| build.skill_named(n));
             let main = at(skill.as_deref());
             let stats = helper.stat_values(main)?;
@@ -106,11 +107,22 @@ impl PlannerBuild {
                 .collect();
             Ok((stats, other, played))
         };
-        let (before, before2, played) = sides(&mut helper, &build)?;
+        // The build with the changes is held to the boss it fights without.
+        let at = skill.as_deref().and_then(|n| build.skill_named(n));
+        let rotations: Vec<(String, pricer_core::rotation::Rotation)> = rotations
+            .iter()
+            .map(|(name, r)| {
+                let r = helper
+                    .with_its_boss(&build, r, at)
+                    .unwrap_or_else(|_| r.clone());
+                (name.clone(), r)
+            })
+            .collect();
+        let (before, before2, played) = sides(&mut helper, &build, &rotations)?;
         if let Some(now) = self.apply(&mut helper)? {
             build = now;
         }
-        let (after, after2, played_after) = sides(&mut helper, &build)?;
+        let (after, after2, played_after) = sides(&mut helper, &build, &rotations)?;
         let (rows_, unchanged) = rows(&before, &after);
         // Only the damage of set 2's skill: the first group of the sidebar.
         // The rest is the character's, already in the rows above.

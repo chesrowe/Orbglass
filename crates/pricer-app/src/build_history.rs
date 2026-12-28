@@ -353,6 +353,16 @@ fn load_entry(
 
 /// Works out one entry's numbers.
 fn measure(calc: &mut Calc, ask: &Ask, now: &Now, at: u64) -> Result<Measure> {
+    // A boss given by how long it takes to die: by the build of today, the
+    // same one for every entry.
+    let rotation = match &now.rotation {
+        Some(r) => {
+            let build = calc.load(&ask.build)?.clone();
+            let main = build.skill_named(&ask.skill);
+            Some(calc.with_its_boss(&build, r, main)?)
+        }
+        None => None,
+    };
     let build = load_entry(calc, ask, now, at)?;
     let main = build.skill_named(&ask.skill);
     let mut m = Measure {
@@ -365,7 +375,7 @@ fn measure(calc: &mut Calc, ask: &Ask, now: &Now, at: u64) -> Result<Measure> {
         .iter()
         .find(|s| s.key.starts_with("player|TotalEHP|"))
         .and_then(|s| s.value);
-    match &now.rotation {
+    match &rotation {
         Some(rotation) => {
             let worked = calc.work_rotation(&build, rotation, main)?;
             match worked.result {

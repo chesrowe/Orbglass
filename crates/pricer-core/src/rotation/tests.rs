@@ -4729,7 +4729,7 @@ fn a_fights_length_is_the_rotations_and_not_for_enemies_that_die() {
 fn given(seconds: f64) -> FightLength {
     FightLength {
         seconds: Some(seconds),
-        timed: false,
+        ..FightLength::default()
     }
 }
 
@@ -5686,6 +5686,181 @@ fn a_changed_rotation_takes_the_old_ones_place_only() {
     // Gone since: nothing else is written over.
     assert_eq!(kept.replace("b", "Gone", named("Maps")), "Maps 2");
     assert_eq!(kept.names("b"), ["Maps 2", "Maps", "Bossing"]);
+}
+
+/// PoB's numbers for a rotation of `skill` over and over, against a boss of
+/// this life.
+fn boss_of(n: &StepNumbers, life: f64) -> RotationResult {
+    let rotation = Rotation {
+        steps: vec![step("Strike")],
+        boss_life: Some(life),
+        ..Rotation::default()
+    };
+    let played = rotation.played_with(&calc_build(&[]));
+    let all = vec![one(n.clone()); played.steps.len()];
+    simulate_rotation(&rotation, &played, &all).unwrap()
+}
+
+/// Ches (2026-12-28): a fight of a set time is paradoxical, as better damage
+/// makes it shorter. Against a boss's life, twice the damage is half the
+/// time, and the damage per second is always the life over that time.
+#[test]
+fn a_boss_with_a_life_dies_sooner_to_more_damage() {
+    let hits = |hit: f64| boss_of(&numbers(1.0, hit, vec![]), 10_000.0);
+    let (weak, strong) = (hits(1000.0), hits(2000.0));
+    let seconds = |r: &RotationResult| r.fight.unwrap().seconds;
+    assert!(close(seconds(&weak), 10.0), "{}", seconds(&weak));
+    assert!(close(seconds(&strong), 5.0), "{}", seconds(&strong));
+    assert!(close(weak.dps, 1000.0) && close(strong.dps, 2000.0));
+    assert_eq!(strong.fight.unwrap().life, Some(10_000.0));
+
+    // Poison of 20 s: by T it has dealt 10 x T²/2, half a use more for each.
+    // More of it brings the end nearer, and so counts for less than it adds.
+    let poisoned = |dps: f64| numbers(1.0, 0.0, vec![poison(1.0, dps, 20.0, Some(100.0))]);
+    let slow = |dps: f64, life: f64| boss_of(&poisoned(dps), life);
+    let (one, two) = (slow(10.0, 500.0), slow(20.0, 500.0));
+    assert!((seconds(&one) - 9.4).abs() < 0.2, "{}", seconds(&one));
+    let gain = two.dps / one.dps;
+    assert!(gain > 1.35 && gain < 1.5, "{gain}");
+    // In a fight of a set time it read as the whole double.
+    let timed = |dps: f64| fought(poisoned(dps), Some(10.0)).dps;
+    assert!(close(timed(20.0) / timed(10.0), 2.0));
+    // More life is a longer fight, nearer the long run (200 a second).
+    assert!(slow(10.0, 5_000.0).dps > one.dps * 2.0);
+}
+
+/// However long the boss lives, its life over its time is the damage per
+/// second: one that outlives the play-out too, which is reckoned.
+#[test]
+fn a_boss_that_lives_for_minutes_is_reckoned_without_a_jump() {
+    let n = numbers(1.0, 100.0, vec![poison(1.0, 10.0, 20.0, Some(100.0))]);
+    let mut last = 0.0;
+    for life in [1e3, 1e4, 2.5e4, 3.2e4, 3.6e4, 4e4, 5e4, 1e6, 1e8] {
+        let r = boss_of(&n, life);
+        let f = r.fight.unwrap();
+        assert!((r.dps * f.seconds / life - 1.0).abs() < 1e-6, "{life}");
+        assert!(r.dps > last && r.dps < 300.0, "{life}: {} {last}", r.dps);
+        last = r.dps;
+        let steps: f64 = r.steps.iter().map(|s| s.hit_dps + s.ailment_dps).sum();
+        assert!(close(steps, r.dps), "{steps} {}", r.dps);
+    }
+    assert!(last > 299.0, "{last}");
+    // One that does nothing never kills it.
+    let none = boss_of(&numbers(1.0, 0.0, vec![]), 1e4);
+    assert_eq!(none.dps, 0.0);
+    assert!(none.fight.unwrap().seconds > 3600.0);
+}
+
+/// A burst past the last of its life is no more damage than the life, and a
+/// boss dead at once isn't an endless damage per second.
+#[test]
+fn a_burst_counts_no_more_than_the_life_it_takes() {
+    // Every use sets a triggered hit off at once: 10,000 on a life of 1,000.
+    let steps = vec![step("Strike"), step("Boom")];
+    let mut free = steps.clone();
+    free[1].free = true;
+    let rotation = Rotation {
+        steps: free,
+        boss_life: Some(1000.0),
+        ..Rotation::default()
+    };
+    let played = rotation.played_with(&calc_build(&[]));
+    let known: Vec<StepAnswer> = played
+        .steps
+        .iter()
+        .map(|s| match s.skill.as_str() {
+            "Boom" => one(numbers(0.0, 10_000.0, vec![])),
+            _ => one(numbers(2.0, 100.0, vec![])),
+        })
+        .collect();
+    let r = simulate_rotation(&rotation, &played, &known).unwrap();
+    let f = r.fight.unwrap();
+    // The first use's time over, the burst comes: 2 s.
+    assert!(close(f.seconds, 2.0), "{}", f.seconds);
+    assert!(close(r.dps, 500.0), "{}", r.dps);
+    let steps: f64 = r.steps.iter().map(|s| s.hit_dps + s.ailment_dps).sum();
+    assert!(close(steps, r.dps), "{steps}");
+}
+
+/// "My bosses die in about 10 seconds" is made a life by the build as it is,
+/// which then dies in those seconds; the life stays for a better one.
+#[test]
+fn a_length_becomes_the_boss_life_it_took() {
+    let n = |hit: f64| numbers(0.7, hit, vec![poison(0.8, hit / 5.0, 8.0, Some(20.0))]);
+    let rotation = Rotation {
+        steps: vec![step("Strike")],
+        fight: Some(10.0),
+        ..Rotation::default()
+    };
+    let played = rotation.played_with(&calc_build(&[]));
+    let known = |hit: f64| vec![one(n(hit)); played.steps.len()];
+    let boss = rotation.against_its_boss(&played, &known(5_000.0));
+    let life = boss.boss_life.unwrap();
+    assert_eq!(boss.fight, Some(10.0), "what it was said to take stays");
+    let takes = |hit: f64| {
+        let r = simulate_rotation(&boss, &played, &known(hit)).unwrap();
+        r.fight.unwrap().seconds
+    };
+    assert!((takes(5_000.0) - 10.0).abs() < 0.1, "{}", takes(5_000.0));
+    assert!(takes(10_000.0) < 7.0, "{}", takes(10_000.0));
+    // Once it has one, another build doesn't change it.
+    let again = boss.against_its_boss(&played, &known(10_000.0));
+    assert_eq!(again.boss_life, Some(life));
+    // Nothing to go by: none.
+    assert_eq!(rotation.life_by_its_length(&played, &known(0.0)), None);
+    let long = rotation.in_the_long_run();
+    assert_eq!(long.against_its_boss(&played, &known(5_000.0)), long);
+
+    // Said by the outcome, so another build can be held to the same boss.
+    let last = RotationAnswer {
+        build: calc_build(&[]),
+        steps: Vec::new(),
+        unknown_settings: Vec::new(),
+        skill_parts: Vec::new(),
+    };
+    let now = RotationWorked::from_known(&rotation, &known(5_000.0), last, Vec::new());
+    assert_eq!(now.result.as_ref().unwrap().fight.unwrap().life, Some(life));
+    assert_eq!(now.same_boss(&rotation).boss_life, Some(life));
+    assert_eq!(now.same_boss(&long), long);
+}
+
+#[test]
+fn a_boss_life_is_kept_sent_and_set() {
+    let mut r = Rotation {
+        name: "Bossing".into(),
+        steps: vec![Step::new("Viper Strike")],
+        fight: Some(10.0),
+        fight_timed: true,
+        boss_life: Some(21.4e6),
+        ..Rotation::default()
+    };
+    assert_eq!(r.boss_fight(), Some(BossFight::Life(21.4e6)));
+    assert_eq!(r.boss_fight().unwrap().words(), "a boss with 21.4M life");
+    // Sent: the boss, not how long it took the sender.
+    let sent = Rotation::from_code(&r.code().unwrap()).unwrap();
+    assert_eq!((sent.boss_life, sent.fight), (Some(21.4e6), None));
+    let bad = Rotation {
+        boss_life: Some(1e30),
+        ..r.clone()
+    };
+    assert!(bad.code().is_err());
+    // A change to something else leaves the timer followed.
+    let mut kept = Kept::default();
+    kept.set_picked("b", &r);
+    assert!(kept.without_a_life("b").is_empty());
+    kept.replace("b", "Bossing", sent);
+    assert_eq!(kept.builds["b"], r);
+    // Another length, by hand or the timer's, has the life worked out anew.
+    r.set_fight_length(given(8.0));
+    assert_eq!(r.boss_fight(), Some(BossFight::Seconds(8.0)));
+    kept.set_picked("b", &r);
+    assert_eq!(kept.without_a_life("b"), vec![r.clone()]);
+    // One typed goes by no length.
+    r.set_fight_length(FightLength::of_life(12_345_678.0));
+    assert_eq!((r.boss_life, r.fight), (Some(12_300_000.0), None));
+    // Enemies that die are no boss fight.
+    r.kills = true;
+    assert_eq!(r.boss_fight(), None);
 }
 
 /// A Curse cast in 1 s that takes hold after 0.5 s and lasts `lasts`, with

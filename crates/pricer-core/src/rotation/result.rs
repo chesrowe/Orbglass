@@ -78,6 +78,7 @@ impl RotationWorked {
         unknown_settings: Vec<String>,
     ) -> RotationWorked {
         let played = rotation.played_with(&last.build);
+        let rotation = &rotation.against_its_boss(&played, known);
         // Before the build's facts are moved. A kind the build has no more
         // is no choice: its order plays the others alone.
         let by_first: Vec<(String, Rotation, Played)> = rotation
@@ -122,10 +123,7 @@ impl RotationWorked {
                 // the ramp-up costs shows (and why the DPS isn't what the
                 // same rotation read before a length was set).
                 if let Some(fight) = &mut r.fight {
-                    let long = Rotation {
-                        fight: None,
-                        ..rotation.clone()
-                    };
+                    let long = rotation.in_the_long_run();
                     let shown = |of: &Rotation, played: &Played| {
                         simulate_rotation(of, played, known)
                             .ok()
@@ -149,13 +147,29 @@ impl RotationWorked {
                     &played.steps,
                     known,
                     rotation.layout(),
-                    rotation.fight_given(),
+                    rotation.boss_fight(),
                 );
                 worked.numbers = known.to_vec();
             }
             Err(e) => worked.problem = Some(e),
         }
         worked
+    }
+
+    /// `rotation` against the very boss this one fought, for another build
+    /// (or another rotation) to be compared with it: a life still to be
+    /// worked out would come out different for each
+    /// ([`Rotation::against_its_boss`]).
+    pub fn same_boss(&self, rotation: &Rotation) -> Rotation {
+        let mut out = rotation.clone();
+        if let Some(BossFight::Seconds(_)) = out.boss_fight() {
+            out.boss_life = self
+                .result
+                .as_ref()
+                .and_then(|r| r.fight)
+                .and_then(|f| f.life);
+        }
+        out
     }
 
     /// The parts of the skill `name`, if it has several.
@@ -279,8 +293,12 @@ impl RotationResult {
 #[serde(default)]
 pub struct FightResult {
     /// About how long it lasts: ends a quarter sooner to a quarter later
-    /// are averaged.
+    /// are averaged. Against a boss with a life, how long it takes to die.
     pub seconds: f64,
+    /// The boss's life ([`Rotation::boss_life`]): a quarter less to a
+    /// quarter more is averaged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub life: Option<f64>,
     /// What the damage per second (the pack's, on a pack) comes to in the
     /// long run instead. Filled in as [`RotationResult::one_target`] is,
     /// for whoever shows it.
@@ -290,6 +308,30 @@ pub struct FightResult {
     /// they add shows; none: none are counted. Filled in with `long_dps`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_opener_dps: Option<f64>,
+}
+
+impl FightResult {
+    /// What the damage per second is over, for beside it.
+    pub fn words(&self) -> String {
+        match self.life {
+            Some(l) => format!(
+                "killing {} {}",
+                BossFight::Life(l).words(),
+                time_words(self.seconds)
+            ),
+            None => format!("over a fight of about {:.0} s", self.seconds),
+        }
+    }
+}
+
+/// How long a boss takes to die: `in about 9.8 s`, `in about 4 minutes`.
+pub fn time_words(seconds: f64) -> String {
+    match seconds {
+        s if s < 20.0 => format!("in about {s:.1} s"),
+        s if s < 120.0 => format!("in about {s:.0} s"),
+        s if s < 3600.0 => format!("in about {:.0} minutes", s / 60.0),
+        _ => "in more than an hour".to_owned(),
+    }
 }
 
 /// How fast a rotation whose enemies die kills them, over the same

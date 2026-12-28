@@ -2505,7 +2505,8 @@ fn ready(app: &App) -> bool {
         Content::Items => app.items.settled(),
         Content::Tree => app.pob_tree.settled(),
         Content::Build => app.build_win.settled(),
-        Content::Optimizer => app.optimizer.settled(),
+        // (A boss's life for one of its goals can be on its way.)
+        Content::Optimizer => app.optimizer.settled() && app.rotation.lives_settled(),
         Content::Settings | Content::Error { .. } | Content::Notice { .. } => true,
     }
 }

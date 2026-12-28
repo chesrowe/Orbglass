@@ -669,9 +669,9 @@ pub(super) fn is_this_setup(o: &Optimizer, file: &Path, state: &LongState) -> bo
 pub(super) fn setup_words(state: &LongState) -> SetupWords {
     let whose = match (&state.ask.skill, &state.ask.rotation) {
         (Some(skill), _) => format!("for {skill} · "),
-        // Its fight's length too: two searches of one rotation differ by it.
-        (None, Some(r)) => match r.fight_given() {
-            Some(s) => format!("for \"{}\" in a {s:.0} s fight · ", r.shown_name()),
+        // Its boss too: two searches of one rotation differ by it.
+        (None, Some(r)) => match r.boss_fight() {
+            Some(b) => format!("for \"{}\" against {} · ", r.shown_name(), b.words()),
             None => format!("for \"{}\" · ", r.shown_name()),
         },
         (None, None) => String::new(),
