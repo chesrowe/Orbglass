@@ -2398,6 +2398,92 @@ fn the_optimizer_aims_at_the_skill_rotation() {
     assert!((dps - after).abs() <= 1e-3 * after, "{dps} vs {after}");
 }
 
+/// Another rotation protected (Ches, 2026-12-28: "more Boss rotation DPS
+/// but I want to insure that my mapping DPS doesn't fall by over x%"): left
+/// alone, the search takes far more from it than it may; told to keep it,
+/// it still gains, and the rotation worked out afterwards in the changed
+/// build (not the search's own word for it) is where it says and above the
+/// least allowed. A build dressed for damage and then searched for EHP
+/// alone: the surest way to have damage to lose on the bare fixture.
+#[test]
+#[ignore]
+fn the_optimizer_protects_another_rotation() {
+    use pricer_core::optimize::{HeldRotation, OptimizeInfo, OptimizeRequest, ROTATION_GOAL};
+    use pricer_core::pob::Change;
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let of = |skill: &str| Rotation {
+        name: skill.into(),
+        steps: vec![Step::new(skill)],
+        ..Rotation::default()
+    };
+    let (goal, other) = (of("High Velocity Rounds"), of("Fragmentation Rounds"));
+    // One search on the fixture with `first` made in it: the answer, and
+    // the other rotation's DPS before and after it, worked out apart.
+    let search = |first: &[Change], balance: f64, held: Option<HeldRotation>| {
+        // A helper and a folder of its own each time: the edits stay kept
+        // beside the build.
+        let cache = tempfile::tempdir().unwrap();
+        let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+        let mut b = calc.load(&build).unwrap().clone();
+        for change in first {
+            b = calc.edit(change, None).unwrap().build;
+        }
+        let was = calc.work_rotation(&b, &other, None).unwrap();
+        let ask = OptimizeRequest {
+            goal: ROTATION_GOAL.into(),
+            // Uniques alone: quick, and they move both damage and EHP.
+            gems: false,
+            passives: false,
+            rares: false,
+            anoints: false,
+            jewels: false,
+            socketables: false,
+            flasks: false,
+            keep: 0.0,
+            keep_resists: false,
+            balance: Some(balance),
+            rotation: Some(goal.clone()),
+            held,
+            ..OptimizeRequest::default()
+        };
+        let info: OptimizeInfo = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+        println!("{:?} {:?}", info.summary(), info.notes);
+        for change in info.changes() {
+            b = calc.edit(&change, None).unwrap().build;
+        }
+        let now = calc.work_rotation(&b, &other, None).unwrap();
+        (info, was.result.unwrap().dps, now.result.unwrap().dps)
+    };
+    let (dressed, _, _) = search(&[], 1.0, None);
+    let dressed = dressed.changes();
+    // The two searches compared at once: they share nothing.
+    let ((free, was, robbed), (info, held_was, kept)) = std::thread::scope(|s| {
+        let free = s.spawn(|| search(&dressed, 0.0, None));
+        let held = s.spawn(|| {
+            let held = HeldRotation {
+                rotation: other.clone(),
+                lose: 20,
+            };
+            search(&dressed, 0.0, Some(held))
+        });
+        (free.join().unwrap(), held.join().unwrap())
+    });
+    println!("free: {was} -> {robbed}, held: {held_was} -> {kept}");
+    assert!(robbed < was * 0.8, "nothing to protect: {was} -> {robbed}");
+    assert!((held_was - was).abs() <= 1e-6 * was);
+    assert!(kept >= was * 0.8 * (1.0 - 1e-6), "{was} -> {kept}");
+    let (before, after) = (info.before.as_ref().unwrap(), info.after.as_ref().unwrap());
+    assert!(after.ehp > before.ehp, "{after:?} vs {before:?}");
+    assert!((before.held.unwrap() - was).abs() <= 1e-3 * was);
+    assert!((after.held.unwrap() - kept).abs() <= 1e-3 * kept);
+    assert_eq!(info.held.as_ref().unwrap().name, "Fragmentation Rounds");
+    assert_eq!(free.held, None);
+}
+
 /// The DPS to EHP slider (Ches, 2026-12-24): full DPS ends with the
 /// most damage, full EHP with the most EHP, the middle between them on
 /// both; the numbers shown are damage's and EHP's own, and the moves'

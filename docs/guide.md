@@ -1925,7 +1925,15 @@ swaps it out, or find one by its name or a skill's ("doom", "despair") to
 have it put in before anything else, in an empty socket if there is one. Use
 it for a gem the goal's number doesn't show, like Imminent Doom, whose Doom
 Blast is a skill of its own. If a gem you keep needs more of an attribute
-than you have, the search makes up for it where it can. Both lists are kept
+than you have, the search makes up for it where it can. "Protect another
+rotation's DPS", under Rules too, is for searching for one thing without
+ruining another: pick one of the build's other skill rotations (mapping,
+say, while you search for boss damage) and the most of its DPS that may go,
+10% to start with. Anything that would take more is passed over, in a long
+search and in the order of "Next five buys" too, and the results show that
+rotation's DPS now and after beside the goal's. It is a limit, not a second
+goal: the search doesn't try to raise it. It is checked on every improvement
+it finds, so a search takes somewhat longer. Both lists are kept
 for each build, and the slots and budgets too (`<cache>/pob-calc/optimizer.json`),
 with the currency they were set in: after a change of display currency
 they are converted (50 ex reads as its worth in divines), or taken off if

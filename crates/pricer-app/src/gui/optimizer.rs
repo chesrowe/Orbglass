@@ -53,8 +53,9 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::build_compare::Side;
 use pricer_core::long_search::LongState;
 use pricer_core::optimize::{
-    ANY_KIND, AlwaysGem, BALANCE_START, Ending, GemSkill, Group, Move, OptimizeInfo,
-    OptimizeRequest, ROTATION_GOAL, RareSource, UniquePrices, find_gems, weapon_kinds,
+    ANY_KIND, AlwaysGem, BALANCE_START, Ending, GemSkill, Group, HELD_LOSE_START, HeldRotation,
+    Move, OptimizeInfo, OptimizeRequest, ROTATION_GOAL, RareSource, UniquePrices, find_gems,
+    weapon_kinds,
 };
 use pricer_core::pob_items::ItemsInfo;
 use pricer_core::rotation::{FightLength, Rotation};
@@ -122,6 +123,9 @@ pub struct Kept {
     /// path (none: not looked for). Per build, as the slider it belongs to:
     /// one that attacks from its own life needs it, the next may not.
     pub recovery: BTreeMap<String, f64>,
+    /// The rotation whose DPS a search may not take too much from, by the
+    /// build file's path (none: not asked for).
+    pub held: BTreeMap<String, HeldPick>,
     /// The weight the slider replaced, from files written before it: read
     /// once, turned into the slider's place that scores the same way, and
     /// never written again.
@@ -149,6 +153,17 @@ pub struct Kept {
     /// When each long search's family tree was last looked at, by its
     /// file's name.
     pub looked: BTreeMap<String, pricer_core::evolution::Looked>,
+}
+
+/// The rotation picked under Rules to be protected, and how much of it the
+/// search may spend. By name, so that the search takes it as it is in the
+/// Skill rotation tab by then.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeldPick {
+    pub rotation: String,
+    /// In percent of its DPS now.
+    pub lose: u32,
 }
 
 impl Kept {
@@ -604,6 +619,48 @@ impl Optimizer {
         self.keep();
     }
 
+    /// The rotation to protect picked for the build in use, as kept.
+    fn held_pick(&self) -> Option<HeldPick> {
+        self.kept.held.get(&self.build_key()?).cloned()
+    }
+
+    fn set_held(&mut self, pick: Option<HeldPick>) {
+        let Some(key) = self.build_key() else {
+            return;
+        };
+        match pick {
+            Some(p) => self.kept.held.insert(key, p),
+            None => self.kept.held.remove(&key),
+        };
+        self.keep();
+    }
+
+    /// The build's rotations that can be protected: all but the goal's own,
+    /// which the search raises anyway.
+    fn holdable(&self) -> Vec<&Rotation> {
+        let goal = (self.ask.goal == ROTATION_GOAL)
+            .then(|| self.rotation().map(Rotation::shown_name))
+            .flatten();
+        self.rotations
+            .iter()
+            .filter(|r| Some(r.shown_name()) != goal)
+            .collect()
+    }
+
+    /// The rotation the search will protect: the one picked, while the
+    /// build has it and it isn't the goal's own.
+    fn held(&self) -> Option<HeldRotation> {
+        let pick = self.held_pick()?;
+        let rotation = self
+            .holdable()
+            .into_iter()
+            .find(|r| r.shown_name() == pick.rotation)?;
+        Some(HeldRotation {
+            rotation: rotation.clone(),
+            lose: pick.lose.min(100),
+        })
+    }
+
     /// The weapon slots' kinds set for the build in use.
     fn slot_kinds(&self) -> BTreeMap<String, Vec<String>> {
         self.build_key()
@@ -873,6 +930,7 @@ impl Optimizer {
                 r.layout = Some(l);
             }
         }
+        ask.held = self.held();
         // The slots left alone, and each slot's budget. No overall
         // budget: the slots' are the only ones (Ches, 2026-12-19).
         ask.skip_slots = self.kept.skip_slots.iter().cloned().collect();
@@ -941,6 +999,21 @@ impl Optimizer {
 
     /// The build's rotations as they are now.
     pub fn set_rotations(&mut self, rotations: Vec<Rotation>) {
+        // The one to protect was renamed: the same steps under another name,
+        // where its own is gone. Followed, or it would quietly stop being
+        // protected.
+        let named =
+            |list: &[Rotation], name: &str| list.iter().find(|r| r.shown_name() == name).cloned();
+        if let Some(mut pick) = self.held_pick()
+            && named(&rotations, &pick.rotation).is_none()
+            && let Some(old) = named(&self.rotations, &pick.rotation)
+            && let Some(new) = rotations
+                .iter()
+                .find(|r| r.steps == old.steps && named(&self.rotations, &r.shown_name()).is_none())
+        {
+            pick.rotation = new.shown_name();
+            self.set_held(Some(pick));
+        }
         self.rotations = rotations;
         // The one picked here was renamed or removed: the Skill rotation
         // window's takes its place (a rename is always of the one shown
@@ -1560,6 +1633,8 @@ impl Optimizer {
             View::Long(_) => "long",
         }));
         v["always_gems"] = json!(self.always_gems());
+        // What the search would be sent, not only what's picked.
+        v["held"] = json!(self.held().map(|h| h.words()));
         v["row"] = json!(self.row.as_ref().map(|r| match r {
             RowId::Quick => "quick".to_owned(),
             RowId::Find((_, at, _)) => format!("find {at}"),
@@ -2391,6 +2466,7 @@ fn rules_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
             super::look::separator(ui);
         }
         ui.label(RichText::new("Keep safe").strong());
+        held_row(ui, o);
         keep_rules(ui, o);
         if !timed {
             return;
@@ -2437,6 +2513,9 @@ fn rules_line(o: &Optimizer, facts: &OptimizeInfo) -> String {
         } else {
             format!("keeps {} and {last}", keeps.join(", "))
         });
+    }
+    if let Some(held) = o.held() {
+        parts.push(held.words());
     }
     // (No tick for it: a gem or item you can't use does nothing.)
     parts.push("requirements always met".into());
@@ -2516,8 +2595,94 @@ fn passive_rules(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
     });
 }
 
+/// "Protect another rotation's DPS" (Ches, 2026-12-28: more boss DPS, but
+/// "I want to insure that my mapping DPS doesn't fall by over x%"): which of
+/// the build's rotations, and how much of it may go. With the things that
+/// may not drop, as it is one of them: a limit, not a weight beside the
+/// slider.
+fn held_row(ui: &mut Ui, o: &mut Optimizer) {
+    if o.build_key().is_none() {
+        return;
+    }
+    let was = o.held_pick();
+    let mut now = was.clone();
+    // Maps first: what a search for boss damage robs, and the other way
+    // about there is most often one boss rotation.
+    let mut names: Vec<(bool, String)> = o
+        .holdable()
+        .iter()
+        .map(|r| (!r.kills, r.shown_name()))
+        .collect();
+    names.sort_by_key(|(boss, _)| *boss);
+    let names: Vec<String> = names.into_iter().map(|(_, n)| n).collect();
+    ui.horizontal_wrapped(|ui| {
+        let mut on = was.is_some();
+        // One ticked stays there to be unticked, whatever is left to pick.
+        let can = on || !names.is_empty();
+        let tick = ui
+            .add_enabled(
+                can,
+                egui::Checkbox::new(&mut on, "Protect another rotation's DPS"),
+            )
+            .on_hover_text(
+                "Search for one thing without ruining another: more boss damage, say, while \
+                 your mapping rotation loses no more than you allow. Anything that would take \
+                 more from it is passed over. Measured from what it deals now. The search \
+                 takes somewhat longer, as every improvement is checked on both.",
+            )
+            .on_disabled_hover_text(
+                "This build has no other skill rotation. Make one in the Skill rotation tab \
+                 first, for maps say",
+            );
+        if tick.changed() {
+            now = on.then(|| HeldPick {
+                rotation: names.first().cloned().unwrap_or_default(),
+                lose: HELD_LOSE_START,
+            });
+        }
+        if let Some(pick) = now.as_mut() {
+            egui::ComboBox::from_id_salt("optimizer-held")
+                .selected_text(&pick.rotation)
+                .show_ui(ui, |ui| {
+                    for name in &names {
+                        ui.selectable_value(&mut pick.rotation, name.clone(), name);
+                    }
+                });
+            ui.label("may lose at most");
+            ui.add(
+                egui::DragValue::new(&mut pick.lose)
+                    .range(0..=100)
+                    .speed(0.2)
+                    .update_while_editing(false)
+                    .suffix("%"),
+            );
+        }
+    });
+    if now != was {
+        o.set_held(now.clone());
+    }
+    // Ticked and yet doing nothing: said, never quietly left out.
+    if let Some(pick) = now
+        && !names.contains(&pick.rotation)
+    {
+        let why = if o.rotations.iter().any(|r| r.shown_name() == pick.rotation) {
+            format!(
+                "\"{}\" is what you are searching for, so there is nothing to protect it from.",
+                pick.rotation
+            )
+        } else {
+            format!(
+                "This build has no rotation \"{}\" any more: pick another.",
+                pick.rotation
+            )
+        };
+        ui.label(RichText::new(why).color(BAD));
+    }
+}
+
 /// What must not drop.
 fn keep_rules(ui: &mut Ui, o: &mut Optimizer) {
+    // (The rotation protected has its own row: held_row.)
     ui.checkbox(&mut o.ask.keep_resists, "Resistances may not drop");
     ui.checkbox(&mut o.ask.keep_speed, "Movement speed may not drop");
     ui.checkbox(&mut o.ask.keep_mana, "Mana may not run out sooner")
@@ -3337,7 +3502,10 @@ fn setup_words(o: &Optimizer, facts: &OptimizeInfo) -> SetupWords {
     SetupWords {
         goal: format!("{} {dps}%, EHP {}%{regen}", goal_short(o, facts), 100 - dps),
         skill: skill.map(str::to_owned),
-        rest: format!("for {whose} · {ticked}"),
+        rest: match o.held() {
+            Some(held) => format!("for {whose} · {} · {ticked}", held.words()),
+            None => format!("for {whose} · {ticked}"),
+        },
     }
 }
 
@@ -5603,6 +5771,51 @@ mod tests {
         o.build_now = Some(PathBuf::from("/b/other.xml"));
         o.set_rotations(vec![maps.clone(), renamed]);
         assert_eq!(o.request().rotation, Some(maps));
+    }
+
+    /// The rotation to protect goes with the search as it is by then, and
+    /// never the goal's own; renamed in the Skill rotation tab it stays
+    /// protected, and one removed is no longer sent.
+    #[test]
+    fn another_rotation_is_protected_by_its_name() {
+        let named = |name: &str, skill: &str| Rotation {
+            name: name.into(),
+            steps: vec![pricer_core::rotation::Step::new(skill)],
+            ..Rotation::default()
+        };
+        let (boss, maps) = (
+            named("Bossing", "Viper Strike"),
+            named("Mapping", "Cyclone"),
+        );
+        let mut o = Optimizer::new();
+        o.build_now = Some(PathBuf::from("/b/shadow.xml"));
+        o.set_rotations(vec![boss.clone(), maps.clone()]);
+        o.set_goal(Goal::Rotation("Bossing".into()));
+        assert_eq!(o.request().held, None);
+        o.set_held(Some(HeldPick {
+            rotation: "Mapping".into(),
+            lose: 5,
+        }));
+        let held = o.request().held.unwrap();
+        assert_eq!((held.rotation, held.lose), (maps.clone(), 5));
+        assert!(rules_line(&o, &OptimizeInfo::default()).contains("Mapping may lose 5% DPS"));
+
+        o.set_goal(Goal::Rotation("Mapping".into()));
+        assert_eq!(o.request().held, None);
+        o.set_goal(Goal::Stat("damage".into()));
+        assert!(o.request().held.is_some());
+
+        let clearing = Rotation {
+            name: "Clearing".into(),
+            ..maps
+        };
+        o.set_rotations(vec![boss.clone(), clearing.clone()]);
+        assert_eq!(o.request().held.unwrap().rotation, clearing);
+        o.set_rotations(vec![boss]);
+        assert_eq!(o.request().held, None);
+        // Another build has its own.
+        o.build_now = Some(PathBuf::from("/b/other.xml"));
+        assert_eq!(o.held_pick(), None);
     }
 
     /// A row stays open while better ones come in above it; closed, none

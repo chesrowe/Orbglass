@@ -374,7 +374,15 @@ pub fn order(
             .map(|b| b.what)
             .collect();
 
+    // The least the rotation the search held may be on the way there too: no
+    // step is worth a week of it robbed. (Or where the finished build leaves
+    // it, if that's less: see `HeldName::floor`.)
+    let held_least = ask.held.as_ref().and_then(|h| {
+        let least = before.held? * (1.0 - f64::from(h.lose.min(100)) / 100.0);
+        Some(least.min(out.all.held?) * (1.0 - 1e-6))
+    });
     let mut run = Run {
+        held_least,
         ask,
         buys,
         bench,
@@ -472,6 +480,8 @@ pub fn order(
 
 /// The state of [`order`]'s search.
 struct Run<'a> {
+    /// The least DPS the rotation the search held may have (none held).
+    held_least: Option<f64>,
     ask: &'a OptimizeRequest,
     buys: &'a [Buy],
     bench: &'a mut dyn Bench,
@@ -502,6 +512,11 @@ impl Run<'_> {
     /// What `group`, just worn, gains; none: nothing.
     fn gains(&mut self, group: BTreeSet<usize>, mends: Vec<String>) -> Option<Tried> {
         let after = self.bench.numbers().ok()?;
+        if let (Some(least), Some(held)) = (self.held_least, after.held)
+            && held < least
+        {
+            return None;
+        }
         let gain = score(self.ask, &self.before, &after) / self.score - 1.0;
         (gain.is_finite() && gain > NOTHING).then_some(Tried {
             group,
@@ -684,6 +699,53 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// A step that would take too much from the rotation the search held is
+    /// no step on its own: it waits for what makes up for it.
+    #[test]
+    fn no_step_takes_too_much_from_the_rotation_held() {
+        /// The fake, its held rotation told by the resistance an item takes.
+        struct Held(Fake, f64);
+        impl Bench for Held {
+            fn wear(&mut self, changes: &[Change]) -> Result<Worn, String> {
+                let mut worn = self.0.wear(changes)?;
+                self.1 = 100.0 - worn.facts.resists[0].short;
+                worn.facts.resists.clear();
+                Ok(worn)
+            }
+            fn numbers(&mut self) -> Result<Numbers, String> {
+                Ok(Numbers {
+                    held: Some(self.1),
+                    ..self.0.numbers()?
+                })
+            }
+            fn given_up(&self) -> bool {
+                false
+            }
+        }
+        let info = result(vec![
+            bought("robs", "Amulet", Some(1.0)),
+            bought("gives", "Belt", Some(100.0)),
+        ]);
+        let order = |lose: u32| {
+            let fake = Fake::new(&[("robs", 1.5, -20.0, 0.0), ("gives", 1.1, 20.0, 0.0)]);
+            let ask = OptimizeRequest {
+                held: Some(crate::optimize::HeldRotation {
+                    rotation: crate::rotation::Rotation::default(),
+                    lose,
+                }),
+                ..ask()
+            };
+            let list = buys(&info, &BTreeSet::new(), true, None);
+            let n = super::order(&ask, &list, &mut Held(fake, 100.0), &mut |_| {});
+            names(&info, &n.unwrap().unwrap())
+                .into_iter()
+                .map(|s| s.into_iter().map(str::to_owned).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(30), [["robs"], ["gives"]]);
+        assert_eq!(order(10), [["gives"], ["robs"]]);
     }
 
     #[test]

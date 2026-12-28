@@ -6794,7 +6794,9 @@ end
 -- rotation's DPS. Shared since Next passives ranked by the rotation (Ches,
 -- 2026-12-20: "an option to have the increases and the power highlighting
 -- from the rotation"): one copy of how a try's steps are worked out.
-make_rotation_dps = function(b, rot_steps)
+-- `which`: sent with the numbers, for the app to know which rotation to
+-- play out when a search goes by two (nil: the goal's).
+make_rotation_dps = function(b, rot_steps, which)
 	local rot_input, rot_expect, rot_effect = nil, {}, {}
 	if rot_steps then
 		local tab = b.configTab
@@ -6925,7 +6927,7 @@ make_rotation_dps = function(b, rot_steps)
 		if part_back then part_back() end
 		for g, active in pairs(actives_were) do groups[g].mainActiveSkill = active or nil end
 		if not ok then error(err, 0) end
-		reply({ ok = true, rotation_numbers = true, steps = answers })
+		reply({ ok = true, rotation_numbers = true, of = which, steps = answers })
 		local line = io.read("l")
 		local got = line and json.decode(line)
 		return tonumber(type(got) == "table" and got.dps) or 0, answers
@@ -7430,6 +7432,11 @@ function full_rage.optimize(req)
 		end
 		v[#v + 1] = held
 		v[#v + 1] = ((tonumber(output.SpiritUnreserved) or 0) + spirit0) / 10
+		-- The held rotation's (W.held), as `keep`'s above. Set 1's alone: it
+		-- is one number for the build. One it wasn't worked out for is taken
+		-- not to have moved it.
+		local share = W.held and base == calcBase and (W.held.of[output] or W.held.of[current])
+		v[#v + 1] = share and (share - W.held.floor) * 50 or 0
 		return v
 	end
 	-- What the search has met stays met: an attribute `output` has enough
@@ -7567,6 +7574,7 @@ function full_rage.optimize(req)
 			ok, why = W.allowed_two(o2)
 			if not ok then return false, why .. " (weapon set 2)" end
 		end
+		if W.held and not W.held.keeps(output) then return false, W.held.name .. "'s DPS too far" end
 		return true
 	end
 
@@ -7756,6 +7764,92 @@ function full_rage.optimize(req)
 	-- Where the search stands: its output (set 1's, with set 2's in
 	-- pair_of when both are searched) and score (set below).
 	local current
+	-- Another rotation whose DPS may only fall so far (Ches, 2026-12-28:
+	-- "I'm searching for more Boss rotation DPS but I want to insure that my
+	-- mapping DPS doesn't fall by over x%"; a long search had found him +33%
+	-- on the boss for -24% on his maps). A guard like the resistances: it
+	-- never counts for a build, it only refuses one.
+	--
+	-- Unlike theirs its number isn't in PoB's output: it takes a calculation
+	-- per step and setting, as the goal's rotation does. Worked out for every
+	-- try it would double a search's time, and nearly every try is worse than
+	-- what the search already has and never looked at again. So `calc` works
+	-- it out only for a try that beats what stands (`beat`), which is the
+	-- only kind that is ever taken. One it wasn't worked out for passes the
+	-- guard: `share` is nil, "not known". Where a build is kept or told of
+	-- without having beaten anything (a long search's find, once polished),
+	-- `W.stands` works it out first.
+	--   name    the rotation's, for the notes
+	--   floor   the least it may be, as a share of the build's at the start
+	--   beat    the score a try must beat to be worked out (nil: where the
+	--           search stands; -math.huge: every try the other guards allow)
+	W.held = nil
+	if type(req.held_steps) == "table" and #req.held_steps > 0 then
+		local held = { name = tostring(req.held_name or "The other rotation"), of = setmetatable({}, { __mode = "k" }) }
+		local dps = full_rage.without(b, make_rotation_dps(b, req.held_steps, "held"))
+		local own = W.dual and { weaponSet = 1 } or nil
+		held.start = dps(own)
+		if held.start <= 0 then
+			error(held.name .. " deals no damage with this build as it is, so there is nothing to keep it to:"
+				.. " untick it under Rules, or fix it in the Skill rotation tab", 0)
+		end
+		held.floor = 1 - math.max(0, math.min(100, tonumber(req.held_lose) or 0)) / 100
+		held.of[calcBase] = 1
+		-- The weapon sets its steps are used in (as W.sets_used is the
+		-- goal's): a passive of the other set can't move it.
+		held.sets = {}
+		for _, step in ipairs(req.held_steps) do
+			local grp = (b.skillsTab.socketGroupList or {})[tonumber(step.group) or 0]
+			if grp then
+				held.sets[W.dual and group_weapon_set(grp, 1) or b.skillsTab:GetSocketGroupWeaponSet(grp)] = true
+			end
+		end
+		-- (A hair under: the same build asked twice may differ in the last
+		-- digits, and "may not fall at all" must still allow it.)
+		function held.keeps(output)
+			local share = held.of[output]
+			return share == nil or share >= held.floor - 1e-6
+		end
+		-- Works it out for a try as `calc` has it in the build just then.
+		function held.work_out(output, override)
+			local ok, v = pcall(dps, override)
+			-- One that can't be worked out is one that can't be told to hold.
+			held.of[output] = ok and v / held.start or 0
+		end
+		-- Whether a try is worth it: see above. Loosely (a hair under what
+		-- it must beat), so that rounding never lets one by unasked.
+		function held.wanted(output)
+			local s = W.score(output)
+			if s == -math.huge or s ~= s then return false end
+			local beat = held.beat or W.standing()
+			return s > beat - 1e-9 * math.max(1, math.abs(beat))
+		end
+		-- What it is where the search stands, known or not until now.
+		function held.now()
+			if held.of[current] == nil then held.work_out(current, own) end
+			return held.of[current]
+		end
+		-- What the player insisted on (a gem or passive to always have) may
+		-- cost it more than that: held to where that leaves it, or every
+		-- change after would be refused for it (as `loosen` has it).
+		function held.loosen()
+			local now = held.now()
+			if now < held.floor - 1e-6 then
+				held.floor = now
+				W.note_once(string.format("What you always keep takes %.1f%% off %s's DPS by itself, so it is held to that instead.",
+					(1 - now) * 100, held.name))
+			end
+		end
+		W.held = held
+	end
+	-- Whether the build as it stands may be kept, the other rotation asked
+	-- after too where it isn't known. Last, as it's the slow one.
+	function W.stands()
+		if not allowed(current) then return false end
+		if not W.held then return true end
+		W.held.now()
+		return W.held.keeps(current)
+	end
 	-- A try worked out: set 1's output, set 2's beside it in pair_of.
 	-- `only` (1 or 2), for a passive marked for one weapon set: the other
 	-- set can't see it (its mods are "Condition: WeaponSet<n>"), so that
@@ -7817,6 +7911,16 @@ function full_rage.optimize(req)
 			and not (W.dual and only == 2 and not W.sets_used[2]) and (W.unguarded or allowed(output)) then
 			local ok_rot, dps, answers = pcall(rotation_dps, o1, W.reuse)
 			if ok_rot then rot_of[output], W.rot_answers = dps, answers end
+		end
+		-- The rotation that may only fall so far (W.held), last: only a try
+		-- that would otherwise be taken is asked about it. Not while gems are
+		-- only screened (W.reuse): the best of those are worked out in full.
+		if ok and type(output) == "table" and W.held and W.score and current and not W.reuse then
+			if W.dual and only == 2 and not W.held.sets[2] then
+				W.held.of[output] = W.held.of[current]
+			elseif W.held.every or (not W.unguarded and allowed(output) and W.held.wanted(output)) then
+				W.held.work_out(output, o1)
+			end
 		end
 		put_back()
 		for n, g in ipairs(W.gem_groups or {}) do g.group.displayGemList = display[n] end
@@ -7936,6 +8040,9 @@ function full_rage.optimize(req)
 	end
 	current = calcBase
 	local current_score = score(calcBase)
+	-- (For W.held, which is asked in `calc`, above both.)
+	W.score = score
+	function W.standing() return current_score end
 	local start_score = current_score
 	local moves = setmetatable({}, { __jsontype = "array" })
 	-- Set 2's skill turned on for set 2, when the build has it off there
@@ -8042,6 +8149,10 @@ function full_rage.optimize(req)
 		local o = W.numbers_of(output, raw, W.score_one, dps_of, base_stat)
 		local o2 = W.dual and W.pair_of[output]
 		if o2 then o.set2 = W.numbers_of(o2, W.raw_two, W.score_two, W.dps2_of, W.base_stat2) end
+		-- (None where it wasn't worked out: a build the search only passes
+		-- through.)
+		local share = W.held and W.held.of[output]
+		o.held = share and share * W.held.start or nil
 		return o
 	end
 	local before = numbers(calcBase)
@@ -8060,6 +8171,7 @@ function full_rage.optimize(req)
 		reply({
 			ok = true, progress = true, goal = goal, before = before, after = numbers(current),
 			two_sides = W.two_sides, goal_start = W.goal_start,
+			held = W.held and { name = W.held.name, floor = W.held.floor } or nil,
 			moves = moves, tried = tried, seconds = os.clock() - started,
 			phase = phase, round = round, skipped = skipped_list,
 			focus = W.focus, focus_over = W.focus_over, focus_gain = W.focus_gain(),
@@ -9056,7 +9168,9 @@ function full_rage.optimize(req)
 			-- number holds up against the next one's rough one.
 			if screened then
 				table.sort(screened, function(x, y) return x.s > y.s end)
-				for i = 1, math.min(#screened, 8) do
+				-- (With another rotation to hold, the best few may be just
+				-- the ones that rob it: more get a turn then.)
+				for i = 1, math.min(#screened, W.held and 24 or 8) do
 					if time_up() or (best_score and best_score >= screened[i].s) then break end
 					try(screened[i].c, screened[i].t, false)
 				end
@@ -9120,6 +9234,8 @@ function full_rage.optimize(req)
 	-- socket if there is one, else where they cost least. Never in place of
 	-- another to be kept. One that can't go in is left out, and said.
 	function W.put_kept_gems()
+		-- (Which place costs least is asked of the held rotation too.)
+		if W.held then W.held.every = true end
 		for _, k in ipairs(W.kept_gems) do
 			local g
 			for _, one in ipairs(W.gem_groups) do if one.at == k.at then g = one end end
@@ -9182,6 +9298,10 @@ function full_rage.optimize(req)
 					W.note_once(string.format("%s couldn't be put on %s: %s.", k.gem, k.skill, why or "Path of Building couldn't work it out"))
 				end
 			end
+		end
+		if W.held then
+			W.held.every = nil
+			W.held.loosen()
 		end
 		committed()
 	end
@@ -11001,7 +11121,16 @@ function full_rage.optimize(req)
 								-- unallocated passive keeps whatever mode it last
 								-- had (PoB doesn't clear it on a refund).
 								for _, p in ipairs(new) do p.allocMode = mode end
+								-- Nearly every passive in reach gains something,
+								-- and only the best for its points is taken: only
+								-- one that is is asked of the held rotation. (Not
+								-- with both weapon sets: a pair of lesser ones may
+								-- be taken, below.)
+								if W.held and not W.dual then
+									W.held.beat = current_score + (best_per or 0) * math.max(cost, 0.5)
+								end
 								local output = calc({ addNodes = set }, mode ~= 0 and mode or nil)
+								if W.held then W.held.beat = nil end
 								if output and allowed(output) then
 									local gain = score(output) - current_score
 									if gain > 1e-9 * math.max(1, math.abs(current_score)) then
@@ -11258,6 +11387,9 @@ function full_rage.optimize(req)
 			if start_alloc[id] and not wanted[node] and node.type ~= "ClassStart" and node.type ~= "AscendClassStart"
 				and node.type ~= "Socket" and not node.ascendancyName and node.isFreeAllocate == nil
 				and node.depends and #node.depends == 1 and not W.keeps(node) then
+				-- (A refund loses by itself, so it is held against the best
+				-- refund so far, not against where the search stands.)
+				if W.held then W.held.beat = best_score or -math.huge end
 				local output = calc({ removeNodes = { [node] = true } })
 				if output and allowed(output) then
 					local s = score(output)
@@ -11265,6 +11397,7 @@ function full_rage.optimize(req)
 				end
 			end
 		end
+		if W.held then W.held.beat = nil end
 		return best, best_out
 	end
 	local points = math.max(0, math.floor(tonumber(req.points) or 0))
@@ -11333,6 +11466,9 @@ function full_rage.optimize(req)
 		long_fns.deep_slot = {}
 		for _, slot in ipairs(tree_sockets()) do long_fns.deep_slot[slot.nodeId] = slot end
 		-- Each fix: how to take it (`take`, returning its row) and how it came out.
+		-- (A fix need gain nothing to be taken, so each is asked of the held
+		-- rotation, whatever it scores.)
+		if W.held then W.held.beat = -math.huge end
 		while not time_up() do
 			local lacks = W.lacking(current, a)
 			if lacks <= 1e-9 then break end
@@ -11442,6 +11578,7 @@ function full_rage.optimize(req)
 				end
 			end
 		end
+		if W.held then W.held.beat = nil end
 	end
 	-- Which support makes way: of the groups searched, the one whose place
 	-- costs the least to leave empty, then every gem that fits there and
@@ -11459,7 +11596,11 @@ function full_rage.optimize(req)
 					if ge and t <= #g.saved and ge.support and gem.enabled and not W.gem_kept(g.at, gem) and not time_up() then
 						local before = W.lacking(current, a)
 						table.remove(g.list, t)
+						-- (An empty place isn't what it ends with: the gem put
+						-- there is what the held rotation is asked about.)
+						if W.held then W.held.beat = math.huge end
 						local output = calc({})
+						if W.held then W.held.beat = -math.huge end
 						table.insert(g.list, t, gem)
 						if output and allowed(output) and W.lacking(output, a) < before - 1e-9 then
 							local s = score(output)
@@ -11568,6 +11709,7 @@ function full_rage.optimize(req)
 				end
 			end
 		end
+		if W.held then W.held.loosen() end
 		committed()
 	end
 	local function passive_phase()
@@ -12055,11 +12197,11 @@ function full_rage.optimize(req)
 		local s = nil
 		if long_fns.apply_combo(combo) then
 			polish(false)
-			if not stopped and allowed(current) then
+			if not stopped and W.stands() then
 				s = current_score
 				if req.rares and long_fns.near_best(s) then
 					polish(true)
-					if not stopped and allowed(current) then s = math.max(s, current_score) end
+					if not stopped and W.stands() then s = math.max(s, current_score) end
 				end
 			end
 		end
@@ -12614,11 +12756,18 @@ function full_rage.optimize(req)
 	-- that did nothing there aren't measured again around the next (most
 	-- of the tree is other builds' passives), so later rounds are quick.
 	function long_fns.deep_measure(ts, e, by_key, skip)
+		-- (Known before the first slack is told from it.)
+		if W.held then W.held.now() end
 		local m = {
 			base = e.tree, worth = { [0] = {}, {}, {}, {} }, pairs = {}, once = {}, moves = {},
 			slack = long_fns.deep_slack(current), flex_n = #OPT_ATTRS, flex_by = 0.5, flex_each = {}, jewel = {},
 			nothing = {},
 		}
+		-- What each of the tree's own passives gives the held rotation too:
+		-- a refund is what takes most from it, and a tree guessed without
+		-- knowing would be refused. Not what's in reach (twice as many, and
+		-- hardly any takes from it: ts:learn finds those that do).
+		if W.held then W.held.every = true end
 		local function note(id, mode, gain, slack, sign)
 			m.worth[mode][id] = gain
 			local mv
@@ -12631,13 +12780,17 @@ function full_rage.optimize(req)
 		end
 		-- What the tree has: what's lost without each.
 		for id, mode in pairs(e.tree) do
-			if time_up() then return nil end
+			if time_up() then
+				if W.held then W.held.every = nil end
+				return nil
+			end
 			local node = spec.nodes[id]
 			if not ts.fixed[id] and (node.modKey or "") ~= "" then
 				local gain, slack = long_fns.deep_try(nil, { [node] = true }, W.dual and mode ~= 0 and mode or nil)
 				if gain then note(id, mode, -gain, slack, -1) end
 			end
 		end
+		if W.held then W.held.every = nil end
 		-- An attribute passive gives what's picked: the pick that does
 		-- most counts for all of them.
 		m.attribute = spec.attributeIndex or 1
@@ -12902,7 +13055,10 @@ function full_rage.optimize(req)
 		end
 		local slack
 		local s = long_fns.deep_with_jewels(e.jewels, by_key, function()
+			-- (Always the held rotation too: what the next lot learns from.)
+			if W.held then W.held.every = true end
 			local out = calc({ addNodes = add, removeNodes = remove })
+			if W.held then W.held.every = nil end
 			if not out then return nil end
 			slack = long_fns.deep_slack(out)
 			if not allowed(out) then return nil end
@@ -13001,8 +13157,9 @@ function full_rage.optimize(req)
 			place_jewel(slot, cand, out, true, "a new jewel socket " .. slot.nodeId)
 		end
 		local out = calc({})
-		if not out or not allowed(out) then return false end
+		if not out then return false end
 		current, current_score = out, score(out)
+		if not W.stands() then return false end
 		if #moves > 0 then moves[#moves].score_after = current_score end
 		points = math.max(0, ts.start_used + ts.g.points - ts:used(e.tree))
 		respec = math.max(0, ts.g.respec - ts:refunds(e.tree))
@@ -13069,7 +13226,7 @@ function full_rage.optimize(req)
 			if time_up() then break end
 			if e.score == nil then
 				long_fns.load_state(plain)
-				if long_fns.deep_put(e, by_key) and long_fns.finite(current_score) and allowed(current) then
+				if long_fns.deep_put(e, by_key) and long_fns.finite(current_score) and W.stands() then
 					e.score = current_score
 				end
 			end
@@ -13125,7 +13282,7 @@ function full_rage.optimize(req)
 				-- PoB won't have it: out of the pool.
 				for i, e in ipairs(pool) do if e == pick then table.remove(pool, i) break end end
 			else
-				pick.score = pick.score or (allowed(current) and current_score) or nil
+				pick.score = pick.score or (W.stands() and current_score) or nil
 				local m = long_fns.deep_measure(ts, pick, by_key, skip)
 				if not m then break end
 				if not skip then
@@ -13223,7 +13380,7 @@ function full_rage.optimize(req)
 			for name in pairs(o.combo) do locked[name] = true end
 			-- (`only`: the passives alone, the focus on them.)
 			if not o.only then polish(false) end
-			if not stopped and allowed(current) and current_score > s then
+			if not stopped and W.stands() and current_score > s then
 				if current_score > L.best then L.best, L.best_combo = current_score, copy_combo(o.combo) end
 				report(o.combo, o.stage, current_score)
 			end
@@ -13451,7 +13608,7 @@ function full_rage.optimize(req)
 		if not long_fns.focus_phases then error("no such focus: " .. tostring(L.focus), 0) end
 		-- Greedy first, as the optimizer does it: what gains by itself.
 		polish(L.focus == "gear" and req.rares)
-		if not allowed(current) then return end
+		if not W.stands() then return end
 		if current_score > L.best + 1e-9 * math.max(1, math.abs(L.best)) then
 			L.best = current_score
 			report(new_combo(), L.focus, current_score)
@@ -13544,6 +13701,7 @@ function full_rage.optimize(req)
 			-- (Only what was to be kept can have left it worse than the
 			-- build in anything guarded: see put_kept_gems.)
 			if #W.kept_gems > 0 then W.loosen(out) end
+			if W.held and (#W.kept_gems > 0 or #wanted_list > 0) then W.held.loosen() end
 		else
 			if #W.kept_gems > 0 then W.put_kept_gems() end
 			if #wanted_list > 0 then take_wanted() end
@@ -13611,6 +13769,9 @@ function full_rage.optimize(req)
 	end)
 	-- Where the search ended up, by PoB's numbers, against the build.
 	local final = current
+	-- Told even where nothing had to be asked for it. Now, with the changes
+	-- still in the build.
+	if ok and W.held then W.held.now() end
 	-- Still short, whatever was tried: said, as those numbers count gems
 	-- or gear that won't work until it's made up for.
 	for set, output in ipairs({ final, W.dual and W.pair_of[final] or nil }) do
@@ -13643,6 +13804,8 @@ function full_rage.optimize(req)
 	-- earlier is told on that item's row, and the rows after it stay.
 	facts.score_end = score(final)
 	facts.before = before
+	-- (Its floor may be under what was asked: see W.held.loosen.)
+	facts.held = W.held and { name = W.held.name, floor = W.held.floor } or nil
 	facts.after = numbers(final)
 	facts.moves = moves
 	facts.lines = compare_lines(b, calcBase, final)
