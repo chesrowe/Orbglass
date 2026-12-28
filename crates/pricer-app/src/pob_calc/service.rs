@@ -294,6 +294,11 @@ pub(super) fn newest_of_each(jobs: Vec<Job>) -> Vec<Job> {
         if passives(&job) {
             kept.retain(|k| !passives(k));
         }
+        // And with the item last checked: the panel shows one.
+        let item = |j: &Job| matches!(j.trader, Some(TraderAsk::ItemRotation { .. }));
+        if item(&job) {
+            kept.retain(|k| !item(k));
+        }
         kept.push(job);
     }
     kept
@@ -500,6 +505,15 @@ pub(super) fn run_trader(
         TraderAsk::Rotation(rotation) => c
             .work_rotation(&build, rotation, main)
             .map(|w| TraderAnswer::Rotation(Box::new(w))),
+        TraderAsk::ItemRotation { item, rotation } => {
+            match kept_rotation(job, Some(rotation.as_str())) {
+                Some(r) => Ok(TraderAnswer::ItemRotation(Box::new(
+                    c.compare_rotation(item, main, &r),
+                ))),
+                // Deleted since the panel read their names.
+                None => Err(anyhow!("this build no longer has that skill rotation")),
+            }
+        }
         TraderAsk::Config => c.config(main).map(TraderAnswer::Config),
         TraderAsk::Skills => c.skills(main).map(TraderAnswer::Skills),
         TraderAsk::Items => c.items(main).map(TraderAnswer::Items),

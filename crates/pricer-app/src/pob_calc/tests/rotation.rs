@@ -830,6 +830,78 @@ fn a_copy_of_pobs_source_tells_a_passives_change_to_the_rotation() {
     assert!(near(base, alone), "{base} vs {alone}");
 }
 
+/// (Ches, 2026-12-28: "make the price checker window able to show dps calcs
+/// for rotation too") An item's change to the rotation is what the rotation
+/// comes to with the item really worn, in every slot the panel lists.
+#[test]
+#[ignore]
+fn an_item_is_compared_by_the_skill_rotation() {
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let b = calc.load(&build).unwrap().clone();
+    let rotation = Rotation {
+        name: "Clear".into(),
+        steps: vec![
+            Step::new("High Velocity Rounds"),
+            Step::new("Fragmentation Rounds"),
+        ],
+        ..Rotation::default()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-6 * b.abs();
+    let item = "Rarity: Rare\nTest Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n\
+                50% increased Damage\n+100 to maximum Life";
+    let dps = |calc: &mut Calc| {
+        let worked = calc.work_rotation(&b, &rotation, None).unwrap();
+        worked.result.unwrap().dps
+    };
+    let before = dps(&mut calc);
+    let (slots, _) = calc.compare(item, None).unwrap();
+    let told = calc.compare_rotation(item, None, &rotation);
+    assert_eq!(told.about.problem, None);
+    assert_eq!(told.about.name, "Clear");
+    assert!(near(told.about.base, before));
+    // The panel's slots, each with a number.
+    assert!(!slots.is_empty());
+    for s in &slots {
+        assert!(
+            told.slot(s).unwrap().dps_change_pct().unwrap() > 1.0,
+            "{s:?}"
+        );
+    }
+    // Nothing was put in the build, and a second item is quick: the
+    // rotation stays settled through the panel's own comparison.
+    let started = std::time::Instant::now();
+    calc.compare(item, None).unwrap();
+    assert!(calc.settled.is_some());
+    assert_eq!(calc.compare_rotation(item, None, &rotation), told);
+    println!("an item's rotation: {:?}", started.elapsed());
+    assert!(near(dps(&mut calc), before));
+    // Really worn, the rotation comes to what was said.
+    let ring = told.slots.iter().find(|s| s.slot == "Ring 1").unwrap();
+    calc.edit(
+        &Change::Equip {
+            slot: "Ring 1".into(),
+            item: item.into(),
+        },
+        None,
+    )
+    .unwrap();
+    let worn = dps(&mut calc);
+    assert!(near(worn, ring.after), "{worn} vs {}", ring.after);
+    // One that can't be played says why, instead of a wrong number.
+    let gone = Rotation {
+        steps: vec![Step::new("Not A Skill")],
+        ..Rotation::default()
+    };
+    let none = calc.compare_rotation(item, None, &gone);
+    assert!(none.about.problem.is_some() && none.slots.is_empty());
+}
+
 /// Ches (2026-12-28): with fights of a set time, "the better DPS you do the
 /// quicker that time will get". A boss known only by how long it takes to die
 /// is given its life by the build as it is, once, and everything that tries a

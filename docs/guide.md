@@ -1142,7 +1142,14 @@ Strike, its Combined Total Damage, poison included: "+33.8% damage"),
 named on the line. When the build has more than one skill, a dropdown
 above the lines ("PoB's numbers for [skill]") picks the skill the numbers
 are for; the choice is kept for later checks (`pob_skill`), and "the
-build's main skill" goes back to the build's own. Your build file
+build's main skill" goes back to the build's own. The build's skill
+rotations (made in the Skill rotation tab) are at the top of the same list:
+pick one and the lines tell what the item does to that rotation's DPS ("PoB,
+Gloves, for the rotation "Bossing": -4.1% DPS"), with life and defences as
+before; hover a line for the one skill's DPS beside it. The rotation is
+remembered too (`pob_rotation`); for a character without one of that name, it
+is the one picked in their Skill rotation tab. The first check after your
+build or the rotation changes takes a few seconds more. Your build file
 isn't changed. "DPS unchanged" for a
 weapon usually means that skill's damage doesn't come from the weapon
 (Thorns, say): pick your attack in the dropdown. Hover the line for every change PoB lists, as its item
@@ -2787,6 +2794,7 @@ key (`alert_move_pct: invalid type …`).
 | `good_base_min` | `10` | A base worth this many exalted orbs or more is called a good base |
 | `pob_import_minutes` | `15` | Once signed in, import the character at start and this often while the game is open; 0 = only "Import now" |
 | `pob_skill` | `""` | The skill Path of Building's DPS numbers are for (picked in the panel's dropdown); empty = the build's own main skill |
+| `pob_rotation` | `""` | The skill rotation a price check's DPS is for instead, by name (picked in the same dropdown); empty = the skill above |
 | `ask_best` | `false` | The Orbglass Agent uses Opus 5.6 instead of Sonnet 5.6, at twice the price; picked in its window |
 | `market_hotkey`, `loot_filter_hotkey`, `campaign_hotkey`, `checkup_hotkey`, `road_hotkey`, `sheet_hotkey`, `calcs_hotkey`, `rotation_hotkey`, `pob_config_hotkey`, `skills_hotkey`, `items_hotkey`, `pob_tree_hotkey`, `build_hotkey`, `optimizer_hotkey`, `trader_hotkey`, `craft_hotkey`, `ask_hotkey`, `settings_hotkey` | `""` | A hotkey that opens and closes that window (as its row in the menu button's list), taken only while the game or one of the app's windows is in front; set in Settings' "Window hotkeys"; empty = none |
 | `build_history_damage` | `""` | The skill rotation the build history's damage is of, by name, or `main skill` (picked in My character's History tab); empty = a boss rotation, if there is one |

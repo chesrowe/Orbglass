@@ -1,0 +1,156 @@
+{
+  "about": "A price check told by a skill rotation (Ches, 2026-12-28): the build's rotations are in the list beside its skills, the lines then name the rotation and give its DPS, the one skill's is in the tooltip, it's kept (pob_rotation) for the next check, and picking a skill goes back to that skill's DPS.",
+  "needs": [
+    "pob"
+  ],
+  "steps": [
+    "rotation",
+    {
+      "wait": "ready"
+    },
+    {
+      "click": "Add a step..."
+    },
+    {
+      "wait_for": "High Velocity Rounds"
+    },
+    {
+      "click": {
+        "label": "High Velocity Rounds",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "price": "../../fixtures/items/rare_ruby_ring.txt"
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/panel/pob_rotation/names/0",
+        "equals": "Rotation"
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/panel/pob_rotation/picked",
+        "equals": null
+      }
+    },
+    {
+      "expect_text": "PoB, Ring 1, for Fragmentation Rounds"
+    },
+    {
+      "click": {
+        "role": "ComboBox",
+        "label": "Fragmentation Rounds"
+      }
+    },
+    {
+      "wait_ms": 300
+    },
+    {
+      "shot": "price-rotation-list.png"
+    },
+    {
+      "click": {
+        "label": "Skill rotation: Rotation",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/config/pob_rotation",
+        "equals": "Rotation"
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/panel/pob_rotation/problem",
+        "equals": null
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/panel/pob_rotation/answer/slots/0/slot",
+        "equals": "Ring 1"
+      }
+    },
+    {
+      "expect_text": "PoB, Ring 1, for the rotation \"Rotation\""
+    },
+    {
+      "tree": "price-rotation-tree.txt"
+    },
+    {
+      "shot": "price-rotation.png"
+    },
+    {
+      "hover": "PoB, Ring 1, for the rotation"
+    },
+    {
+      "wait_ms": 600
+    },
+    {
+      "expect_text": "alone:"
+    },
+    {
+      "shot": "price-rotation-hover.png"
+    },
+    {
+      "price": "../../fixtures/items/rare_ruby_ring.txt"
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/panel/pob_rotation/picked",
+        "equals": "Rotation"
+      }
+    },
+    {
+      "expect_text": "PoB, Ring 1, for the rotation \"Rotation\""
+    },
+    {
+      "click": {
+        "label": "Skill rotation: Rotation",
+        "exact": true
+      }
+    },
+    {
+      "wait_ms": 300
+    },
+    {
+      "click": {
+        "label": "High Velocity Rounds",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/config/pob_rotation",
+        "equals": ""
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/config/pob_skill",
+        "equals": "High Velocity Rounds"
+      }
+    },
+    {
+      "expect_text": "PoB, Ring 1, for High Velocity Rounds"
+    }
+  ]
+}

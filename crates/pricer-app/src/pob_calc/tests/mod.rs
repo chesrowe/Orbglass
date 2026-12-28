@@ -382,6 +382,17 @@ fn the_panels_and_the_crafts_newest_jobs_are_both_kept() {
     let kept = newest_of_each(vec![passives(1), job(TRADER | 2), passives(3)]);
     let ids: Vec<u64> = kept.iter().map(|j| j.id).collect();
     assert_eq!(ids, [TRADER | 2, TRADER | 3]);
+    // And an item's rotation, once another item is checked.
+    let item = |id: u64| Job {
+        trader: Some(TraderAsk::ItemRotation {
+            item: String::new(),
+            rotation: String::new(),
+        }),
+        ..job(TRADER | id)
+    };
+    let kept = newest_of_each(vec![item(1), passives(2), item(3), job(4)]);
+    let ids: Vec<u64> = kept.iter().map(|j| j.id).collect();
+    assert_eq!(ids, [TRADER | 2, TRADER | 3, 4]);
 }
 
 /// A quick job goes ahead of the long ones waiting, and the edits keep

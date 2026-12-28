@@ -326,6 +326,10 @@ enum Command {
         /// config's pob_skill, else the build's own main skill).
         #[arg(long, requires = "dps", value_name = "NAME")]
         skill: Option<String>,
+        /// With --dps: the DPS of this skill rotation of the build too, by
+        /// name ("": the one picked in the Skill rotation window).
+        #[arg(long, requires = "dps", value_name = "NAME")]
+        rotation: Option<String>,
     },
     /// Edit the Path of Building build as PoB's own tabs do, without
     /// opening PoB: each change in turn, with what it does to the build's
@@ -1773,11 +1777,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             json,
             dps,
             skill,
+            rotation,
         }) => {
             let config = load_config(&config_path)?.config;
             let calc = dps.then(|| pob::CalcPlace {
                 calc_dir: paths.cache_dir.join("pob-calc"),
                 skill: skill.unwrap_or_else(|| config.pob_skill.clone()),
+                rotation,
             });
             pob::run(&pob::place(), file.as_deref(), item.as_deref(), json, calc)?;
             Ok(ExitCode::SUCCESS)
@@ -1794,6 +1800,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let place = pob::CalcPlace {
                 calc_dir: paths.cache_dir.join("pob-calc"),
                 skill: skill.unwrap_or_else(|| config.pob_skill.clone()),
+                rotation: None,
             };
             pob::edit(
                 &pob::place(),
@@ -1838,6 +1845,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let place = pob::CalcPlace {
                 calc_dir: paths.cache_dir.join("pob-calc"),
                 skill: config.pob_skill.clone(),
+                rotation: None,
             };
             pob::planner(
                 &pob::place(),

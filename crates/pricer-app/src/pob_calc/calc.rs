@@ -86,7 +86,10 @@ pub struct Calc {
 /// The helper's asks that leave the build as it was, after which a settled
 /// rotation still holds. Named rather than the ones that change it: an op
 /// forgotten here costs a second, one forgotten there gives wrong numbers.
-const KEEPS_SETTLED: [&str; 6] = [
+/// "compare" tries the item in a calculation of its own and never puts it
+/// in the build; each price check sends one before its rotation's.
+const KEEPS_SETTLED: [&str; 7] = [
+    "compare",
     "node_rotation",
     "node_tooltip",
     "pieces",
@@ -107,6 +110,16 @@ pub(super) struct Settled {
     rotating: Rotating,
     /// Its DPS as the build is, as [`rotation_dps`] counts it.
     pub(super) dps: f64,
+}
+
+/// Which rotation a change's numbers are for, before there are any.
+fn about_rotation(rotation: &pricer_core::rotation::Rotation) -> RotationChange {
+    RotationChange {
+        name: rotation.shown_name(),
+        kills: rotation.kills,
+        fight: rotation.fight_given(),
+        ..RotationChange::default()
+    }
 }
 
 impl Calc {
@@ -381,6 +394,54 @@ impl Calc {
         Ok((slots, build))
     }
 
+    /// What the item does to `rotation`'s DPS in each slot it could go in
+    /// ([`Calc::compare`] tells one skill's). A rotation that can't be
+    /// worked out is said in the answer (`about.problem`): the panel then
+    /// still has the skill's numbers to show.
+    pub fn compare_rotation(
+        &mut self,
+        item_text: &str,
+        main: Option<SkillAt>,
+        rotation: &pricer_core::rotation::Rotation,
+    ) -> ItemRotation {
+        let about = about_rotation(rotation);
+        let mut work = || -> Result<ItemRotation> {
+            let settled = self.playable_rotation(rotation, main)?;
+            let mut request = json!({
+                "op": "compare",
+                "item": item_text,
+                "rotation_steps": settled.rotating.2,
+            });
+            if let Some(at) = main {
+                request["main"] = json!(at);
+            }
+            let (v, played) =
+                self.ask_playing(request, COMPARE_TIMEOUT, Some(&settled.rotating))?;
+            // The helper only hears 0 for a play-out that failed, which
+            // would read as the item losing all the damage. One failed slot
+            // is told for all: why is the same for a ring in either.
+            if let Some(why) = played.into_iter().find_map(Result::err) {
+                bail!(why);
+            }
+            Ok(ItemRotation {
+                about: RotationChange {
+                    boss_life: settled.rotating.0.boss_life,
+                    base: settled.dps,
+                    ..about.clone()
+                },
+                slots: serde_json::from_value(v["slots"].clone())
+                    .context("PoB's item answer for the rotation")?,
+            })
+        };
+        work().unwrap_or_else(|e| ItemRotation {
+            about: RotationChange {
+                problem: Some(format!("{e:#}")),
+                ..about.clone()
+            },
+            slots: Vec::new(),
+        })
+    }
+
     /// The build at `path` with `character` (GGG's API's) imported by
     /// PoB's own import code: items and skills, and the passive tree when
     /// `tree`. The build's new text, for the caller to save; the build
@@ -619,8 +680,8 @@ impl Calc {
         timeout: Duration,
         rotating: Option<Rotating>,
     ) -> Result<Value> {
-        let (v, base) = self.ask_playing(request, timeout, rotating.as_ref())?;
-        match base {
+        let (v, played) = self.ask_playing(request, timeout, rotating.as_ref())?;
+        match played.into_iter().next() {
             Some(Err(why)) => bail!("the skill rotation: {why}"),
             Some(Ok(dps)) if dps <= 0.0 => bail!("the skill rotation: {NO_ROTATION_DAMAGE}"),
             _ => Ok(v),
@@ -629,22 +690,22 @@ impl Calc {
 
     /// Sends `request` and answers each rotation DPS the helper asks for
     /// on the way (0 for one that can't be played out: a line must always
-    /// go back). The helper's answer, and what its first ask came to.
+    /// go back). The helper's answer, and what each ask came to, in order.
     fn ask_playing(
         &mut self,
         request: Value,
         timeout: Duration,
         rotating: Option<&Rotating>,
-    ) -> Result<(Value, Option<Result<f64, String>>)> {
+    ) -> Result<(Value, Vec<Result<f64, String>>)> {
         let line = request.to_string();
         self.send(line)?;
-        let mut first: Option<Result<f64, String>> = None;
+        let mut played: Vec<Result<f64, String>> = Vec::new();
         loop {
             // Each line back is its own wait: a long search's many tries
             // aren't held to one answer's time.
             let v = self.answer(timeout)?;
             if v["rotation_numbers"].as_bool() != Some(true) {
-                return Ok((v, first));
+                return Ok((v, played));
             }
             // The build changed, or another ranking was asked for: minutes
             // of this one may be left. The helper is in the middle of it,
@@ -654,13 +715,11 @@ impl Calc {
                 bail!("{GIVEN_UP}");
             }
             let worked = match rotating {
-                Some((rotation, played, steps)) => {
-                    rotation_dps(rotation, played, steps, &v["steps"])
-                }
+                Some((rotation, how, steps)) => rotation_dps(rotation, how, steps, &v["steps"]),
                 None => Err("no rotation was sent".to_owned()),
             };
             let dps = worked.clone().unwrap_or(0.0);
-            first.get_or_insert(worked);
+            played.push(worked);
             let back = json!({ "dps": dps }).to_string();
             self.send(back)?;
         }
@@ -709,8 +768,8 @@ impl Calc {
         // came to nothing. The helper only hears 0 and says "the rotation
         // deals no damage", which told Ches nothing (2026-12-21); the
         // simulation's own reason is put in its place below.
-        let (v, base) = self.ask_playing(request, PASSIVES_TIMEOUT, rotating.as_ref())?;
-        let base_problem = base.and_then(Result::err);
+        let (v, played) = self.ask_playing(request, PASSIVES_TIMEOUT, rotating.as_ref())?;
+        let base_problem = played.into_iter().next().and_then(Result::err);
         let mut info: PassivesInfo = serde_json::from_value(v).context("PoB's passives answer")?;
         if info.rotation_problem.is_none() {
             info.rotation_problem = problem;
@@ -753,6 +812,23 @@ impl Calc {
         Ok(settled)
     }
 
+    /// [`Self::settled_rotation`], refused when there is nothing to measure
+    /// a change against: no steps, or no damage as the build is.
+    fn playable_rotation(
+        &mut self,
+        rotation: &pricer_core::rotation::Rotation,
+        main: Option<SkillAt>,
+    ) -> Result<Settled> {
+        if rotation.steps.is_empty() {
+            bail!("it has no steps: add some in the Skill rotation tab");
+        }
+        let settled = self.settled_rotation(rotation, main)?;
+        if settled.dps <= 0.0 {
+            bail!(NO_ROTATION_DAMAGE);
+        }
+        Ok(settled)
+    }
+
     /// What passive `id` does to `rotation`'s DPS, for its tooltip; `None`
     /// for a node it says nothing of (a jewel socket, a class start). A
     /// rotation that can't be worked out is said in the answer
@@ -763,20 +839,9 @@ impl Calc {
         main: Option<SkillAt>,
         rotation: &pricer_core::rotation::Rotation,
     ) -> Option<RotationChange> {
-        let about = RotationChange {
-            name: rotation.shown_name(),
-            kills: rotation.kills,
-            fight: rotation.fight_given(),
-            ..RotationChange::default()
-        };
+        let about = about_rotation(rotation);
         let mut work = || -> Result<Option<RotationChange>> {
-            if rotation.steps.is_empty() {
-                bail!("it has no steps: add some in the Skill rotation tab");
-            }
-            let settled = self.settled_rotation(rotation, main)?;
-            if settled.dps <= 0.0 {
-                bail!(NO_ROTATION_DAMAGE);
-            }
+            let settled = self.playable_rotation(rotation, main)?;
             let mut request = json!({
                 "op": "node_rotation",
                 "id": id,
@@ -785,10 +850,11 @@ impl Calc {
             if let Some(at) = main {
                 request["main"] = json!(at);
             }
-            let (v, first) = self.ask_playing(request, COMPARE_TIMEOUT, Some(&settled.rotating))?;
+            let (v, played) =
+                self.ask_playing(request, COMPARE_TIMEOUT, Some(&settled.rotating))?;
             // The helper only hears 0 for a play-out that failed, which
             // would read as the passive losing all the damage.
-            if let Some(Err(why)) = first {
+            if let Some(Err(why)) = played.into_iter().next() {
                 bail!(why);
             }
             if v["skip"].as_bool() == Some(true) {
