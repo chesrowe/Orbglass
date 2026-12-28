@@ -827,6 +827,10 @@ enum Command {
         /// more): kept from refunds, taken first when not allocated.
         #[arg(long, value_name = "PASSIVE")]
         always: Vec<String>,
+        /// A support gem to always keep, as `SKILL=GEM` (repeat for more):
+        /// never swapped out, put in first when the skill hasn't got it.
+        #[arg(long, value_name = "SKILL=GEM", value_parser = always_gem)]
+        always_gem: Vec<(String, String)>,
         /// List the tree's passives whose name or text has these words
         /// (for --always), and stop.
         #[arg(long, value_name = "WORDS")]
@@ -2100,6 +2104,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             prices,
             save_prices,
             always,
+            always_gem,
             find_passive,
             set2_skill,
             set2_goal,
@@ -2185,6 +2190,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 prices,
                 save_prices,
                 always,
+                always_gems: always_gem,
                 find_passive,
                 rotation,
                 pack,
@@ -2574,6 +2580,17 @@ fn slot_budget(s: &str) -> Result<(String, f64), String> {
         return Err(format!("a slot's budget must be above 0, got {amount}"));
     }
     Ok((slot.to_owned(), amount))
+}
+
+/// `--always-gem SKILL=GEM` (both checked against the build later, once it's
+/// loaded).
+fn always_gem(s: &str) -> Result<(String, String), String> {
+    match s.split_once('=') {
+        Some((skill, gem)) if !skill.trim().is_empty() && !gem.trim().is_empty() => {
+            Ok((skill.trim().to_owned(), gem.trim().to_owned()))
+        }
+        _ => Err(format!("expected SKILL=GEM, got {s:?}")),
+    }
 }
 
 /// `--slot-kind SLOT=KIND,KIND`: a weapon slot locked to kinds of item

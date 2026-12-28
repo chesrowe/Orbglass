@@ -257,7 +257,17 @@ struct Optimize {
     #[serde(default)]
     refund_points: Option<u32>,
     #[serde(default)]
+    keep_gems: Vec<KeepGem>,
+    #[serde(default)]
     seconds: Option<u64>,
+}
+
+/// A support the optimizer may not swap out.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeepGem {
+    skill: String,
+    gem: String,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -580,6 +590,9 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                 .maybe("budget", a.budget)
                 .maybe("respec", a.refund_points.map(|p| p.min(60)))
                 .of_build();
+            for k in a.keep_gems {
+                run = run.arg("always-gem", format!("{}={}", k.skill, k.gem));
+            }
             for only in a.only {
                 // Runes and soul cores are "socketables" to the command.
                 run = run.arg(
@@ -830,6 +843,14 @@ pub fn tools() -> Vec<Tool> {
                     "only": { "type": "array", "items": { "type": "string", "enum": ["passives", "gems", "uniques", "rares", "anoints", "runes"] }, "description": "Try only these kinds of change. Left out: all." },
                     "budget": { "type": "number", "description": "The most each bought item may cost, in the currency the app shows its prices in (exalted, unless the player changed it)." },
                     "refund_points": whole("How many passives it may refund and spend elsewhere (default 0)."),
+                    "keep_gems": {
+                        "type": "array",
+                        "items": object(
+                            json!({ "skill": text("The skill it supports."), "gem": text("The support gem, by its full name.") }),
+                            &["skill", "gem"],
+                        ),
+                        "description": "Support gems the player insists on: never swapped out, and put in when missing.",
+                    },
                     "seconds": whole("How long to search, 10 to 120 (default 45)."),
                 }),
                 &["goal"],
@@ -968,7 +989,8 @@ mod tests {
             "support_gems" => json!({ "skill": "Viper Strike", "by": "damage" }),
             "find_item_upgrades" => json!({ "slot": "Ring 1" }),
             "optimize" => {
-                json!({ "goal": "both", "only": ["passives", "runes"], "budget": 5, "refund_points": 3, "seconds": 500 })
+                json!({ "goal": "both", "only": ["passives", "runes"], "budget": 5, "refund_points": 3,
+                    "keep_gems": [{ "skill": "Despair", "gem": "Imminent Doom" }], "seconds": 500 })
             }
             "item_can_take" => {
                 json!({ "slot": "Weapon 1", "item": "Rarity: Rare", "what": ["Exalted Orb"] })

@@ -53,8 +53,8 @@ use eframe::egui::{self, Color32, RichText, Ui};
 use pricer_core::build_compare::Side;
 use pricer_core::long_search::LongState;
 use pricer_core::optimize::{
-    ANY_KIND, BALANCE_START, Ending, Group, Move, OptimizeInfo, OptimizeRequest, ROTATION_GOAL,
-    RareSource, UniquePrices, weapon_kinds,
+    ANY_KIND, AlwaysGem, BALANCE_START, Ending, GemSkill, Group, Move, OptimizeInfo,
+    OptimizeRequest, ROTATION_GOAL, RareSource, UniquePrices, find_gems, weapon_kinds,
 };
 use pricer_core::pob_items::ItemsInfo;
 use pricer_core::rotation::{FightLength, Rotation};
@@ -86,13 +86,16 @@ pub const OPTIMIZER: u64 = 1 << 50;
 pub const MIN_SIZE: [f32; 2] = [420.0, 360.0];
 
 /// What the window keeps between runs (`<cache>/pob-calc/optimizer.json`):
-/// each build's passives to always have, the slots searched and each
+/// each build's passives and supports to always have, the slots searched and each
 /// slot's budget.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
     /// Node ids, by the build file's path.
     pub always: BTreeMap<String, Vec<u32>>,
+    /// Support gems to always keep, each on a skill, by the build file's
+    /// path. By name, so they hold when the character is imported again.
+    pub always_gems: BTreeMap<String, Vec<AlwaysGem>>,
     /// The old unique budget (none: any), in `budget_currency`: read from
     /// files written before slots had budgets, and put on every slot (it
     /// is never written again). Uniques have no budget of their own now
@@ -305,6 +308,8 @@ pub struct Optimizer {
     kept: Kept,
     /// The passive search's words.
     find: String,
+    /// The box that finds a support to always keep.
+    find_gem: String,
     /// The search's tree, for the tree window to show.
     show_tree: Option<super::tree::Preview>,
     /// What the build wears (PoB's Items tab), for the inventory; asked
@@ -463,6 +468,7 @@ impl Optimizer {
             store: None,
             kept: Kept::default(),
             find: String::new(),
+            find_gem: String::new(),
             show_tree: None,
             gear: None,
             asking_gear: None,
@@ -628,6 +634,40 @@ impl Optimizer {
         self.build_key()
             .and_then(|k| self.kept.always.get(&k).cloned())
             .unwrap_or_default()
+    }
+
+    /// The support gems always kept, for the build in use.
+    pub fn always_gems(&self) -> Vec<AlwaysGem> {
+        self.build_key()
+            .and_then(|k| self.kept.always_gems.get(&k).cloned())
+            .unwrap_or_default()
+    }
+
+    /// Keeps a support for good, or no longer.
+    fn set_always_gem(&mut self, gem: AlwaysGem, on: bool) {
+        let Some(key) = self.build_key() else {
+            return;
+        };
+        let list = self.kept.always_gems.entry(key.clone()).or_default();
+        list.retain(|g| *g != gem);
+        if on {
+            list.push(gem);
+        } else if list.is_empty() {
+            self.kept.always_gems.remove(&key);
+        }
+        self.keep();
+    }
+
+    /// Whether the search may change this skill's supports, by what it's
+    /// told to search for: those are the ones worth listing to tick.
+    fn searches_skill(&self, skill: &GemSkill, facts: &OptimizeInfo) -> bool {
+        let set2 = self.ask.weapon_sets.as_ref();
+        let rotation = (self.ask.goal == ROTATION_GOAL).then(|| self.rotation());
+        facts.build.main_name().is_some_and(|m| skill.is(m))
+            || set2.is_some_and(|w| skill.is(&w.skill))
+            || rotation
+                .flatten()
+                .is_some_and(|r| r.steps.iter().any(|s| skill.is(&s.skill)))
     }
 
     /// Weapon set 2's settings for the build in use, read from what's
@@ -803,6 +843,13 @@ impl Optimizer {
     fn request(&self) -> OptimizeRequest {
         let mut ask = self.ask.clone();
         ask.always = self.always();
+        // (Gems not searched aren't changed at all. Left out then, so the
+        // set-up says only what the search goes by.)
+        ask.always_gems = if ask.gems {
+            self.always_gems()
+        } else {
+            Vec::new()
+        };
         // Weapon set 2's side as kept for the build in use (what the
         // set-up shows once drawn; read here so a search started before
         // the set-up was drawn for this build has it too).
@@ -1512,6 +1559,7 @@ impl Optimizer {
             View::Quick => "quick",
             View::Long(_) => "long",
         }));
+        v["always_gems"] = json!(self.always_gems());
         v["row"] = json!(self.row.as_ref().map(|r| match r {
             RowId::Quick => "quick".to_owned(),
             RowId::Find((_, at, _)) => format!("find {at}"),
@@ -2317,9 +2365,9 @@ fn rules_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
                 if ui
                     .small_button(label)
                     .on_hover_text(if timed {
-                        "Passives, what must not drop, and time"
+                        "Passives and support gems to keep, what must not drop, and time"
                     } else {
-                        "Passives, and what must not drop"
+                        "Passives and support gems to keep, and what must not drop"
                     })
                     .clicked()
                 {
@@ -2335,6 +2383,11 @@ fn rules_card(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
             ui.label(RichText::new("Passives").strong());
             passive_rules(ui, o, facts);
             always(ui, o, facts);
+            super::look::separator(ui);
+        }
+        if o.ask.gems {
+            ui.label(RichText::new("Support gems").strong());
+            always_gems(ui, o, facts);
             super::look::separator(ui);
         }
         ui.label(RichText::new("Keep safe").strong());
@@ -2387,6 +2440,15 @@ fn rules_line(o: &Optimizer, facts: &OptimizeInfo) -> String {
     }
     // (No tick for it: a gem or item you can't use does nothing.)
     parts.push("requirements always met".into());
+    if o.ask.gems {
+        let kept = o.always_gems().len();
+        if kept > 0 {
+            parts.push(format!(
+                "{kept} support gem{} always kept",
+                if kept == 1 { "" } else { "s" }
+            ));
+        }
+    }
     if o.ask.passives {
         let kept = o.always().len();
         if kept > 0 {
@@ -2964,6 +3026,133 @@ fn always(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
         // The passive found is on the list now: the search starts over.
         o.find.clear();
         o.set_always(ids);
+    }
+}
+
+/// The supports to always keep (Ches, 2026-12-27: "set specific support
+/// gem's as mandatory and can't be changed"). The skills the search may
+/// change are listed with the supports they have, a tick each, as keeping
+/// one already there is what's mostly wanted; the box under them is for one
+/// that isn't there yet, on any skill.
+fn always_gems(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
+    use super::gem_icons::{paint_skill, size_for, skill_atom, skill_label};
+    let kept = o.always_gems();
+    let mut change: Option<(AlwaysGem, bool)> = None;
+    ui.label("Tick the ones to always keep").on_hover_text(
+        "A ticked support gem is never swapped for another, even if the search would find more \
+         damage without it",
+    );
+    let small = size_for(ui, egui::TextStyle::Body);
+    let words = |gem: &str| facts.gem_words.get(gem).map_or("", String::as_str);
+    let mut listed: Vec<&str> = Vec::new();
+    for skill in &facts.gem_skills {
+        // Two groups of one skill are one here, as a kept gem goes by names.
+        if listed.contains(&skill.name.as_str()) {
+            continue;
+        }
+        let groups = facts.gem_skills.iter().filter(|s| s.name == skill.name);
+        let mut gems: Vec<&str> = Vec::new();
+        for gem in groups.flat_map(|s| &s.has) {
+            if !gems.contains(&gem.as_str()) {
+                gems.push(gem);
+            }
+        }
+        // The ones to put in are ticked too, after those it has.
+        let there = gems.len();
+        let mine = kept.iter().filter(|k| k.skill == skill.name);
+        for k in mine {
+            if !gems.contains(&k.gem.as_str()) {
+                gems.push(&k.gem);
+            }
+        }
+        let any = kept.iter().any(|k| k.skill == skill.name);
+        if gems.is_empty() || !(any || o.searches_skill(skill, facts)) {
+            continue;
+        }
+        listed.push(&skill.name);
+        ui.horizontal_wrapped(|ui| {
+            skill_label(ui, &skill.name, skill.name.as_str());
+            for (i, gem) in gems.iter().enumerate() {
+                let one = AlwaysGem {
+                    skill: skill.name.clone(),
+                    gem: (*gem).to_owned(),
+                };
+                let mut on = kept.contains(&one);
+                let new = i >= there;
+                let label = format!("{gem}{}", if new { " (to add)" } else { "" });
+                let r = stable(ui, ("optimizer-keep-gem", &one.skill, &one.gem), |ui| {
+                    ui.checkbox(&mut on, (skill_atom(gem, small), label))
+                });
+                let r = r.on_hover_text(words(gem));
+                if r.changed() {
+                    change = Some((one, on));
+                }
+            }
+        });
+    }
+    // Kept on a skill the build no longer has: still listed, or it could
+    // never be taken off.
+    for k in kept
+        .iter()
+        .filter(|k| !facts.gem_skills.iter().any(|s| s.name == k.skill))
+    {
+        ui.horizontal_wrapped(|ui| {
+            paint_skill(ui, &k.gem, small);
+            let label = format!("{} on {} ×", k.gem, k.skill);
+            let r = stable(ui, ("optimizer-gone-gem", &k.skill, &k.gem), |ui| {
+                ui.small_button(label)
+            });
+            if r.on_hover_text("Take it off the list").clicked() {
+                change = Some((k.clone(), false));
+            }
+            ui.label(
+                RichText::new("(your build doesn't have this skill now)")
+                    .small()
+                    .color(MUTED),
+            );
+        });
+    }
+    ui.add(
+        egui::TextEdit::singleline(&mut o.find_gem)
+            .hint_text("Find another support gem to always have: its name or a skill's")
+            .desired_width(f32::INFINITY),
+    );
+    if o.find_gem.trim().len() >= 2 {
+        let found: Vec<AlwaysGem> = find_gems(facts, &o.find_gem, 8 + kept.len())
+            .into_iter()
+            .filter(|g| !kept.contains(g))
+            .take(8)
+            .collect();
+        egui::Frame::new()
+            .fill(OFF_FILL)
+            .stroke(egui::Stroke::new(1.0, edge(ui)))
+            .corner_radius(4.0)
+            .inner_margin(4.0)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if found.is_empty() {
+                    ui.label(
+                        RichText::new(
+                            "No support gem that works with your skills has those words.",
+                        )
+                        .small()
+                        .color(MUTED),
+                    );
+                }
+                for one in found {
+                    let label = format!("+ {} on {}", one.gem, one.skill);
+                    let r = stable(ui, ("optimizer-find-gem", &one.skill, &one.gem), |ui| {
+                        ui.add(egui::Button::new((skill_atom(&one.gem, small), label)).frame(false))
+                    });
+                    if r.on_hover_text(words(&one.gem)).clicked() {
+                        change = Some((one, true));
+                    }
+                }
+            });
+    }
+    if let Some((gem, on)) = change {
+        o.find_gem.clear();
+        o.set_always_gem(gem, on);
     }
 }
 

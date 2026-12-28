@@ -86,6 +86,17 @@ impl Teller {
         self.ctx.request_repaint();
     }
 
+    /// The log read from its start again, because whose maps they are is
+    /// told better now. Not as [`Teller::history`] does it: nothing here
+    /// happened lately, so no waystone checked just now is theirs.
+    pub fn put_right(&self, runs: Vec<Run>) {
+        let mut k = self.known.lock().unwrap();
+        for run in runs {
+            k.journal.put(run);
+        }
+        k.changed();
+    }
+
     /// What the log told just now: the maps with anything new, the one the
     /// player is in, and whether they are in a town or hideout.
     pub fn tell(&self, runs: Vec<Run>, current: Option<Key>, resting: Option<bool>) {
@@ -625,6 +636,28 @@ mod tests {
     fn item(file: &str) -> ParsedItem {
         let path = format!("{}/../../fixtures/items/{file}", env!("CARGO_MANIFEST_DIR"));
         pricer_core::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_map_given_to_the_wrong_character_is_put_right() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut m = MapTracker::new(&egui::Context::default(), dir.path(), true);
+        let t = m.teller();
+        t.history(vec![run(1), run(2)]);
+        t.tell(Vec::new(), None, Some(true));
+        m.checked(&item("waystone_dangerous.txt"));
+        // The first was run before the log named anyone.
+        let nobodys = Run {
+            character: String::new(),
+            ..run(1)
+        };
+        t.put_right(vec![nobodys, run(2), run(3)]);
+        t.keep();
+        let kept = crate::maps::load(dir.path()).unwrap();
+        assert_eq!(kept.runs.len(), 3);
+        assert_eq!(kept.of("Hero").count(), 2);
+        // The waystone just checked is for the next map, not for these.
+        assert!(kept.runs.iter().all(|r| r.waystone.is_none()));
     }
 
     #[test]

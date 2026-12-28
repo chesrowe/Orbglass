@@ -93,6 +93,7 @@ fn only_weighs(searched: &OptimizeRequest) -> OptimizeRequest {
         points: 0,
         respec: 0,
         always: Vec::new(),
+        always_gems: Vec::new(),
         prices: Default::default(),
         slot_budgets: Default::default(),
         budget: 0.0,

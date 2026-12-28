@@ -1913,8 +1913,14 @@ over the slot's budget the listing is tried as it comes. Uniques have no
 budget of their own. "Passives to always have":
 find a passive by words in its name or text ("movement speed stealth") and
 add it; the search never refunds it, and takes it first (with the way to
-it) if it isn't allocated yet, whatever it adds. The list is kept for each
-build, and the slots and budgets too (`<cache>/pob-calc/optimizer.json`),
+it) if it isn't allocated yet, whatever it adds. "Support gems" under Rules
+does the same for supports: tick one your skill has and the search never
+swaps it out, or find one by its name or a skill's ("doom", "despair") to
+have it put in before anything else, in an empty socket if there is one. Use
+it for a gem the goal's number doesn't show, like Imminent Doom, whose Doom
+Blast is a skill of its own. If a gem you keep needs more of an attribute
+than you have, the search makes up for it where it can. Both lists are kept
+for each build, and the slots and budgets too (`<cache>/pob-calc/optimizer.json`),
 with the currency they were set in: after a change of display currency
 they are converted (50 ex reads as its worth in divines), or taken off if
 nothing converts them. A unique budget kept by an older version becomes
@@ -1968,7 +1974,8 @@ hotkey: `optimizer_hotkey`.
 The command line does the same without the overlay, on any system (a
 Linux box too, with a clone of PoB named by `POE2_PRICER_POB_DIR`): `poe2-pricer optimize --file
 <build.xml> --goal PoisonDPS --respec 5 --budget 50 --slot-budget "Gloves=20"
---skip-slot "Ring 2" --always "Silent Steps" --slot-kind "Weapon 1=Dagger"
+--skip-slot "Ring 2" --always "Silent Steps"
+--always-gem "Despair=Imminent Doom" --slot-kind "Weapon 1=Dagger"
 --slot-kind "Weapon 2=any"` (`--budget` for every slot without its own;
 `--slot-kind` takes PoB's base types, comma-separated, or `any`);
 `--find-passive "stealth"` lists the passives those words find, with their
