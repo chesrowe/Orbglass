@@ -2292,8 +2292,8 @@ Claude. What needs a person, and a real key (it costs money):
       pasted there scrolls in its box, with the wheel too.
 - [ ] Typing in the window over the game, Enter to send, and clicking back into
       the game all work.
-- [ ] The bug report service, once set up (`relay/README.md`): a report arrives
-      as an issue labelled `from-app`.
+- [ ] The bug report service (`relay/README.md`): a report sent from the window
+      arrives as a public issue labelled `from-app`, and its link shows in the chat.
 
 ### Share a picture (the camera on every window)
 
