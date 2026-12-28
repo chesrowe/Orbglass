@@ -47,6 +47,7 @@ impl Job {
                 self.trader,
                 Some(
                     TraderAsk::Rotation(_)
+                        | TraderAsk::ItemRotation { .. }
                         | TraderAsk::Query { .. }
                         | TraderAsk::Uniques { .. }
                         | TraderAsk::Score { .. }
@@ -131,6 +132,14 @@ pub enum TraderAsk {
     Calcs,
     /// The skill rotation worked out (the Skill rotation window's).
     Rotation(pricer_core::rotation::Rotation),
+    /// What an item does to one of the build's kept skill rotations, by
+    /// name (the price panel's, with a rotation picked there). Beside the
+    /// panel's own job, not in it: settling a rotation takes PoB seconds,
+    /// and the life and defences needn't wait for it.
+    ItemRotation {
+        item: String,
+        rotation: String,
+    },
     /// PoB's Configuration tab (the Configuration window's).
     Config,
     /// PoB's Skills tab: socket groups, gems, every gem it knows.
@@ -242,6 +251,7 @@ impl TraderAsk {
             TraderAsk::Checkup => "Check-up",
             TraderAsk::Calcs | TraderAsk::CalcBreakdown { .. } => "Calcs",
             TraderAsk::Rotation(_) => "Skill rotation",
+            TraderAsk::ItemRotation { .. } => "Price check",
             TraderAsk::Config | TraderAsk::SetConfig(_) => "Configuration",
             TraderAsk::Skills => "Skills",
             TraderAsk::OptimizeFacts => "Optimizer",
@@ -287,6 +297,7 @@ pub enum TraderAnswer {
     Checkup(Box<checkup::Facts>),
     Calcs(CalcsInfo),
     Rotation(Box<pricer_core::rotation::RotationWorked>),
+    ItemRotation(Box<ItemRotation>),
     Config(ConfigInfo),
     Skills(SkillsInfo),
     Items(ItemsInfo),

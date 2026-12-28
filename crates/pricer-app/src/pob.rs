@@ -449,6 +449,9 @@ pub struct CalcPlace {
     /// The skill to be told by (empty: the build's own main skill).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub skill: String,
+    /// A skill rotation to tell an item by too (empty: the one picked in
+    /// the Skill rotation window).
+    pub rotation: Option<String>,
 }
 
 /// `poe2-pricer pob`: the build's character and gear, and with an item,
@@ -490,7 +493,8 @@ pub fn run(
             "stats": build.stats,
             "equipped": worn,
             "compared": compared,
-            "pob": pob_says.as_ref().map(|(b, slots)| serde_json::json!({ "build": b, "slots": slots })),
+            "pob": pob_says.as_ref().map(|(b, slots, _)| serde_json::json!({ "build": b, "slots": slots })),
+            "rotation": pob_says.as_ref().and_then(|(_, _, r)| r.as_ref()),
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
         return Ok(());
@@ -520,7 +524,7 @@ pub fn run(
             }
         }
     }
-    if let Some((b, slots)) = pob_says {
+    if let Some((b, slots, rotation)) = pob_says {
         let skill = b.main_name().unwrap_or("the main skill");
         let whose = if b.minion { " (its minion)" } else { "" };
         println!("\nPath of Building, for {skill}{whose}:");
@@ -531,7 +535,7 @@ pub fn run(
         if slots.is_empty() {
             println!("  no slot takes it");
         }
-        for s in slots {
+        for s in &slots {
             let replacing = s
                 .replacing
                 .as_deref()
@@ -541,6 +545,15 @@ pub fn run(
             println!("  in {}{replacing}{dps}", s.slot);
             for line in &s.lines {
                 println!("    {}", line.text);
+            }
+        }
+        if let Some(r) = rotation {
+            println!("\n{}", r.about.heading());
+            if let Some(why) = &r.about.problem {
+                println!("  {why}");
+            }
+            for s in slots.iter().filter_map(|s| r.slot(s)) {
+                println!("  in {}: {}", s.slot, s.dps_text().unwrap_or_default());
             }
         }
     }
@@ -681,7 +694,11 @@ fn ask_pob(
     place: &CalcPlace,
     build: &Path,
     item_text: &str,
-) -> Result<(pob::CalcBuild, Vec<pob::CalcSlot>)> {
+) -> Result<(
+    pob::CalcBuild,
+    Vec<pob::CalcSlot>,
+    Option<pob::ItemRotation>,
+)> {
     let dir = crate::pob_calc::resolve(place.calc_dir.parent().unwrap_or(&place.calc_dir))?;
     let mut calc = crate::pob_calc::Calc::start(&dir, &place.calc_dir)?;
     let main = calc.load(build)?.skill_named(&place.skill);
@@ -689,7 +706,17 @@ fn ask_pob(
         tracing::warn!(skill = %place.skill, "the build has no such skill: its main skill is used");
     }
     let (slots, b) = calc.compare(item_text, main)?;
-    Ok((b, slots))
+    let rotation = match &place.rotation {
+        None => None,
+        Some(name) => {
+            let cache_dir = place.calc_dir.parent().unwrap_or(&place.calc_dir);
+            let name = Some(name.as_str()).filter(|n| !n.is_empty());
+            let kept = crate::pob_calc::kept_rotation_of(cache_dir, build, name)
+                .context("this build has no skill rotation with steps")?;
+            Some(calc.compare_rotation(item_text, main, &kept))
+        }
+    };
+    Ok((b, slots, rotation))
 }
 
 /// `level 92 Witchhunter (Mercenary) · 2450 life · res 75/75/75/-3`.

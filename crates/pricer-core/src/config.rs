@@ -194,6 +194,11 @@ pub struct Config {
     /// The skill Path of Building's numbers are for (picked on the price
     /// panel); empty = the build's own main skill.
     pub pob_skill: String,
+    /// The skill rotation the price panel's DPS is for, by name, instead of
+    /// one skill's (picked in the same list); empty = `pob_skill`'s. Beside
+    /// `pob_skill`, not in it: the other windows go by that one, and it is
+    /// what the panel goes back to for a build with no rotation.
+    pub pob_rotation: String,
     /// The app's patches to Path of Building (for lines PoB doesn't read
     /// yet: `ambush`, `darkness`, `shade`) turned off; ticked in the
     /// Configuration window.
@@ -418,6 +423,7 @@ impl Default for Config {
             alert_move_pct: 15,
             pob_import_minutes: 15,
             pob_skill: String::new(),
+            pob_rotation: String::new(),
             pob_patches_off: Vec::new(),
             market_hotkey: String::new(),
             ask_hotkey: String::new(),
@@ -805,6 +811,10 @@ const KEYS: &[(&str, &str)] = &[
     (
         "pob_skill",
         "skill PoB's DPS is for (pick it on the panel); empty = the build's",
+    ),
+    (
+        "pob_rotation",
+        "skill rotation a price check's DPS is for; empty = pob_skill's",
     ),
     (
         "pob_patches_off",
@@ -1422,6 +1432,7 @@ mod tests {
             alert_move_pct: 0,
             pob_import_minutes: 0,
             pob_skill: "Fragmentation Rounds".into(),
+            pob_rotation: "Bossing".into(),
             pob_patches_off: vec!["shade".into()],
             market_hotkey: "Ctrl+M".into(),
             ask_hotkey: "Ctrl+Shift+K".into(),

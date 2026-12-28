@@ -929,6 +929,51 @@ pub struct CalcSlot {
     pub lines: Vec<CalcLine>,
 }
 
+/// What an item does to a skill rotation's DPS, in each slot it could go
+/// in: the price panel's numbers when a rotation is picked there instead
+/// of a skill (Ches, 2026-12-28: "make the price checker window able to
+/// show dps calcs for rotation too").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemRotation {
+    /// Which rotation, against what, and its DPS as the build is (`base`),
+    /// or why there are no numbers (`problem`): the same facts, in the same
+    /// words, as a passive's tooltip has.
+    pub about: crate::pob_tree::RotationChange,
+    pub slots: Vec<RotationSlot>,
+}
+
+/// The rotation's DPS with the item worn in `slot`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RotationSlot {
+    pub slot: String,
+    #[serde(rename = "rotation")]
+    pub after: f64,
+}
+
+impl ItemRotation {
+    /// PoB's answer for a slot told by the rotation: its DPS in place of
+    /// the one skill's, and the lines on that skill's damage left out, so
+    /// two DPS changes that may disagree never stand side by side unnamed.
+    /// `None` when the rotation has no number for the slot.
+    pub fn slot(&self, slot: &CalcSlot) -> Option<CalcSlot> {
+        let after = self.slots.iter().find(|s| s.slot == slot.slot)?.after;
+        Some(CalcSlot {
+            // A rotation's number is always a DPS, whatever the skill's is.
+            dps_stat: None,
+            dps_before: Some(self.about.base),
+            dps_after: Some(after),
+            lines: slot
+                .lines
+                .iter()
+                .filter(|l| !crate::pob_tree::is_skill_damage(&l.text))
+                .cloned()
+                .collect(),
+            ..slot.clone()
+        })
+    }
+}
+
 /// Path of Building's whole answer for an item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CalcAnswer {
@@ -1518,6 +1563,37 @@ mod tests {
         assert_eq!(dps_number(0.5525), "0.55");
         assert_eq!(dps_number(12.34), "12.3");
         assert_eq!(dps_number(262654.6), "262,655");
+    }
+
+    /// With a rotation picked, a slot tells the rotation's DPS and nothing of
+    /// the one skill's; what isn't damage stays as PoB said it.
+    #[test]
+    fn a_slot_is_told_by_the_skill_rotation() {
+        let slot: CalcSlot = serde_json::from_str(
+            r#"{"slot":"Gloves","replacing":"Doom Grip","dps_stat":"CombinedAvg",
+                "dps_before":530677,"dps_after":466142,
+                "lines":[{"text":"-64,535.0 Combined Total Damage (-12.2%)","good":false},
+                         {"text":"-1,200.0 Poison DPS (-9.0%)","good":false},
+                         {"text":"+2,268 Effective Hit Pool (+4.0%)","good":true}]}"#,
+        )
+        .unwrap();
+        let mut rotation = ItemRotation::default();
+        rotation.about.base = 1000.0;
+        rotation.slots = serde_json::from_str(r#"[{"slot":"Gloves","rotation":1100}]"#).unwrap();
+        let told = rotation.slot(&slot).unwrap();
+        assert_eq!(
+            told.dps_text().as_deref(),
+            Some("+10.0% DPS (1,000 -> 1,100)")
+        );
+        assert_eq!(told.replacing.as_deref(), Some("Doom Grip"));
+        let lines: Vec<&str> = told.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(lines, ["+2,268 Effective Hit Pool (+4.0%)"]);
+        // A slot it has no number for isn't told as some other one's.
+        let other = CalcSlot {
+            slot: "Ring 1".to_owned(),
+            ..slot
+        };
+        assert_eq!(rotation.slot(&other), None);
     }
 
     #[test]

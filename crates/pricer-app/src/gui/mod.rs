@@ -109,6 +109,10 @@ const PLAN: u64 = crate::pob_calc::TRADER | 1 << 59;
 /// build before a change, or for a panel since closed, is told apart.
 const MAP: u64 = 1 << 47;
 
+/// The bit set in the id of a price check's ask about a skill rotation,
+/// with a count of its own after it as [`MAP`]'s.
+const ITEM_ROTATION: u64 = 1 << 45;
+
 /// No two of these are the same bit: an answer would go to the wrong
 /// window. Checked here because they live in a file each, so two features
 /// built side by side can take the same one without git seeing a conflict
@@ -116,6 +120,7 @@ const MAP: u64 = 1 << 47;
 const _: () = {
     let bits = [
         MAP,
+        ITEM_ROTATION,
         ask::ASK,
         checkup::CHECKUP,
         rotation::ROTATION,
@@ -279,6 +284,8 @@ struct Open {
     pob_saved: Option<String>,
     /// Path of Building's own calculation for the item, once asked.
     pob: Option<panel::PobCalc>,
+    /// The item by one of the build's skill rotations, asked with `pob`.
+    pob_rotation: Option<panel::RotationCheck>,
     /// A waystone's mods on the character, once asked.
     map: Option<panel::MapCheck>,
     /// The build compared with has a plan (edits not saved).
@@ -500,6 +507,8 @@ struct App {
     calc: crate::pob_calc::Service,
     /// How many waystone checks PoB was asked for ([`MAP`]).
     map_asks: u64,
+    /// And skill rotations for an item ([`ITEM_ROTATION`]).
+    rotation_asks: u64,
     /// Importing the character into the PoB build (signed in to GGG).
     importer: crate::pob_import::Importer,
     /// The app's first copy of PoB just came in ([`App::first_pob_copy`]).
@@ -779,6 +788,7 @@ impl App {
             restart_pending: false,
             restart_now: false,
             map_asks: 0,
+            rotation_asks: 0,
             calc: {
                 let waker = ctx.clone();
                 crate::pob_calc::Service::new(move || waker.request_repaint())
@@ -1990,6 +2000,32 @@ impl App {
                     trader: None,
                 });
             }
+            // Its change to a skill rotation, with one picked. The names are
+            // read at each check, so one made since is in the list.
+            open.pob_rotation = None;
+            if let (true, Some(path)) = (slotted && build.is_some(), self.pob.path()) {
+                let names = crate::pob_calc::rotation_choices(&self.paths.cache_dir, path)
+                    .into_iter()
+                    .map(|r| r.name)
+                    .collect();
+                self.rotation_asks += 1;
+                let id = crate::pob_calc::TRADER | ITEM_ROTATION | self.rotation_asks;
+                let check = panel::RotationCheck::new(id, names, &config.pob_rotation);
+                if let Some(rotation) = check.picked.clone() {
+                    self.calc.ask(crate::pob_calc::Job {
+                        id,
+                        calc_dir: self.paths.cache_dir.join("pob-calc"),
+                        build: path.to_owned(),
+                        item: None,
+                        skill: config.pob_skill.clone(),
+                        trader: Some(crate::pob_calc::TraderAsk::ItemRotation {
+                            item: item.copied.clone(),
+                            rotation,
+                        }),
+                    });
+                }
+                open.pob_rotation = Some(check);
+            }
             // A waystone: what its mods do to the character, asked again
             // (as the gear above) whenever the build or the skill changes.
             open.map = None;
@@ -2312,6 +2348,7 @@ impl App {
                                 yours: open.yours.as_deref().unwrap_or_default(),
                                 pob_saved: open.pob_saved.as_deref(),
                                 pob: open.pob.as_ref(),
+                                rotation: open.pob_rotation.as_ref(),
                                 import: panel::PobImport {
                                     signed_in: import_signed_in,
                                     busy: import_busy,
@@ -2523,7 +2560,15 @@ impl App {
             // Kept, and PoB asked again (with the gear compared again).
             Some(Action::PobSkill(skill)) => {
                 open.yours = None;
-                self.change_config("the PoB skill", |c| c.pob_skill = skill.clone());
+                self.change_config("the PoB skill", |c| {
+                    c.pob_skill = skill.clone();
+                    c.pob_rotation.clear();
+                });
+                ctx.request_repaint();
+            }
+            Some(Action::PobRotation(name)) => {
+                open.yours = None;
+                self.change_config("the PoB rotation", |c| c.pob_rotation = name.clone());
                 ctx.request_repaint();
             }
             Some(Action::LiveAlert) => self.live_alert(),
@@ -2621,6 +2666,7 @@ impl Open {
             yours: None,
             pob_saved: None,
             pob: None,
+            pob_rotation: None,
             map: None,
             pob_plan: false,
             pob_plan_failed: None,
@@ -3030,7 +3076,16 @@ impl eframe::App for App {
                 }
                 continue;
             }
-            if id & MAP != 0 {
+            if id & ITEM_ROTATION != 0 {
+                if let Some(check) = self
+                    .open
+                    .as_mut()
+                    .and_then(|o| o.pob_rotation.as_mut())
+                    .filter(|r| r.id == id)
+                {
+                    check.answered(answer);
+                }
+            } else if id & MAP != 0 {
                 if let Some(map) = self
                     .open
                     .as_mut()
@@ -3141,6 +3196,9 @@ impl eframe::App for App {
                 && !self.open.as_ref().is_some_and(|o| {
                     matches!(o.pob, Some(panel::PobCalc::Asking))
                         || o.map.as_ref().is_some_and(panel::MapCheck::asking)
+                        || o.pob_rotation
+                            .as_ref()
+                            .is_some_and(panel::RotationCheck::asking)
                 })
                 && self.open.as_ref().is_some_and(|o| match &o.content {
                     Content::Market => self.market.settled(),
