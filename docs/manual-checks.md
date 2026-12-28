@@ -803,6 +803,11 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       and its main skill is still yours (the app never saves the pick
       into the file, nor when an import saves the build). The harness's
       `pob_skill.json` covers the fixture build.
+- [ ] A skill rotation in the same dropdown, on your own build: pick your
+      boss rotation on a price check; the lines name it, its DPS comes a few
+      seconds after the life and defences the first time and at once for the
+      next item; hover a line for the one skill's DPS. The harness's
+      `price_rotation.json` covers the fixture build.
 - [ ] In the running overlay: PoB starts in the background at launch (the
       log says "Path of Building's calculations are ready"), and the first
       price check's DPS line comes without the start-up wait.

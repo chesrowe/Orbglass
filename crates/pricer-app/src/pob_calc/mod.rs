@@ -41,7 +41,8 @@ use pricer_core::checkup;
 use pricer_core::gems::GemsInfo;
 use pricer_core::passives::{PassivesInfo, SmallRotation};
 use pricer_core::pob::{
-    CalcAnswer, CalcBuild, CalcSlot, Change, Edited, Edits, NewItem, NotesInfo, SkillAt,
+    CalcAnswer, CalcBuild, CalcSlot, Change, Edited, Edits, ItemRotation, NewItem, NotesInfo,
+    SkillAt,
 };
 use pricer_core::pob_config::ConfigInfo;
 use pricer_core::pob_items::{ItemAnoints, ItemDb, ItemMods, ItemRunes, ItemsInfo};

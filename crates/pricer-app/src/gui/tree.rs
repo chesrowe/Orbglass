@@ -28,7 +28,7 @@ use pricer_core::pob::Change;
 use pricer_core::pob_tree::{NodeTip, Sprite, TreeAlloc, TreeLayout, TreeNode, arc_points};
 use serde_json::{Value, json};
 
-use super::panel::{BAD, MUTED, RISING};
+use super::panel::{BAD, MUTED, NumbersFor, RISING};
 use crate::build_asks::{About, Came, Hovers, Queue, answer_of};
 use crate::pob_calc::{TraderAnswer, TraderAsk};
 
@@ -2060,14 +2060,6 @@ fn next_list(
     (pick, again)
 }
 
-/// What the tree's numbers are for.
-enum NumbersFor {
-    /// One of the build's skills (empty: its own main skill).
-    Skill(String),
-    /// One of its skill rotations, by name.
-    Rotation(String),
-}
-
 /// "Numbers for [skill or skill rotation]": one place that says what every
 /// number in this window is for, and changes it. Ches (2026-12-22): "Allow
 /// me to select a rotation here or make it automatically switch if I
@@ -2085,51 +2077,17 @@ fn numbers_picker(ui: &mut Ui, alloc: &TreeAlloc, power: Power, nx: &Next) -> Op
         let picked = alloc.rotations.iter().find(|r| **r == nx.rotation);
         picked.or(alloc.rotations.first())
     });
-    let words = |name: &str| RichText::new(format!("Skill rotation: {name}")).small();
-    let mut picked = None;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(RichText::new("Numbers for").small().color(MUTED));
-        let icon = super::gem_icons::size_for(ui, egui::TextStyle::Small);
-        super::dropdown::combo(
-            ui,
-            "pob-tree-numbers-for",
-            build.skills.len() + 1 + alloc.rotations.len(),
-            |c| match (&rotation, build.main_name()) {
-                (Some(Some(name)), _) => c.selected_text(words(name)),
-                (Some(None), _) => c.selected_text(RichText::new("Skill rotation").small()),
-                (None, Some(name)) => c.selected_text((
-                    super::gem_icons::skill_atom(name, icon),
-                    RichText::new(name).small(),
-                )),
-                (None, None) => {
-                    c.selected_text(RichText::new(super::panel::BUILDS_OWN_SKILL).small())
-                }
-            },
-            |ui, search| {
-                for name in &alloc.rotations {
-                    let on = rotation == Some(Some(name));
-                    if search.row(ui, on, words(name)).is_some_and(|r| r.picked) && !on {
-                        picked = Some(NumbersFor::Rotation(name.clone()));
-                    }
-                }
-                if !alloc.rotations.is_empty() {
-                    ui.separator();
-                }
-                if let Some(skill) = super::panel::skill_rows(ui, search, build, rotation.is_none())
-                {
-                    picked = Some(NumbersFor::Skill(skill));
-                }
-            },
-        )
-        .response
-        .on_hover_text(
-            "What the DPS here is for: in the tooltips, Next passives and Power. A skill rotation \
-             (made in the Skill rotation tab) plays your skills in order; a skill is Path of \
-             Building's DPS for that skill alone, and is used by the rest of the app too.",
-        );
-    });
-    picked
+    super::panel::numbers_picker(
+        ui,
+        "pob-tree-numbers-for",
+        "Numbers for",
+        build,
+        &alloc.rotations,
+        rotation.map(|r| r.map(String::as_str)),
+        "What the DPS here is for: in the tooltips, Next passives and Power. A skill rotation \
+         (made in the Skill rotation tab) plays your skills in order; a skill is Path of \
+         Building's DPS for that skill alone, and is used by the rest of the app too.",
+    )
 }
 
 /// [`Tree::wants_rotation`], from the fields alone (the canvas holds

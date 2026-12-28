@@ -230,6 +230,9 @@ pub enum Action {
     /// Tell PoB's numbers by this skill of the build (empty: the build's
     /// own main skill), kept in the config.
     PobSkill(String),
+    /// Tell the item by this skill rotation of the build, kept in the
+    /// config. The skill picked stays: the other windows go by it.
+    PobRotation(String),
     Close,
 }
 
@@ -350,6 +353,65 @@ impl PobCalc {
     }
 }
 
+/// The skill rotations the item can be told by, and the one it is told
+/// by. An ask of its own beside [`PobCalc`]'s: the build's skill, life and
+/// defences come at once, the rotation's DPS when it has been worked out.
+pub struct RotationCheck {
+    /// The ask's id: an answer to an older one isn't this one's.
+    pub id: u64,
+    /// The build's rotations, the Skill rotation tab's pick first.
+    pub names: Vec<String>,
+    /// The one picked; `None` while a skill is.
+    pub picked: Option<String>,
+    pub answer: Option<Result<pricer_core::pob::ItemRotation, String>>,
+}
+
+impl RotationCheck {
+    /// For a build with the rotations `names`; `wanted` is the setting
+    /// (empty: a skill). A name this build doesn't have (another
+    /// character's, or renamed) means its own pick, as in the passive tree:
+    /// the player asked for a rotation, not for that word.
+    pub fn new(id: u64, names: Vec<String>, wanted: &str) -> RotationCheck {
+        let picked = (!wanted.is_empty())
+            .then(|| names.iter().find(|n| *n == wanted).or(names.first()))
+            .flatten()
+            .cloned();
+        RotationCheck {
+            id,
+            names,
+            picked,
+            answer: None,
+        }
+    }
+
+    pub fn asking(&self) -> bool {
+        self.picked.is_some() && self.answer.is_none()
+    }
+
+    pub fn answered(&mut self, answer: crate::build_asks::Reply) {
+        self.answer = Some(crate::build_asks::answer_of!(answer, ItemRotation).map(|a| *a));
+    }
+
+    /// Why the picked rotation has no numbers.
+    fn problem(&self) -> Option<&str> {
+        match self.answer.as_ref()? {
+            Ok(r) => r.about.problem.as_deref(),
+            Err(e) => Some(e),
+        }
+    }
+
+    /// For the harness's state.
+    pub fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "names": self.names,
+            "picked": self.picked,
+            "asking": self.asking(),
+            "answer": self.answer.as_ref().and_then(|a| a.as_ref().ok()),
+            "problem": self.problem(),
+        })
+    }
+}
+
 /// What a waystone's mods do to the character: PoB's answer, or its wait.
 pub struct MapCheck {
     /// The ask's id: an answer to an older one isn't this one's.
@@ -408,6 +470,8 @@ pub struct Beside<'a> {
     /// Which build that gear is from and when PoB saved it.
     pub pob_saved: Option<&'a str>,
     pub pob: Option<&'a PobCalc>,
+    /// The item by one of the build's skill rotations, when it has any.
+    pub rotation: Option<&'a RotationCheck>,
     pub import: PobImport,
 }
 
@@ -491,6 +555,7 @@ fn contents(
         yours,
         pob_saved,
         pob,
+        rotation,
         import,
     } = beside;
     // egui's own, put to nothing around the title bar.
@@ -620,7 +685,7 @@ fn contents(
     }
     if !yours.is_empty() || pob.is_some() {
         action = action.or(section(ui, |ui| {
-            on_character(ui, yours, pob_saved, pob, &import)
+            on_character(ui, yours, pob_saved, pob, rotation, &import)
         }));
     }
     // One per item: each item checked starts with its filters closed, and
@@ -669,6 +734,7 @@ fn on_character(
     yours: &[Yours],
     pob_saved: Option<&str>,
     pob: Option<&PobCalc>,
+    rotation: Option<&RotationCheck>,
     import: &PobImport,
 ) -> Option<Action> {
     let mut action = None;
@@ -677,9 +743,12 @@ fn on_character(
         versus_worn(ui, y);
     }
     if let Some(pob) = pob
-        && let Some(skill) = pob_says(ui, pob)
+        && let Some(picked) = pob_says_by(ui, pob, rotation)
     {
-        action = Some(Action::PobSkill(skill));
+        action = Some(match picked {
+            NumbersFor::Skill(skill) => Action::PobSkill(skill),
+            NumbersFor::Rotation(name) => Action::PobRotation(name),
+        });
     }
     // So gear changed in game since the last import shows as old.
     if let Some(note) = pob_saved.filter(|_| !yours.is_empty()) {
@@ -2618,8 +2687,17 @@ fn versus_worn(ui: &mut Ui, y: &Yours) {
 /// line's tooltip has all PoB's changes, as its item tooltip lists them.
 /// With more than one skill in the build, a dropdown picks the skill the
 /// numbers are for: the name picked comes back (empty: the build's own
-/// main skill).
+/// main skill). The crafting simulator's: one skill's numbers only.
 pub(super) fn pob_says(ui: &mut Ui, pob: &PobCalc) -> Option<String> {
+    match pob_says_by(ui, pob, None)? {
+        NumbersFor::Skill(skill) => Some(skill),
+        NumbersFor::Rotation(_) => None,
+    }
+}
+
+/// [`pob_says`], by one of the build's skill rotations when one is picked:
+/// its DPS takes the place of the skill's, which moves to the tooltip.
+fn pob_says_by(ui: &mut Ui, pob: &PobCalc, rotation: Option<&RotationCheck>) -> Option<NumbersFor> {
     let small = |t: &str| RichText::new(t).small();
     let mut picked = None;
     match pob {
@@ -2635,12 +2713,40 @@ pub(super) fn pob_says(ui: &mut Ui, pob: &PobCalc) -> Option<String> {
                 .on_hover_text(e);
         }
         PobCalc::Got(answer) => {
-            picked = skill_picker(ui, &answer.build);
+            picked = numbers_picker(
+                ui,
+                "pob skill",
+                "PoB's numbers for",
+                &answer.build,
+                rotation.map_or(&[], |r| &r.names),
+                rotation.and_then(|r| r.picked.as_deref()).map(Some),
+                match rotation.is_some_and(|r| !r.names.is_empty()) {
+                    true => {
+                        "What the DPS is for: one skill, or a skill rotation (made in the Skill \
+                         rotation tab), which plays your skills in order. Remembered for later \
+                         price checks. Your build isn't changed."
+                    }
+                    false => SKILL_HINT,
+                },
+            );
+            if let Some((r, why)) = rotation.and_then(|r| Some((r, r.problem()?))) {
+                let name = r.picked.as_deref().unwrap_or_default();
+                ui.add(
+                    egui::Label::new(
+                        small(&format!(
+                            "No numbers for the rotation \"{name}\": {why}. These are for one \
+                             skill:"
+                        ))
+                        .color(MUTED),
+                    )
+                    .wrap(),
+                );
+            }
             if answer.slots.is_empty() {
                 ui.label(small("Path of Building: no slot of your build takes it").color(MUTED));
             }
             for s in &answer.slots {
-                pob_slot(ui, answer, s);
+                pob_slot(ui, answer, s, rotation);
             }
         }
     }
@@ -2650,8 +2756,17 @@ pub(super) fn pob_says(ui: &mut Ui, pob: &PobCalc) -> Option<String> {
 /// The text the build's own main skill has in the skill dropdown.
 pub const BUILDS_OWN_SKILL: &str = "the build's main skill";
 
-/// "DPS for [skill v]": which of the build's skills PoB's numbers are
-/// for. The name picked, when one is (empty: the build's own).
+const SKILL_HINT: &str = "The skill Path of Building works your DPS out for. Remembered for later \
+                          price checks. Your build isn't changed.";
+
+/// What a window's damage numbers are for.
+pub(super) enum NumbersFor {
+    /// One of the build's skills (empty: its own main skill).
+    Skill(String),
+    /// One of its skill rotations, by name.
+    Rotation(String),
+}
+
 /// "PoB's numbers for [skill]": the build's skills to pick from, when it
 /// has more than one; the name picked (empty: the build's own).
 pub(super) fn skill_picker(ui: &mut Ui, build: &pricer_core::pob::CalcBuild) -> Option<String> {
@@ -2666,9 +2781,30 @@ pub(super) fn skill_picker_labelled(
     build: &pricer_core::pob::CalcBuild,
     words: &str,
 ) -> Option<String> {
-    if build.skills.len() < 2 {
+    match numbers_picker(ui, "pob skill", words, build, &[], None, SKILL_HINT)? {
+        NumbersFor::Skill(skill) => Some(skill),
+        NumbersFor::Rotation(_) => None,
+    }
+}
+
+/// `words` and a list of the build's skill rotations, then its skills: the
+/// price panel's and the passive tree's, so a rotation is picked the same
+/// way in both. Nothing with only one thing to pick. `rotation`: the one in
+/// use (`Some(None)`: one, whose name isn't known yet), `None` while a
+/// skill is.
+pub(super) fn numbers_picker(
+    ui: &mut Ui,
+    salt: &str,
+    words: &str,
+    build: &pricer_core::pob::CalcBuild,
+    rotations: &[String],
+    rotation: Option<Option<&str>>,
+    hint: &str,
+) -> Option<NumbersFor> {
+    if build.skills.len() < 2 && rotations.is_empty() {
         return None;
     }
+    let named = |name: &str| RichText::new(format!("Skill rotation: {name}")).small();
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -2679,28 +2815,41 @@ pub(super) fn skill_picker_labelled(
         // decides whether the list gets a search box).
         super::dropdown::combo(
             ui,
-            "pob skill",
-            build.skills.len() + 1,
-            |c| match build.main_name() {
+            salt,
+            build.skills.len() + 1 + rotations.len(),
+            |c| match (rotation, build.main_name()) {
+                (Some(Some(name)), _) => c.selected_text(named(name)),
+                (Some(None), _) => c.selected_text(RichText::new("Skill rotation").small()),
                 // The skill's icon beside its name, in the box as in the
                 // list (Ches: every skill mentioned gets its icon).
-                Some(name) => c.selected_text((
+                (None, Some(name)) => c.selected_text((
                     super::gem_icons::skill_atom(name, icon),
                     RichText::new(current).small(),
                 )),
-                None => c.selected_text(RichText::new(current).small()),
+                (None, None) => c.selected_text(RichText::new(current).small()),
             },
             |ui, search| {
-                // The one in use picked again changes nothing here.
-                picked = skill_rows(ui, search, build, true)
-                    .filter(|p| p.is_empty() || build.main_name() != Some(p.as_str()));
+                for name in rotations {
+                    let on = rotation == Some(Some(name));
+                    if search.row(ui, on, named(name)).is_some_and(|r| r.picked) && !on {
+                        picked = Some(NumbersFor::Rotation(name.clone()));
+                    }
+                }
+                if !rotations.is_empty() {
+                    ui.separator();
+                }
+                // The one in use picked again changes nothing, unless it is
+                // to leave a rotation.
+                let skill = skill_rows(ui, search, build, rotation.is_none()).filter(|p| {
+                    rotation.is_some() || p.is_empty() || build.main_name() != Some(p.as_str())
+                });
+                if let Some(skill) = skill {
+                    picked = Some(NumbersFor::Skill(skill));
+                }
             },
         )
         .response
-        .on_hover_text(
-            "The skill Path of Building works your DPS out for. Remembered for later price \
-             checks. Your build isn't changed.",
-        );
+        .on_hover_text(hint);
     });
     picked
 }
@@ -2743,16 +2892,30 @@ pub(super) fn skill_rows(
     picked
 }
 
-fn pob_slot(ui: &mut Ui, answer: &CalcAnswer, s: &CalcSlot) {
+fn pob_slot(ui: &mut Ui, answer: &CalcAnswer, skill: &CalcSlot, rotation: Option<&RotationCheck>) {
+    // The slot by the rotation, once it is in. Without one (a skill is
+    // picked, or the rotation can't be worked out) by the skill.
+    let by = rotation
+        .and_then(|r| r.answer.as_ref()?.as_ref().ok())
+        .and_then(|r| Some((&r.about, r.slot(skill)?)));
+    let working = rotation.filter(|r| r.asking());
+    let s = by.as_ref().map_or(skill, |(_, slot)| slot);
+    let label = match (rotation.and_then(|r| r.picked.as_deref()), &by, working) {
+        (Some(name), Some(_), _) | (Some(name), _, Some(_)) => {
+            format!("PoB, {}, for the rotation \"{name}\"", s.slot)
+        }
+        _ => answer.slot_label(s),
+    };
     let whole = |text: RichText| egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend);
     let row = ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 1.0);
-        ui.label(
-            RichText::new(format!("{}:", answer.slot_label(s)))
-                .small()
-                .color(MUTED),
-        );
+        ui.label(RichText::new(format!("{label}:")).small().color(MUTED));
         match (s.dps_text(), s.dps_change_pct()) {
+            // Not the skill's DPS meanwhile: it would be read as this one.
+            _ if working.is_some() => {
+                ui.spinner();
+                ui.label(RichText::new("working out its DPS...").small().color(MUTED));
+            }
             (Some(text), Some(pct)) => {
                 let color = if pct.abs() < 0.05 {
                     MUTED
@@ -2776,7 +2939,7 @@ fn pob_slot(ui: &mut Ui, answer: &CalcAnswer, s: &CalcSlot) {
         }
     });
     row.response.on_hover_ui(|ui| {
-        let skill = answer.build.skill.as_deref().unwrap_or("the main skill");
+        let name = answer.build.main_name().unwrap_or("the main skill");
         let replacing = s
             .replacing
             .as_deref()
@@ -2788,14 +2951,36 @@ fn pob_slot(ui: &mut Ui, answer: &CalcAnswer, s: &CalcSlot) {
         } else {
             ""
         };
-        ui.label(
-            RichText::new(format!("Path of Building, for {skill}{whose}"))
-                .small()
-                .color(MUTED),
-        );
+        if let Some((about, slot)) = &by {
+            ui.label(RichText::new(about.heading()).small().color(MUTED));
+            if let Some(text) = slot.dps_text() {
+                ui.label(text);
+            }
+            // The one skill's too: the two can disagree, and which one to
+            // go by is the player's call.
+            if let Some(text) = skill.dps_text() {
+                ui.horizontal(|ui| {
+                    super::gem_icons::skill_label_small(ui, name, RichText::new(name).small());
+                    ui.label(
+                        RichText::new(format!("alone{whose}: {text}"))
+                            .small()
+                            .color(MUTED),
+                    );
+                });
+            }
+        } else {
+            ui.label(
+                RichText::new(format!("Path of Building, for {name}{whose}"))
+                    .small()
+                    .color(MUTED),
+            );
+        }
         super::look::separator(ui);
         if s.lines.is_empty() {
-            ui.label("No change.");
+            ui.label(match by.is_some() {
+                true => "Nothing else changes.",
+                false => "No change.",
+            });
         }
         for l in &s.lines {
             let color = if l.good { RISING } else { BAD };

@@ -1094,6 +1094,15 @@ local function weapon_set(itemSet)
 	return tonumber(itemSet.weaponSet) or (itemSet.useSecondWeaponSet and 2 or 1)
 end
 
+-- The skill rotation's scorer for CALCULATOR tries (defined before
+-- ops.optimize). Declared this early because the price panel's compare and
+-- the Trader's ops below use it too ("Skill rotation DPS" as a search
+-- weight): a local declared after them would be a global nil inside them.
+local make_rotation_dps
+
+-- What an item changes in each slot it could go in. With `rotation_steps`
+-- (settled by the app), the skill rotation's DPS with it worn too: the same
+-- op, so both go by one reading of the item and one list of slots.
 function ops.compare(req)
 	local b = build()
 	pick_main(b, type(req.main) == "table" and req.main or own_main)
@@ -1114,6 +1123,7 @@ function ops.compare(req)
 	local calcFunc, calcBase = b.calcsTab:GetMiscCalculator()
 	local minion = is_minion(b)
 	local base_stat, base_dps = headline(calcBase, minion, b)
+	local rotation = type(req.rotation_steps) == "table" and make_rotation_dps(b, req.rotation_steps)
 	local slots = setmetatable({}, { __jsontype = "array" })
 	for slotName, slot in pairs(itemsTab.slots) do
 		local active = not slot.weaponSet
@@ -1142,6 +1152,8 @@ function ops.compare(req)
 				dps_stat = base_stat,
 				dps_before = base_dps,
 				dps_after = new_dps,
+				-- Only the first value: the second is the steps' numbers.
+				rotation = rotation and (rotation({ repSlotName = slot.slotName, repItem = item })) or nil,
 				lines = lines,
 			}
 		end
@@ -1484,12 +1496,6 @@ local function new_object(class, ...)
 	end
 	error(obj, 0)
 end
-
--- The skill rotation's scorer for CALCULATOR tries (defined before
--- ops.optimize). Declared this early because the Trader's ops below use
--- it too ("Skill rotation DPS" as a search weight): a local declared
--- after them would be a global nil inside them.
-local make_rotation_dps
 
 
 -- The Trader's own stat beside PoB's power stats: the DPS of the build's
@@ -14603,7 +14609,12 @@ function ops.rotation(req)
 				goto next_step
 			end
 			part_back = use_part(display.activeEffect, step.part)
-			pick_main(b, { group = tonumber(step.group), active = active })
+			-- Only noted, as make_rotation_dps does: heard.work_out is told the
+			-- group. Made the build's main skill (pick_main), PoB worked a
+			-- whole frame out for each step, which nothing read: 26 of the 28
+			-- seconds that Ches's boss rotation took, with every other window
+			-- and price check waiting (2026-12-28).
+			group.mainActiveSkill = active
 			local variants = setmetatable({}, { __jsontype = "array" })
 			-- Plague Burst deals "Physical Damage equal to 100% of Plague on
 			-- Triggering Enemy": PoB has no Plague, so the plague patch

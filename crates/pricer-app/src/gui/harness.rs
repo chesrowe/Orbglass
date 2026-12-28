@@ -2468,6 +2468,10 @@ fn ready(app: &App) -> bool {
             .map
             .as_ref()
             .is_some_and(super::panel::MapCheck::asking)
+        || open
+            .pob_rotation
+            .as_ref()
+            .is_some_and(super::panel::RotationCheck::asking)
     {
         return false;
     }
@@ -2624,6 +2628,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "pob_plan_failed": o.pob_plan_failed,
             "map": o.map.as_ref().map(super::panel::MapCheck::json),
             "pob": o.pob.as_ref().map(super::panel::PobCalc::json),
+            "pob_rotation": o.pob_rotation.as_ref().map(super::panel::RotationCheck::json),
             "window": o.placed,
             "focused": o.focused,
             "keyboard": o.keyboard,
@@ -2660,6 +2665,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "flip_spend": c.flip_spend,
             "flip_profit": c.flip_profit,
             "pob_skill": c.pob_skill,
+            "pob_rotation": c.pob_rotation,
             "pob_patches_off": c.pob_patches_off,
         });
         for (key, value) in c.window_hotkeys() {
