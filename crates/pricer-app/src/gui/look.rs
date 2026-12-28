@@ -813,8 +813,14 @@ pub fn title_bar(ui: &mut Ui, lines: &[&str], width: f32) -> bool {
     true
 }
 
+/// How many times a picture `one` wide goes into `room`: whole ones, each
+/// made a little wider or narrower so that they fill it exactly.
+fn repeats(room: f32, one: f32) -> usize {
+    ((room / one).round() as usize).max(1)
+}
+
 /// Paints the header bar `kind` across `rect`: its ends at their own
-/// shape, its middle stretched between them. Gives the room between the
+/// shape, its middle repeated between them. Gives the room between the
 /// ends' ornaments.
 pub fn paint_bar(ui: &Ui, kind: &str, rect: Rect) -> Option<Rect> {
     let f = frame(ui.ctx())?;
@@ -828,9 +834,16 @@ pub fn paint_bar(ui: &Ui, kind: &str, rect: Rect) -> Option<Rect> {
     let full = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     let from = rect.left() + left_w;
     let to = rect.right() - right_w;
-    // The middle is stretched: repeated, its edges show as seams.
-    let middle = Rect::from_min_max(pos2(from - 1.0, rect.top()), pos2(to + 1.0, rect.bottom()));
-    painter.image(bar.middle.id(), middle, full, Color32::WHITE);
+    // The middle is a pattern made to be repeated, about as wide as the bar
+    // is high. Stretched once across, it was a smear several times too wide
+    // that met the ends' ornaments with a visible join.
+    let times = repeats(to - from, scale(&bar.middle));
+    let step = (to - from) / times as f32;
+    for i in 0..times {
+        let x = from + step * i as f32;
+        let part = Rect::from_min_max(pos2(x, rect.top()), pos2(x + step, rect.bottom()));
+        painter.image(bar.middle.id(), part, full, Color32::WHITE);
+    }
     let left = Rect::from_min_size(rect.min, vec2(left_w, rect.height()));
     painter.image(bar.left.id(), left, full, Color32::WHITE);
     let right = Rect::from_min_size(pos2(to, rect.top()), vec2(right_w, rect.height()));
@@ -987,6 +1000,15 @@ pub fn slot_button(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pattern_is_repeated_a_whole_number_of_times() {
+        assert_eq!(repeats(360.0, 56.0), 6);
+        assert_eq!(repeats(370.0, 56.0), 7);
+        // Never none, however little room the ends leave.
+        assert_eq!(repeats(10.0, 56.0), 1);
+        assert_eq!(repeats(-5.0, 56.0), 1);
+    }
 
     #[test]
     fn each_rarity_is_dressed_in_art_the_game_has() {

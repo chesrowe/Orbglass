@@ -301,7 +301,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       open through Search, and the next item opens with it closed
       (automated: `filters_closed_at_first` script).
 - [ ] In game, the game's look on your screen's scaling: the header bar's
-      ends meet its middle without a seam, and a long name shrinks to fit.
+      ends meet its middle without a seam (a unique's shows it most), and
+      a long name shrinks to fit.
       Not automated: a visual check on your screen.
 - [ ] With Game folder empty, Settings shows "found: <the install>" in grey
       in that field (or "no Steam install found" on a PC without one).
