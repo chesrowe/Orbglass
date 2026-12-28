@@ -1467,6 +1467,11 @@ Its list is a tab of Progress, beside the Road to 100.
       counted: skills that need a set Combo to be used (Tempest Bell,
       Combo Finisher), and lines for more Combo or keeping it across
       weapon sets.
+- [ ] Gems the optimizer can't measure (2026-12-28): a search with a goal
+      other than a skill rotation, on a build with Imminent Doom (or another
+      support Path of Building doesn't work out) on the skill searched for,
+      keeps the gem and says "... was left alone" with the reason. Not
+      checked on a real build of a player's.
 - [ ] Doom Blast in rotations (2026-12-28): with Imminent Doom on a Curse in
       the rotation, "Doom Blast (triggered as ... Curse ends)" shows by
       itself, with its icon, and "Count skills the steps trigger by

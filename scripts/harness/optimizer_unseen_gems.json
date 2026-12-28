@@ -1,0 +1,16 @@
+{
+  "about": "The optimizer's rule that leaves support gems alone when the goal can't tell what they do: ticked from the start, and once it's unticked the folded rules say so (Ches, 2026-12-28).",
+  "needs": ["pob"],
+  "steps": [
+    "optimizer",
+    {"wait": "ready"},
+    {"expect_no_text": "may swap support gems it can't measure"},
+    {"click": "Show rules"},
+    {"expect_text": "Leave gems alone when it can't tell what they do"},
+    {"shot": "optimizer-unseen-gems.png"},
+    {"click": {"label": "Leave gems alone when it can't tell what they do", "role": "CheckBox"}},
+    {"wait": "ready"},
+    {"click": "Fold rules"},
+    {"expect_text": "may swap support gems it can't measure"}
+  ]
+}

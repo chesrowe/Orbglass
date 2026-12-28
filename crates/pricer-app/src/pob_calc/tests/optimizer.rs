@@ -4424,3 +4424,89 @@ fn supports_to_always_keep_are_never_swapped_and_put_in_first() {
     let (now, said) = (made.build.dps.unwrap(), info.after.unwrap().dps.unwrap());
     assert!((now - said).abs() < 1e-6 * said, "{now} vs {said}");
 }
+
+/// Ches, 2026-12-28: the optimizer told a friend of his to take Imminent
+/// Doom off, which their build is made around, as the number it went by
+/// never shows Doom Blast. A support of the build's whose worth the goal
+/// can't tell is left alone and named; one it can (Magnified Area I, which
+/// adds nothing here) still makes way, and so does the first with the tick
+/// off, or once the goal counts what it does.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn supports_the_goal_cant_measure_are_left_alone() {
+    use pricer_core::optimize::{OptimizeInfo, OptimizeRequest, ROTATION_GOAL};
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let cache = tempfile::tempdir().unwrap();
+    let build = usable_fixture(cache.path());
+    let gem = |g: &str| {
+        format!(r#"<Gem nameSpec="{g}" level="1" quality="0" enabled="true" count="1"/>"#)
+    };
+    let curse = format!(
+        r#"<Skill enabled="true" mainActiveSkill="1">{}{}</Skill></SkillSet>"#,
+        gem("Despair"),
+        gem("Imminent Doom")
+    );
+    let xml = std::fs::read_to_string(&build).unwrap();
+    let xml = xml.replacen("</SkillSet>", &curse, 1);
+    // Beside the skill's own gem: one PoB reads nothing of, one it does.
+    let own = xml.find("nameSpec=\"Fragmentation Rounds\"").unwrap();
+    let end = own + xml[own..].find("/>").unwrap() + 2;
+    let two = gem("Auto Reload") + &gem("Magnified Area I");
+    let xml = format!("{}{two}{}", &xml[..end], &xml[end..]);
+    std::fs::write(&build, xml).unwrap();
+    let mut calc = Calc::start(&find(&dir).unwrap(), &cache.path().join("pob-calc")).unwrap();
+    calc.load(&build).unwrap();
+    let gems = OptimizeRequest {
+        gems: true,
+        passives: false,
+        ..only_the_tree()
+    };
+    let out = |i: &OptimizeInfo, gem: &str| {
+        let what = format!("in place of {gem}");
+        i.moves.iter().any(|m| m.text.contains(&what))
+    };
+    let said = |i: &OptimizeInfo, gem: &str| i.notes.iter().any(|n| n.starts_with(gem));
+
+    let info = calc.optimize(&gems, None, &mut |_| {}).unwrap();
+    println!("{:#?} {:?}", info.moves, info.notes);
+    assert!(!out(&info, "Auto Reload") && said(&info, "Auto Reload"));
+    assert!(out(&info, "Magnified Area I") && !said(&info, "Magnified Area I"));
+
+    let any = OptimizeRequest {
+        keep_unseen_gems: false,
+        ..gems.clone()
+    };
+    let info = calc.optimize(&any, None, &mut |_| {}).unwrap();
+    assert!(
+        out(&info, "Auto Reload") && info.notes.is_empty(),
+        "{info:#?}"
+    );
+
+    // The Curse's gem: unseen while the rotation leaves Doom Blast out.
+    // Counted, it's judged like any other, and may make way for more
+    // damage. (Which gems stay is found first, so a short search tells.)
+    for no_triggers in [true, false] {
+        let rotation = Rotation {
+            steps: vec![Step::new("Despair"), Step::new("Fragmentation Rounds")],
+            no_triggers,
+            ..Rotation::default()
+        };
+        let ask = OptimizeRequest {
+            goal: ROTATION_GOAL.into(),
+            rotation: Some(rotation),
+            seconds: 10,
+            ..gems.clone()
+        };
+        let info = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+        println!("{:#?} {:?}", info.moves, info.notes);
+        assert_eq!(
+            said(&info, "Imminent Doom"),
+            no_triggers,
+            "{:?}",
+            info.notes
+        );
+        assert!(!(no_triggers && out(&info, "Imminent Doom")));
+    }
+}
