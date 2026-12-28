@@ -262,6 +262,7 @@ pub fn new_lines(
         std::fs::File::open(log).with_context(|| format!("can't read {}", log.display()))?;
     let len = file.metadata()?.len();
     let name = log.display().to_string();
+    let first = tracker.log.is_none();
     // Read the old way: again. A tracker that has read nothing yet (a
     // fresh one, perhaps told the account's characters) needs no reread,
     // which would forget the character the account says was played last.
@@ -275,6 +276,14 @@ pub fn new_lines(
     if tracker.log.as_deref() != Some(name.as_str()) || len < tracker.log_pos {
         tracker.log = Some(name);
         tracker.log_pos = 0;
+    }
+    // Who is playing is known before a line is read only from GGG's list, and
+    // that is who was played last, at the log's end. Its start can be a year
+    // older, with characters deleted since: all their hours, maps and books
+    // would go to one not made yet. So once the log itself names someone,
+    // whose the lines before that are stays unknown.
+    if first && tracker.current.is_some() && names_who_plays(&file, &tracker.mine)? {
+        tracker.current = None;
     }
     file.seek(SeekFrom::Start(tracker.log_pos))?;
     let mut reader = BufReader::new(file.take(len - tracker.log_pos));
@@ -293,6 +302,32 @@ pub fn new_lines(
         }
     }
     Ok(())
+}
+
+/// Whether the log ever says which of the account's characters (`mine`) is
+/// playing. Read only as far as the first time it does, usually its first
+/// hours.
+fn names_who_plays(mut file: &std::fs::File, mine: &[String]) -> Result<bool> {
+    file.seek(SeekFrom::Start(0))?;
+    // The tracker's own rules of what names a character, asked of one that
+    // knows of nobody playing.
+    let mut who = Tracker {
+        mine: mine.to_vec(),
+        ..Tracker::default()
+    };
+    let none = CampaignData::default();
+    let mut reader = BufReader::new(file);
+    let mut buf = Vec::new();
+    while reader.read_until(b'\n', &mut buf)? > 0 {
+        if let Some(line) = parse_line(&String::from_utf8_lossy(&buf)) {
+            who.apply(&none, &line);
+            if who.current.is_some() {
+                return Ok(true);
+            }
+        }
+        buf.clear();
+    }
+    Ok(false)
 }
 
 /// The character the log last saw playing.
