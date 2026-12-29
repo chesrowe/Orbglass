@@ -1,0 +1,21 @@
+{
+  "about": "The same as rune_prices.json in the game's own letters and with its currencies' pictures.",
+  "needs": ["game"],
+  "steps": [
+    {"market": "Currency"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/game_look/art", "equals": true}},
+    {"rune_prices": {"height": 2160, "prices": [{"amount": 0.0021, "currency": "exalted"}, {"amount": 0.048, "currency": "chaos"}, {"amount": 37.5, "currency": "exalted"}, {"amount": 3, "currency": "exalted"}, {"amount": 13.25, "currency": "chaos"}, {"amount": 1240, "currency": "divine"}, {"amount": 99.9, "currency": "divine"}, {"amount": 0.85, "currency": "divine"}, null]}},
+    {"wait_ms": 1500},
+    {"expect_state": {"path": "/rune_page/cut_off", "equals": false}},
+    {"window_shot": {"tab": "Orbglass reward prices", "to": "rune-prices-2160.png"}},
+    {"rune_prices": {"height": 1440, "prices": [{"amount": 0.0021, "currency": "exalted"}, {"amount": 0.048, "currency": "chaos"}, {"amount": 37.5, "currency": "exalted"}, {"amount": 3, "currency": "exalted"}, {"amount": 13.25, "currency": "chaos"}, {"amount": 1240, "currency": "divine"}, {"amount": 99.9, "currency": "divine"}, {"amount": 0.85, "currency": "divine"}, null]}},
+    {"wait_ms": 1500},
+    {"expect_state": {"path": "/rune_page/cut_off", "equals": false}},
+    {"window_shot": {"tab": "Orbglass reward prices", "to": "rune-prices-1440.png"}},
+    {"rune_prices": {"height": 1080, "prices": [{"amount": 0.0021, "currency": "exalted"}, {"amount": 0.048, "currency": "chaos"}, {"amount": 37.5, "currency": "exalted"}, {"amount": 3, "currency": "exalted"}, {"amount": 13.25, "currency": "chaos"}, {"amount": 1240, "currency": "divine"}, {"amount": 99.9, "currency": "divine"}, {"amount": 0.85, "currency": "divine"}, null]}},
+    {"wait_ms": 1500},
+    {"expect_state": {"path": "/rune_page/cut_off", "equals": false}},
+    {"window_shot": {"tab": "Orbglass reward prices", "to": "rune-prices-1080.png"}}
+  ]
+}

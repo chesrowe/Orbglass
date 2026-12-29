@@ -62,7 +62,14 @@ impl Icons {
                 let image = decode_png(&bytes)
                     .inspect_err(|e| tracing::warn!(path = %path.display(), error = %e, "bad icon"))
                     .ok()?;
-                Some(ctx.load_texture(format!("icon-{id}"), image, egui::TextureOptions::LINEAR))
+                // Drawn at a third of its size and less on a small screen: with
+                // mipmaps it shrinks to a smooth picture, not to grains
+                // (seen beside the Runeshape page at 1080p, 2026-12-29).
+                let options = egui::TextureOptions {
+                    mipmap_mode: Some(egui::TextureFilter::Linear),
+                    ..egui::TextureOptions::LINEAR
+                };
+                Some(ctx.load_texture(format!("icon-{id}"), image, options))
             })
             .clone()
     }
