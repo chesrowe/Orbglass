@@ -275,6 +275,38 @@ impl KeyRates {
             exalted_in_chaos: rate("exalted", "chaos"),
         }
     }
+
+    /// What is worth `divines`, in the main currency it reads best in: the
+    /// dearest it is worth at least one of, else the cheapest. So 0.15 chaos
+    /// is 3 exalted, and 300 exalted are 15 chaos. `None` without the rates.
+    ///
+    /// For where a price has to be taken in at a glance, whatever currency
+    /// the player shows prices in (Ches, 2026-12-29, whose is chaos). Not for
+    /// a list to be compared by its numbers: it mixes currencies.
+    pub fn reads_best(&self, divines: f64) -> Option<Money> {
+        let mut each: Vec<(f64, &str)> = [
+            (self.divine_in_exalted, "exalted"),
+            (self.divine_in_chaos, "chaos"),
+        ]
+        .into_iter()
+        .filter_map(|(per_divine, id)| Some((per_divine.filter(|r| *r > 0.0)?, id)))
+        .collect();
+        // With only the divine to go by, the caller's own price is better.
+        if each.is_empty() {
+            return None;
+        }
+        each.push((1.0, crate::price::BIG_CURRENCY));
+        // The dearest first: which of the others that is has changed before.
+        each.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (per_divine, id) = each
+            .iter()
+            .find(|(per_divine, _)| divines * per_divine >= 1.0)
+            .or(each.last())?;
+        Some(Money {
+            amount: divines * per_divine,
+            currency: (*id).to_owned(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -340,6 +372,39 @@ mod tests {
         );
         assert!(de > 1.0 && dc > 1.0);
         assert!((de * ec - dc).abs() < dc * 1e-6, "{de} x {ec} = {dc}");
+    }
+
+    #[test]
+    fn a_price_is_in_the_currency_it_reads_best_in() {
+        // As on 2026-12-29: a chaos is about twenty exalted.
+        let k = KeyRates {
+            divine_in_exalted: Some(360.0),
+            divine_in_chaos: Some(18.0),
+            exalted_in_chaos: Some(0.05),
+        };
+        let shown = |divines: f64| k.reads_best(divines).unwrap().to_string();
+        assert_eq!(shown(2.5), "2.5 div");
+        assert_eq!(shown(1.0), "1 div");
+        // 300 exalted.
+        assert_eq!(shown(300.0 / 360.0), "15 c");
+        // Three Exalted Orbs: "0.15 chaos" to Ches.
+        assert_eq!(shown(3.0 / 360.0), "3 ex");
+        // Not worth one of any: the cheapest.
+        assert_eq!(shown(0.5 / 360.0), "0.5 ex");
+        // A chaos worth less than an exalted, as in other leagues.
+        let k = KeyRates {
+            divine_in_exalted: Some(100.0),
+            divine_in_chaos: Some(200.0),
+            exalted_in_chaos: Some(2.0),
+        };
+        assert_eq!(k.reads_best(0.05).unwrap().to_string(), "5 ex");
+        assert_eq!(k.reads_best(0.004).unwrap().to_string(), "0.8 c");
+        let none = KeyRates {
+            divine_in_exalted: None,
+            divine_in_chaos: None,
+            exalted_in_chaos: None,
+        };
+        assert_eq!(none.reads_best(0.5), None);
     }
 
     #[test]

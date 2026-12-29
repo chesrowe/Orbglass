@@ -590,7 +590,8 @@ off. Prices are kept between runs.
 Runeshape Combinations page (new)" on (`rune_page`, off to start with; new,
 and still being tested), you needn't open the Market for these. Open the page
 in the game and each reward's price shows beside it within a second, the most
-valuable marked "best". A grey price may be off, as in the Market, and "no
+valuable marked "best". A price here is in exalted, chaos or divine, whichever
+reads best, whatever "Show prices in" says. A grey price may be off, as in the Market, and "no
 price" is a random unique, a Verisium Pile or anything else the tab has no
 price for. The prices go when you close the page, and clicks go through them.
 The first time, a gem may say "no price" until its turn to be looked up comes

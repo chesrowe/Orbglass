@@ -582,11 +582,11 @@ impl Market {
         self.shows_gems() || self.page_open || self.favourites.iter().any(starred)
     }
 
-    /// The Runeshape Rewards tab's rows, whether it is shown or not: `None`
-    /// while they are on their way, an error when they can't be had.
-    pub fn rewards(&self) -> Result<Option<&market::Board>, ()> {
+    /// The Runeshape Rewards tab's rows and rates, whether it is shown or not:
+    /// `None` while they are on their way, an error when they can't be had.
+    pub fn rewards(&self) -> Result<Option<&MarketQuote>, ()> {
         match self.boards.get(kalguuran::KIND) {
-            Some(Loaded::Got { quote, .. }) => Ok(Some(&quote.board)),
+            Some(Loaded::Got { quote, .. }) => Ok(Some(quote)),
             Some(Loaded::Failed { .. }) => Err(()),
             Some(Loaded::Asking) | None => Ok(None),
         }
