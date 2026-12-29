@@ -15,8 +15,9 @@ that screen. Everything else is black, so the pictures are smaller.
   "... of Claws", and six random uniques. In the second the mouse is on the
   row of Claws. The app's own prices at the right are left out.
 - `long-4k.png` (2026-12-29): one tall row of six runes, "1x Hedgewitch
-  Assandra's Rune of Wisdom", the longest name there is, and the empty rest of
-  the page. Its drawings count: Windows once took them for tilted writing.
+  Assandra's Rune of Wisdom", the longest name there is.
+- `long-page-4k.png`: the same with the empty rest of the page. Its drawings
+  count: Windows once took them for tilted writing.
 - `tall-4k.png` (2026-12-29): the two rows of `two-4k.png` on a whole page,
   which is where that happened.
 

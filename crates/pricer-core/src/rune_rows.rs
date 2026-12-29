@@ -294,11 +294,12 @@ mod tests {
     #[test]
     fn every_row_is_found_where_it_is() {
         // Each page's rows, by how many runes they have.
-        let pages: [(&str, &[i32]); 9] = [
+        let pages: [(&str, &[i32]); 10] = [
             ("one", &[3]),
             ("two", &[6, 6]),
             ("tall", &[6, 6]),
             ("long", &[6]),
+            ("long-page", &[6]),
             ("sagas", &[6; 4]),
             ("ten", &[3; 10]),
             ("five", &[5, 5, 4, 4, 4, 4, 4, 4]),

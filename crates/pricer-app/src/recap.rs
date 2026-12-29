@@ -1043,7 +1043,7 @@ mod tests {
             ),
             (
                 "one tall row",
-                include_bytes!("../../../fixtures/rune_page/long-4k.png"),
+                include_bytes!("../../../fixtures/rune_page/long-page-4k.png"),
                 &[(Some(WISDOM), 417.0)],
             ),
             (
