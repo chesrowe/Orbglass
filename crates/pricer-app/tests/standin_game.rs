@@ -443,11 +443,24 @@ fn changed(a: &[u32], b: &[u32]) -> usize {
 /// All zero when no part of it is left for Windows to draw a frame in.
 fn frame_of(hwnd: HWND) -> [i32; 4] {
     let (mut outer, mut inner, mut corner) = (RECT::default(), RECT::default(), POINT::default());
-    // SAFETY: valid out-pointers.
-    unsafe {
-        GetWindowRect(hwnd, &mut outer).unwrap();
-        GetClientRect(hwnd, &mut inner).unwrap();
-        let _ = ClientToScreen(hwnd, &mut corner);
+    // Read again when the window moved in between: a menu button just shown,
+    // moved a pixel by its own program between the two readings, looked as if
+    // it had a frame above and one missing below ([0, 1, 0, -1], once on
+    // GitHub, 2026-12-29). A real frame is there at every reading.
+    for _ in 0..20 {
+        let mut after = RECT::default();
+        // SAFETY: valid out-pointers.
+        unsafe {
+            GetWindowRect(hwnd, &mut outer).unwrap();
+            GetClientRect(hwnd, &mut inner).unwrap();
+            corner = POINT::default();
+            let _ = ClientToScreen(hwnd, &mut corner);
+            GetWindowRect(hwnd, &mut after).unwrap();
+        }
+        if after == outer {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
     [
         corner.x - outer.left,
@@ -547,7 +560,13 @@ fn keep_picture(r: RECT, name: &str) {
     let pixels = screen_in(r);
     let rgb: Vec<u8> = pixels
         .iter()
-        .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
+        .flat_map(|p| {
+            [
+                (p >> 16) as u8 & 0xf0,
+                (p >> 8) as u8 & 0xf0,
+                *p as u8 & 0xf0,
+            ]
+        })
         .collect();
     let dir = repo().join("target/standin-pictures");
     std::fs::create_dir_all(&dir).unwrap();
@@ -555,6 +574,12 @@ fn keep_picture(r: RECT, name: &str) {
     let mut png = png::Encoder::new(file, (r.right - r.left) as u32, (r.bottom - r.top) as u32);
     png.set_color(png::ColorType::Rgb);
     png.write_header().unwrap().write_image_data(&rgb).unwrap();
+    // TEMPORARY: the picture through the log, for a look.
+    let bytes = std::fs::read(dir.join(name)).unwrap();
+    for part in bytes.chunks(4000) {
+        let hex: String = part.iter().map(|b| format!("{b:02x}")).collect();
+        println!("PICTURE {hex}");
+    }
 }
 
 /// A monitor's work area other than the main one's, if there is one; else the main one's.
@@ -1395,10 +1420,10 @@ fn the_overlay_against_a_stand_in_game() {
         check(front == game, "the game keeps the foreground".into());
         check(under != up, "a click there goes through the prices".into());
         let shown = RECT {
-            left: area.left + left,
-            top: area.top + top,
-            right: area.left + left + 700,
-            bottom: area.top + top + 640,
+            left: area.left + left + 330,
+            top: area.top + top + 140,
+            right: area.left + left + 640,
+            bottom: area.top + top + 630,
         };
         keep_picture(shown, "rune-page.png");
     }
@@ -1411,7 +1436,6 @@ fn the_overlay_against_a_stand_in_game() {
         gone && closed.elapsed() < Duration::from_millis(1500),
         format!("they go with the page ({:?})", closed.elapsed()),
     );
-    println!("{}", log(r));
     drop(app);
 
     assert!(
