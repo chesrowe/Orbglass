@@ -1308,11 +1308,15 @@ enum Command {
     SkillFlash {
         /// A folder of pictures (PNG), one each tenth of a second in order of
         /// their names, of the screen's bottom right corner.
-        #[arg(long, value_name = "FOLDER")]
-        pictures: PathBuf,
+        #[arg(long, value_name = "FOLDER", required_unless_present = "time")]
+        pictures: Option<PathBuf>,
         /// The height of the whole screen they were cut from.
-        #[arg(long, value_name = "PIXELS")]
+        #[arg(long, value_name = "PIXELS", default_value_t = 2160)]
         height: i32,
+        /// Instead of pictures: how fast the life bar is looked for in the
+        /// running game, which has to be in front, for so many seconds.
+        #[arg(long, value_name = "SECONDS", conflicts_with = "pictures")]
+        time: Option<u32>,
         /// Instead: where the character's life bar is in each picture, of the
         /// middle of the screen.
         #[arg(long)]
@@ -2560,8 +2564,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Some(Command::SkillFlash {
             pictures,
             height,
+            time,
             life_bar,
         }) => {
+            if let Some(seconds) = time {
+                let config = load_config(&config_path)?.config;
+                gui::time_looks(seconds, &config.window_title)?;
+                return Ok(ExitCode::SUCCESS);
+            }
+            let pictures = pictures.unwrap_or_default();
             if life_bar {
                 gui::replay_life_bar(&pictures, height)?;
                 return Ok(ExitCode::SUCCESS);
@@ -2574,12 +2585,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Some(Command::SkillFlash {
             pictures,
             height,
+            time,
             life_bar,
         }) => {
-            anyhow::bail!(
-                "{} ({height}, {life_bar}): only on Windows",
-                pictures.display()
-            )
+            anyhow::bail!("{pictures:?} ({height}, {time:?}, {life_bar}): only on Windows")
         }
         #[cfg(windows)]
         Some(Command::RunePage { picture, height }) => {

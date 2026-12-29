@@ -514,6 +514,8 @@ crates/
                                        with the hourglass over the game), story.rs: Story (the
                                        season on one page); skill_flash.rs: the skills that
                                        are ready, on the life bar or at the cursor, and their part of the Settings;
+                                       frames.rs: the screen frame by frame (Windows' Desktop Duplication),
+                                       for what has to keep up with the game;
                                        rune_page.rs: prices beside the game's Runeshape page;
                                        campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot

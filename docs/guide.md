@@ -527,11 +527,11 @@ bar. Clicks go through them. There are two ways (`skill_flash_life_bar`):
 - **On your character's life bar** (the usual one): a small icon for each skill,
   sitting on the small life and mana bar over your character for as long as the
   skill can be used. It goes when you use the skill or the game greys it out (a
-  warcry that wants you to walk first), and comes back with a short glow. Each skill keeps its own place. The icons go along with the bar, and
-  hide while a menu or a tooltip covers it, on the atlas, and once your
-  character has had no mana at all for five seconds. With the inventory open
-  they follow the bar to the left. They need that bar turned on in the game's
-  own options.
+  warcry that wants you to walk first), and comes back with a short glow. Each
+  skill keeps its own place. The icons go along with the bar, and hide while a
+  menu or a tooltip covers it, on the atlas, and once your character has had no
+  mana at all for five seconds. With the inventory open they follow the bar to
+  the left. They need that bar turned on in the game's own options.
 - **At the cursor:** a skill's icon pops up beside your cursor when its cooldown
   ends, and fades after four seconds (`skill_flash_seconds`), or goes at once
   when you use the skill. Two sliders put it farther to the right, down, to the
@@ -558,6 +558,8 @@ More about both:
 - For trying it on pictures: `poe2-pricer skill-flash --pictures FOLDER
   --height 2160` prints what it makes of a row of them, as JSON; with
   `--life-bar`, where the life bar is in pictures of the middle of the screen.
+  `skill-flash --time 10`, with the game in front, tells how fast the life bar
+  is followed and what that costs.
 - It knows the mouse and keyboard skill bar, not a controller's, and needs the
   game Windowed or Windowed Fullscreen.
 

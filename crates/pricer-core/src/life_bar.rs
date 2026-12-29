@@ -114,6 +114,20 @@ pub fn around(usual: Spot, height: i32) -> Spot {
     }
 }
 
+/// The part of the screen a bar is in that was at `last` a frame ago. Some
+/// 60 pixels each way: [`search_spot`] is searched when it isn't there.
+pub fn close_to(last: (i32, i32), height: i32) -> Spot {
+    let h = f64::from(height);
+    let by = (60.0 / H * h).ceil() as i32;
+    let (_, high) = bottom_and_height(height);
+    Spot {
+        x: last.0 - by,
+        y: last.1 - by,
+        width: (WIDTH * h).round() as i32 + 2 * by,
+        height: high as i32 + 2 * by,
+    }
+}
+
 /// The row its last line is looked for in, and how many it has. The first row
 /// wholly past the mana: on a small screen the nearest one is still blue.
 fn bottom_and_height(height: i32) -> (usize, usize) {
@@ -262,10 +276,10 @@ fn look_for(
 /// it shakes by 15 there. Another player's bar in reach of that home is
 /// hardly ever right on it.
 const AT_HOME: f64 = 20.0 / H;
-/// How many looks in a row a bar has to be at another view's home while there
+/// How long a bar has to be at another view's home while there
 /// is one in this view too, only not at home: thrown aside in a fight, or
 /// another player's, with one's own gone where a panel sent it.
-const SURE: u8 = 3;
+const SURE: Duration = Duration::from_millis(100);
 /// How long a bar is still believed without any mana seen on it. A character
 /// that is out of it gets a little back all the time, so its bar shows some now
 /// and then; a map on the atlas that happens to lie where the bar was never
@@ -280,8 +294,8 @@ pub struct Camera {
     view: View,
     /// Which of the other two views is looked at next.
     other: usize,
-    /// For how many looks a bar was at that one's home.
-    looks: u8,
+    /// Since when a bar is at that one's home.
+    since: Option<Instant>,
     /// When the bar was last seen with mana.
     mana: Option<Instant>,
 }
@@ -317,18 +331,18 @@ impl Camera {
         };
         let here = see(self.view, last);
         if here.is_some_and(|at| at_home(at, self.view)) {
-            self.looks = 0;
+            self.since = None;
             return here;
         }
         let view = self.view.others()[self.other];
         let there = see(view, None).filter(|at| at_home(*at, view));
         if there.is_none() {
-            self.looks = 0;
+            self.since = None;
             self.other = 1 - self.other;
             return here;
         }
-        self.looks += 1;
-        if here.is_some() && self.looks < SURE {
+        let since = *self.since.get_or_insert(now);
+        if here.is_some() && now.saturating_duration_since(since) < SURE {
             return here;
         }
         *self = Camera {
@@ -396,11 +410,6 @@ impl Rest {
             self.at = Some(at);
         }
         self.at
-    }
-
-    /// Whether the bar is on the move, and worth looking at more often.
-    pub fn moving(&self) -> bool {
-        self.moving
     }
 }
 
@@ -617,10 +626,16 @@ mod tests {
         assert_eq!(find(2160, width, &rgba, (25, 57)), None);
     }
 
-    /// Bars on a screen, looked for as `gui/skill_flash.rs` does.
+    /// Bars on a screen, looked for as `gui/skill_flash.rs` does, each look
+    /// 40 ms after the one before.
     fn seen(camera: &mut Camera, last: &mut Option<(i32, i32)>, bars: &[(i32, i32)]) -> usize {
+        thread_local! {
+            static CLOCK: std::cell::Cell<Instant> = std::cell::Cell::new(Instant::now());
+        }
+        let now = CLOCK.get() + Duration::from_millis(40);
+        CLOCK.set(now);
         let mut pictures = 0;
-        *last = camera.look(Instant::now(), (3840, 2160), *last, |spot, near, _| {
+        *last = camera.look(now, (3840, 2160), *last, |spot, near, _| {
             pictures += 1;
             let inside = |b: &&(i32, i32)| {
                 (spot.x..=spot.x + spot.width - 172).contains(&b.0)

@@ -14,8 +14,9 @@
 //! with HDR on (Ches, 2026-12-28), and only stands in for a skill not known by
 //! its icon.
 //!
-//! Only ordinary pictures of those two parts of the screen are taken, with the
-//! game in front, and none is kept but the last look of each icon (in
+//! Only pictures of those two parts of the screen are taken (the life bar's
+//! frame by frame, as Windows gives them to a screen recorder: [`Eyes`]), with
+//! the game in front, and none is kept but the last look of each icon (in
 //! memory, for the Settings). Nothing is read from the game or sent to it:
 //! using the skill stays the player's press.
 
@@ -24,12 +25,14 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 use pricer_core::Config;
+use pricer_core::boss_watch::Spot;
 use pricer_core::config::{SKILL_FLASH_AT, SKILL_FLASH_FAR, SKILL_FLASH_SECONDS};
-use pricer_core::life_bar::{self, Camera, Rest, Row};
+use pricer_core::life_bar::{self, Camera, Rest, Row, View};
 use pricer_core::skill_flash::{
     self, Files, LOOKS_A_SECOND, LOWER, NAMES, Popup, Popups, SLOTS, Seen, TOP, Watch,
 };
 
+use super::frames::Frames;
 use super::gem_icons;
 use super::win::{self, Window};
 use crate::recap::Picture;
@@ -71,11 +74,19 @@ const FOLLOW_EVERY: Duration = Duration::from_millis(8);
 /// changed in the Settings.
 const EXAMPLE_FOR: Duration = Duration::from_secs(1);
 
-/// How often the life bar is looked for: at rest, and while it moves. It was
-/// seen to move by up to 113 pixels between two looks at 24 a second, so
-/// more often then. Taking the picture takes some 16 ms of each.
-const RIDE_EVERY: Duration = Duration::from_millis(40);
-const RIDE_MOVING: Duration = Duration::from_millis(20);
+/// How often it is asked whether to look for the life bar, while not.
+const RIDE_ASKS: Duration = Duration::from_millis(160);
+/// The least time from one look for the life bar to the next: every frame of a
+/// 144 Hz screen, and not each one of a faster one.
+const RIDE_EVERY: Duration = Duration::from_millis(6);
+/// The same where only ordinary pictures can be had: these cost far more, and
+/// tell little more for being taken more often.
+const RIDE_EVERY_PICTURE: Duration = Duration::from_millis(20);
+/// How long a new frame is waited for: the game shows them all the time.
+const FRAME_WAIT: Duration = Duration::from_millis(100);
+/// How long ordinary pictures do after frames failed: a change of resolution
+/// is over by then, and what never works isn't tried all the time.
+const FRAMES_AGAIN: Duration = Duration::from_secs(2);
 /// How long the icons' window stays open, clear, without the life bar: in a
 /// fight the bar is covered for moments all the time, and a new window each
 /// time would flicker.
@@ -247,6 +258,9 @@ fn follow(tell: Teller) {
 fn ride(tell: Teller) {
     let looks = move || {
         let (mut rest, mut camera) = (Rest::default(), Camera::default());
+        let mut eyes = Eyes::default();
+        // Where the last look found the bar.
+        let mut place = None;
         // Said once, to be found when the icons don't come up.
         let mut said = false;
         loop {
@@ -260,36 +274,27 @@ fn ride(tell: Teller) {
             };
             let game = title.and_then(|title| win::foreground().filter(|(_, t)| *t == title));
             let Some(inside) = game.and_then(|(window, _)| win::inside_of(window)) else {
-                rest = Rest::default();
+                (rest, place) = (Rest::default(), None);
+                eyes = Eyes::default();
                 tell.bar(None);
-                std::thread::sleep(RIDE_EVERY * 4);
+                std::thread::sleep(RIDE_ASKS);
                 continue;
             };
             let (width, height) = (inside.right - inside.left, inside.bottom - inside.top);
             let usual = life_bar::usual(width, height);
-            let at = Instant::now();
-            // The bar and its last place, in the game's window.
+            let begun = Instant::now();
             let last = tell.known.lock().unwrap().bar;
-            let last = last.map(|b| (b.x - inside.left, b.y - inside.top));
-            let found = camera.look(at, (width, height), last, |spot, near, known| {
-                let (x, y) = (inside.left + spot.x, inside.top + spot.y);
-                let picture = crate::recap::screen(x, y, spot.width, spot.height)?;
-                let near = (near.0 - spot.x, near.1 - spot.y);
-                let (wide, rgba) = (picture.width as usize, &picture.rgba);
-                let (bar, mana) = if known {
-                    life_bar::find_known(height, wide, rgba, near)?
-                } else {
-                    (life_bar::find(height, wide, rgba, near)?, true)
-                };
-                Some(((spot.x + bar.x, spot.y + bar.y), mana))
-            });
-            let place = found.map(|(x, y)| (inside.left + x, inside.top + y));
+            // Nothing new on the screen: the bar is where it was.
+            if let Some(found) = eyes.look(inside, &mut camera, last.map(|b| (b.x, b.y))) {
+                place = found;
+            }
+            let at = Instant::now();
             let bar = rest.look(at, height, place).map(|(x, y)| Bar {
                 x,
                 y,
                 width: usual.width,
             });
-            tracing::trace!(?found, ?bar, took = ?at.elapsed(), "the life bar");
+            tracing::trace!(?place, ?bar, took = ?begun.elapsed(), "the life bar");
             if let Some(bar) = bar
                 && !said
             {
@@ -297,16 +302,7 @@ fn ride(tell: Teller) {
                 tracing::info!(?bar, "the character's life bar is found");
             }
             tell.bar(bar);
-            let every = if rest.moving() {
-                RIDE_MOVING
-            } else {
-                RIDE_EVERY
-            };
-            std::thread::sleep(
-                every
-                    .saturating_sub(at.elapsed())
-                    .max(Duration::from_millis(2)),
-            );
+            std::thread::sleep(eyes.every().saturating_sub(begun.elapsed()));
         }
     };
     if let Err(e) = std::thread::Builder::new()
@@ -315,6 +311,196 @@ fn ride(tell: Teller) {
     {
         tracing::error!(error = %e, "the skills that are ready can't sit on the life bar");
     }
+}
+
+/// How [`ride`] sees the screen.
+#[derive(Default)]
+struct Eyes {
+    /// Frame by frame, where that works.
+    frames: Option<Frames>,
+    /// Ordinary pictures until then.
+    pictures_until: Option<Instant>,
+    /// When the frame last looked at was shown, by Windows' counter.
+    shown: Option<i64>,
+}
+
+impl Eyes {
+    /// Looks for the bar in the game's window, `last` where it was: where it
+    /// is, or none if nowhere, all on the desktop. None at all if the screen
+    /// shows nothing new.
+    fn look(
+        &mut self,
+        inside: win::Area,
+        camera: &mut Camera,
+        last: Option<(i32, i32)>,
+    ) -> Option<Option<(i32, i32)>> {
+        let size = (inside.right - inside.left, inside.bottom - inside.top);
+        let last = last.map(|(x, y)| (x - inside.left, y - inside.top));
+        let on_desktop =
+            |at: Option<(i32, i32)>| at.map(|(x, y)| (inside.left + x, inside.top + y));
+        let part = |spot: Spot| win::Area {
+            left: inside.left + spot.x,
+            top: inside.top + spot.y,
+            right: inside.left + spot.x + spot.width,
+            bottom: inside.top + spot.y + spot.height,
+        };
+        self.open(inside);
+        if let Some(frames) = &mut self.frames {
+            // Every place the camera may ask for, as one part of the frame.
+            let [first, middle, end] = [View::Left, View::Middle, View::Right].map(|view| {
+                part(life_bar::around(
+                    life_bar::home(size.0, size.1, view),
+                    size.1,
+                ))
+            });
+            let all = win::Area {
+                left: first.left,
+                right: end.right,
+                ..middle
+            };
+            let failed = match frames.next(all, FRAME_WAIT) {
+                Ok(None) => return None,
+                Ok(Some(shot)) => {
+                    self.shown = Some(shot.shown);
+                    let cut = |spot| shot.cut(part(spot));
+                    return Some(on_desktop(camera.look(
+                        Instant::now(),
+                        size,
+                        last,
+                        |spot, near, known| {
+                            // Hardly ever far from where it was a frame ago.
+                            let close = life_bar::close_to(near, size.1);
+                            let found = bar_in(&cut, close, size.1, near, known);
+                            // One without mana: there may be one with it.
+                            found
+                                .filter(|(_, mana)| *mana)
+                                .or_else(|| bar_in(&cut, spot, size.1, near, known))
+                        },
+                    )));
+                }
+                Err(e) => e,
+            };
+            tracing::debug!(error = %failed, "no frames of the screen for a while");
+            self.frames = None;
+            self.pictures_until = Some(Instant::now() + FRAMES_AGAIN);
+        }
+        self.shown = None;
+        let cut = |spot| {
+            let p = part(spot);
+            crate::recap::screen(p.left, p.top, spot.width, spot.height)
+        };
+        let look = |spot, near, known| bar_in(&cut, spot, size.1, near, known);
+        Some(on_desktop(camera.look(Instant::now(), size, last, look)))
+    }
+
+    /// Has the frames of the screen the game is on, if they can be had.
+    fn open(&mut self, inside: win::Area) {
+        let (x, y) = (
+            (inside.left + inside.right) / 2,
+            (inside.top + inside.bottom) / 2,
+        );
+        if self
+            .pictures_until
+            .is_some_and(|until| Instant::now() < until)
+        {
+            return;
+        }
+        if self.frames.as_ref().is_none_or(|f| !f.has(x, y)) {
+            // Let go first: a screen's frames are given out once a program.
+            self.frames = None;
+            match Frames::at(x, y) {
+                Ok(frames) => self.frames = Some(frames),
+                Err(e) => {
+                    tracing::debug!(error = %e, "no frames of the screen: pictures instead");
+                    self.pictures_until = Some(Instant::now() + FRAMES_AGAIN);
+                }
+            }
+        }
+    }
+
+    fn every(&self) -> Duration {
+        if self.frames.is_some() {
+            RIDE_EVERY
+        } else {
+            RIDE_EVERY_PICTURE
+        }
+    }
+}
+
+/// The bar in one part of the game's window, nearest `near`, and whether it
+/// has mana.
+fn bar_in(
+    cut: &impl Fn(Spot) -> Option<Picture>,
+    spot: Spot,
+    height: i32,
+    near: (i32, i32),
+    known: bool,
+) -> Option<((i32, i32), bool)> {
+    let corner = (spot.x, spot.y);
+    let picture = cut(spot)?;
+    let near = (near.0 - corner.0, near.1 - corner.1);
+    let (wide, rgba) = (picture.width as usize, &picture.rgba);
+    let (bar, mana) = if known {
+        life_bar::find_known(height, wide, rgba, near)?
+    } else {
+        (life_bar::find(height, wide, rgba, near)?, true)
+    };
+    Some(((corner.0 + bar.x, corner.1 + bar.y), mana))
+}
+
+/// `poe2-pricer skill-flash --time SECONDS`: how fast the life bar is looked
+/// for while the game is in front, frame by frame and by ordinary pictures,
+/// for half of the time each, as JSON. For telling what a change costs, in the
+/// real game; nothing is shown or kept.
+pub fn time_looks(seconds: u32, title: &str) -> anyhow::Result<()> {
+    let game = win::foreground().filter(|(_, t)| t == title);
+    let Some(inside) = game.and_then(|(window, _)| win::inside_of(window)) else {
+        anyhow::bail!("{title:?} isn't in front");
+    };
+    let half = Duration::from_secs(u64::from(seconds.max(2)) / 2);
+    let mut said = serde_json::Map::new();
+    for frames in [true, false] {
+        let mut eyes = Eyes::default();
+        if !frames {
+            eyes.pictures_until = Some(Instant::now() + half * 2);
+        }
+        let (mut camera, mut last, mut found) = (Camera::default(), None, 0);
+        let (mut took, mut age) = (Vec::new(), Vec::new());
+        let (started, busy) = (Instant::now(), win::busy_for());
+        while started.elapsed() < half {
+            let begun = Instant::now();
+            if let Some(place) = eyes.look(inside, &mut camera, last) {
+                last = place;
+                found += usize::from(place.is_some());
+                took.push(begun.elapsed().as_secs_f64() * 1000.0);
+                age.extend(eyes.shown.map(win::ms_since));
+            }
+            std::thread::sleep(eyes.every().saturating_sub(begun.elapsed()));
+        }
+        let ran = started.elapsed().as_secs_f64();
+        let busy = (win::busy_for() - busy).as_secs_f64();
+        let at = |all: &mut Vec<f64>, part: f64| {
+            all.sort_by(f64::total_cmp);
+            all.get((all.len() as f64 * part) as usize).copied()
+        };
+        let name = if frames { "frames" } else { "pictures" };
+        said.insert(
+            name.into(),
+            serde_json::json!({
+                "by_frames": eyes.frames.is_some(),
+                "looks_a_second": took.len() as f64 / ran,
+                "found": found,
+                "looks": took.len(),
+                // From asking for a frame (and so waiting for it) to its bar.
+                "took_ms": [at(&mut took, 0.5), at(&mut took, 0.9), at(&mut took, 0.99)],
+                // From the frame's being shown to its bar's being known.
+                "behind_ms": [at(&mut age, 0.5), at(&mut age, 0.9), at(&mut age, 0.99)],
+                "share_of_a_core": busy / ran,
+            }),
+        );
+    }
+    println!("{}", serde_json::to_string_pretty(&said)?);
+    Ok(())
 }
 
 /// Where the popups are to be.
