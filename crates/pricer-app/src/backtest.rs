@@ -9,8 +9,10 @@
 //! The collector is gentle with GGG's limits (rules 4 and 5): every
 //! request goes through the pricer's own client (its contact in the
 //! User-Agent, its header-driven limiter, the limits' state shared with the
-//! overlay through the cache), and it paces itself further, a search every
-//! [`SEARCH_PAUSE`] and a fetch every [`FETCH_PAUSE`]. When its own limiter
+//! overlay through the cache), and it paces itself further: a request every
+//! [`PAUSE`], and only when the app's background work may send one
+//! ([`HttpTradeClient::background_turn`]), so a price check never waits for
+//! it. When its own limiter
 //! says to wait, it waits before sending (nothing was sent, so this isn't a
 //! retry); when the server itself blocks (a 429 or a penalty) or answers
 //! with an error, it stops, keeping what it has. It saves after each
@@ -27,6 +29,7 @@ use pricer_core::trade::{
     Choice, Filters, Group, Num, PriceFilter, Query, Sort, StatGroup, StatGroupKind, TradeFilters,
     TradeRequest, TradeStatList, TypeFilters,
 };
+use pricer_net::trade::HttpTradeClient;
 use pricer_net::{NetError, Pricer, TradeClient};
 
 use crate::check::endpoints;
@@ -54,6 +57,10 @@ pub const CATEGORIES: &[&str] = &[
 /// sample priced at 1, 2, 8, 30 and 120 ex and nothing between (the first
 /// run, 2026-12-19). Narrow brackets, ten listings each, spread the sample
 /// evenly over every price level instead.
+///
+/// They stopped at 500 until 2026-12-29, about a divine and a half by then:
+/// everything the crafting advisor hopes to make lay in the one open bracket
+/// above, ten listings at its floor.
 const BRACKETS: &[(Option<f64>, Option<f64>)] = &[
     (None, Some(1.5)),
     (Some(1.5), Some(2.0)),
@@ -72,7 +79,18 @@ const BRACKETS: &[(Option<f64>, Option<f64>)] = &[
     (Some(128.0), Some(200.0)),
     (Some(200.0), Some(300.0)),
     (Some(300.0), Some(500.0)),
-    (Some(500.0), None),
+    (Some(500.0), Some(750.0)),
+    (Some(750.0), Some(1100.0)),
+    (Some(1100.0), Some(1600.0)),
+    (Some(1600.0), Some(2400.0)),
+    (Some(2400.0), Some(3600.0)),
+    (Some(3600.0), Some(5400.0)),
+    (Some(5400.0), Some(8000.0)),
+    (Some(8000.0), Some(12_000.0)),
+    (Some(12_000.0), Some(18_000.0)),
+    (Some(18_000.0), Some(27_000.0)),
+    (Some(27_000.0), Some(40_000.0)),
+    (Some(40_000.0), None),
 ];
 
 /// Pauses after each request, on top of the limiter's. GGG publishes, for
@@ -82,24 +100,38 @@ const BRACKETS: &[(Option<f64>, Option<f64>)] = &[
 /// each blocked for 10 minutes (a 429 without limit headers, a penalty
 /// none of those rules has) after 20 to 25 fetches in a few minutes, with
 /// every published rule at half or less. Something unpublished counts
-/// fetches over a few minutes. So the collector now sends one search and
-/// one fetch a minute, a quarter of what tripped it, and stops at the
-/// first block. The user's overlay shares the same limits.
-const SEARCH_PAUSE: Duration = Duration::from_secs(30);
-const FETCH_PAUSE: Duration = Duration::from_secs(30);
-/// The longest the collector waits for its limiter before giving up.
-const LONGEST_WAIT: Duration = Duration::from_secs(600);
+/// fetches over a few minutes. So the collector sends one request a minute,
+/// far under what tripped it and half of what the app's background work may
+/// send, and stops at the first block. The user's overlay shares the same
+/// limits.
+const PAUSE: Duration = Duration::from_secs(60);
+/// The longest the collector waits for its turn before giving up. Long: while
+/// the player checks prices, all of the background waits, and that is no
+/// fault to stop for.
+const LONGEST_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// Which listings to sample.
+pub struct Wanted {
+    pub categories: Vec<String>,
+    /// How many of each price bracket, the cheapest first.
+    pub per_bracket: usize,
+    /// Leaves out the brackets that end at or below this many exalted: what a
+    /// craft is made for isn't among them.
+    pub at_least: f64,
+    /// Only what can be bought at once: the seller of an in-person listing
+    /// may not mean the price.
+    pub instant: bool,
+}
 
 const STATS_FILE: &str = "stats.json";
 
 /// Takes a sample into `out`: per category and price bracket, the cheapest
-/// `per_bracket` rare listings (instant buyout and in person).
+/// rare listings.
 pub fn collect(
     config: &Config,
     cache_dir: &Path,
     out: &Path,
-    categories: &[String],
-    per_bracket: usize,
+    wanted: &Wanted,
     league: Option<String>,
 ) -> Result<()> {
     std::fs::create_dir_all(out).with_context(|| format!("can't make {}", out.display()))?;
@@ -150,20 +182,23 @@ pub fn collect(
         let trade = pricer.trade_client();
         let mut seen: HashSet<String> =
             sample.entries.iter().map(|e| e.result.id.clone()).collect();
-        for category in categories {
+        for category in &wanted.categories {
             for &(min, max) in BRACKETS {
+                if max.is_some_and(|m| m <= wanted.at_least) {
+                    continue;
+                }
                 let key = format!("{category} {min:?}-{max:?}");
                 if sample.done.contains(&key) {
                     continue;
                 }
-                let request = request(category, min, max);
-                let found = paced(|| trade.search(&league, &request)).await?;
-                tokio::time::sleep(SEARCH_PAUSE).await;
-                let ids = &found.result[..found.result.len().min(per_bracket)];
+                let request = request(category, min, max, wanted.instant);
+                let found = paced(trade, || trade.search(&league, &request)).await?;
+                tokio::time::sleep(PAUSE).await;
+                let ids = &found.result[..found.result.len().min(wanted.per_bracket)];
                 let mut got = 0;
                 for batch in ids.chunks(10) {
-                    let results = paced(|| trade.fetch(&found.id, batch)).await?;
-                    tokio::time::sleep(FETCH_PAUSE).await;
+                    let results = paced(trade, || trade.fetch(&found.id, batch)).await?;
+                    tokio::time::sleep(PAUSE).await;
                     for result in results {
                         if seen.insert(result.id.clone()) {
                             got += 1;
@@ -193,11 +228,11 @@ pub fn collect(
 }
 
 /// Rare items of `category` priced between `min` and `max` exalted,
-/// instant buyout or in person, cheapest first.
-fn request(category: &str, min: Option<f64>, max: Option<f64>) -> TradeRequest {
+/// cheapest first.
+fn request(category: &str, min: Option<f64>, max: Option<f64>, instant: bool) -> TradeRequest {
     TradeRequest {
         query: Query {
-            status: Choice::new("available"),
+            status: Choice::new(if instant { "securable" } else { "available" }),
             name: None,
             type_: None,
             stats: vec![StatGroup {
@@ -230,17 +265,21 @@ fn request(category: &str, min: Option<f64>, max: Option<f64>) -> TradeRequest {
     }
 }
 
-/// Sends a request once the limiter allows it. Only the limiter's own
+/// Sends a request once it is the background's turn and the limiter allows it. Only the limiter's own
 /// "wait" (nothing sent) is waited out; any answer from the server, a
 /// block included, is returned as it is.
-async fn paced<T, F, Fut>(mut send: F) -> Result<T, NetError>
+async fn paced<T, F, Fut>(trade: &HttpTradeClient, mut send: F) -> Result<T, NetError>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, NetError>>,
 {
     let mut waited = Duration::ZERO;
     loop {
-        match send().await {
+        let answer = match trade.background_turn() {
+            Ok(()) => send().await,
+            Err(e) => Err(e),
+        };
+        match answer {
             Err(NetError::RateLimited { retry_in }) if waited < LONGEST_WAIT => {
                 let wait = retry_in + Duration::from_secs(1);
                 eprintln!("pacing: waiting {}s for the trade limits", wait.as_secs());
