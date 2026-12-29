@@ -1226,6 +1226,61 @@ impl Session {
         }
     }
 
+    /// Why `bone` can't be used with `omens` active, or `None`. Only a lord's
+    /// omen is ever in the way: the game refuses the bone when it doesn't take
+    /// them, and when the item can't get a modifier of that lord's (a level 56
+    /// belt was refused: theirs are level 65). The one place this is decided,
+    /// for the simulator, the advisor, "Make an item" and the agent's answers.
+    pub fn omens_refuse(
+        &self,
+        bone: Bone,
+        omens: &[OmenKind],
+        data: &CraftData,
+        coe: &CoeData,
+    ) -> Option<String> {
+        let (omen, lord) = omens.iter().find_map(|o| Some((*o, o.lich()?)))?;
+        if !bone.takes_lords_omens() {
+            let name = omen_name(omen, data).unwrap_or_else(|| format!("omen of {}", lord.name()));
+            return Some(format!("Doesn't work with the {name}"));
+        }
+        // The side the hidden modifier goes on, `None` while it can be either.
+        let side = match self.bone_takes(omens) {
+            BoneTakes::Mark(at) => Some(self.item.mods[at].affix),
+            BoneTakes::Everything => None,
+            BoneTakes::One(side) => side,
+            BoneTakes::Nothing => abyss::side(
+                self.item.free(Affix::Prefix),
+                self.item.free(Affix::Suffix),
+                omens.iter().find_map(|o| o.side()),
+            ),
+        };
+        let has_one = coe.mods_of(&self.base.id).iter().any(|(id, _)| {
+            coe.kind_of(id) == ModKind::Desecrated { lich: Some(lord) }
+                && data.mod_by_id(id).is_some_and(|m| {
+                    m.level <= self.item.item_level && side.is_none_or(|a| m.affix == a)
+                })
+        });
+        (!has_one).then(|| format!("The item can't get a modifier of {}'s", lord.name()))
+    }
+
+    /// Why `bone` can't be used now, with the omens that are active.
+    pub fn bone_refuses_now(&self, bone: Bone, data: &CraftData, coe: &CoeData) -> Option<String> {
+        self.bone_refuses(bone, coe)
+            .or_else(|| self.omens_refuse(bone, &self.omens, data, coe))
+    }
+
+    /// Whether a Necromancy omen for `side` changes what a bone does. Not when
+    /// that is the only side with room, or an Abyssal Mark says where the
+    /// modifier goes: the omen would be money for nothing.
+    pub fn necromancy_matters(&self, side: Affix) -> bool {
+        let other = match side {
+            Affix::Prefix => Affix::Suffix,
+            Affix::Suffix => Affix::Prefix,
+        };
+        !matches!(self.bone_takes(&[]), BoneTakes::Mark(_))
+            && !(self.item.free(side) && !self.item.free(other))
+    }
+
     /// Uses `bone` (`def`, the game's) with the active desecration omens:
     /// see [`super::abyss`].
     pub fn use_bone(
@@ -1239,7 +1294,7 @@ impl Session {
         if !self.steps.is_empty() {
             return Err("Finish the orb in use first".into());
         }
-        if let Some(why) = self.bone_refuses(bone, coe) {
+        if let Some(why) = self.bone_refuses_now(bone, data, coe) {
             return Err(why);
         }
         let mut omens: Vec<OmenKind> = self
@@ -1247,8 +1302,6 @@ impl Session {
             .iter()
             .copied()
             .filter(|o| o.target() == Target::Desecration)
-            // The lords' omens are for weapons and jewellery.
-            .filter(|o| o.lich().is_none() || bone.slot != super::coe::BoneSlot::Rib)
             .collect();
         let mut veil = Veil {
             min_level: bone.min_level(),
@@ -3454,6 +3507,39 @@ mod corruption_and_desecration {
         s.roll_reveal_pick(&data, &pool, &Descriptions::new(vec![]), &mut dice)
             .unwrap();
         assert_eq!(s.ask(), Ask::Orb);
+    }
+
+    /// Ches (2026-12-29) was told to use an Altered Collarbone with the Omen
+    /// of the Blackblooded, bought both, and the game refused: "Omen is
+    /// incompatible with this desecrating item". The other omens go with it.
+    #[test]
+    fn a_lords_omen_isnt_used_where_the_game_refuses_it() {
+        let (data, coe, _, item) = setup(&["Life1", "Str1"]);
+        let pool = pool_of(&data, &coe, &data.bases[0]);
+        let (def, preserved) = collarbone();
+        let altered = Bone {
+            tier: abyss::BoneTier::Altered,
+            ..preserved
+        };
+        let used = |bone: Bone, omens: &[OmenKind], item_level: u32| {
+            let mut item = item.clone();
+            item.item_level = item_level;
+            let mut s = Session::new(item, data.bases[0].clone());
+            for &o in omens {
+                s.toggle_omen(o, &data);
+            }
+            s.use_bone(&def, bone, &data, &coe, &pool)
+        };
+        assert!(used(altered, &[OmenKind::Sovereign], 80).is_err());
+        assert!(used(altered, &[OmenKind::SinistralNecromancy], 80).is_ok());
+        assert!(used(altered, &[OmenKind::AbyssalEchoes], 80).is_ok());
+        assert!(used(preserved, &[OmenKind::Sovereign], 80).is_ok());
+        // Ulaman's only modifier here is a prefix, and nobody else has any.
+        let suffix = [OmenKind::Sovereign, OmenKind::DextralNecromancy];
+        assert!(used(preserved, &suffix, 80).is_err());
+        assert!(used(preserved, &[OmenKind::Liege], 80).is_err());
+        // Nor on an item too low for it (a level 56 belt was refused).
+        assert!(used(preserved, &[OmenKind::Sovereign], 0).is_err());
     }
 
     #[test]

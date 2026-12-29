@@ -963,6 +963,11 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       next steps are for the ring as it is now. A key press on any other
       item opens its price panel. Not automated: needs a person crafting.
 - [ ] In the game: the omens and orbs it names do what the steps say.
+- [ ] In the overlay: with "What should I do?" open, an item worth more than
+      "Spend at most": "Sells now for about" agrees with a price check of it,
+      a step that can take a good modifier waits for that price and warns in
+      red, and after a step that ruined it the window says what it sold for
+      before. Not automated: needs live prices and a person crafting.
 - [ ] (Harness, `craft_making`, needs the game's files) "Make an item": an
       item price checked with the tab on screen is the one to make; the
       cheapest way shows as steps beside what buying one costs; copied again

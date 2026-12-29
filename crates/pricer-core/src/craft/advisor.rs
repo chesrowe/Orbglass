@@ -23,8 +23,14 @@
 //! score, its best mods' ratings added up (the ratings the price check picks
 //! a rare's mods by, [`crate::quick`]), and [`Market`] learns what each score
 //! sells for from a few real price checks, of the items the answer hangs on
-//! the most ([`Advice::to_price`]). Before any it goes by a typical curve,
+//! the most ([`Advised::to_price`]). Before any it goes by a typical curve,
 //! and [`Market::checks`] lets the window say so.
+//!
+//! A score alone says too little, though: two rings of one score can sell for
+//! 4 and for 131 divines, by one modifier. So what is priced is a [`Look`],
+//! the score with the mods behind it. The item in hand goes by its own price
+//! and nothing else's ([`Market::price_of`]), and a dear item says nothing
+//! for one without the mods that make it dear ([`Curve`]).
 //!
 //! What it can't know, and the window says: the game's real odds (Craft of
 //! Exile's estimates, as everywhere in the simulator), and what a buyer pays
@@ -33,9 +39,9 @@
 //! see (sockets, rolls, a base to craft on, a unique).
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::abyss::Bone;
-use super::coe::BoneSlot;
 use super::desc::Descriptions;
 use super::forge::{Mark, Material};
 use super::kit::{Kit, Pool};
@@ -43,7 +49,7 @@ use super::omens::{OmenKind, Target};
 use super::orbs::{self, CraftItem, Orb, OrbKind, Rarity, Tier};
 use super::pool::{self, Entry, ItemMod};
 use super::session::{Ask, Dice, Session, omen_name};
-use super::{CraftData, CurrencyDef};
+use super::{Affix, CraftData, CurrencyDef};
 use crate::quick;
 
 /// How many times each craft is played at first, to find the promising ones.
@@ -163,14 +169,78 @@ pub(super) const GOOD: f64 = 5.0;
 /// What currencies cost, by the game's names, in Exalted Orbs.
 pub type Costs = HashMap<String, f64>;
 
-/// What an item of each score sells for, in Exalted Orbs: a curve through
-/// the real prices found so far.
+/// A mod worth having, as a price sees it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Good {
+    /// What it is: the same for every tier of it. A hash, as the names would
+    /// be copied for every roll.
+    kind: u64,
+    /// The mod itself, its tier with it.
+    id: u64,
+    worth: f64,
+}
+
+/// What an item's price is told by: its score, and the mods behind it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Look {
+    pub score: f64,
+    /// Every mod worth having, the best first. The first [`COUNTED`] make the
+    /// score. None at all for a score by itself ([`Market::learn`]).
+    good: Vec<Good>,
+}
+
+impl Look {
+    fn of(mut good: Vec<Good>) -> Look {
+        good.retain(|g| g.worth >= quick::FLOOR);
+        good.sort_by(|a, b| b.worth.total_cmp(&a.worth));
+        Look {
+            score: good.iter().take(COUNTED).map(|g| g.worth).sum(),
+            good,
+        }
+    }
+
+    /// The mods its price hangs on.
+    fn counted(&self) -> &[Good] {
+        &self.good[..self.good.len().min(COUNTED)]
+    }
+
+    /// How much of what this item sells for `other` hasn't got: the worth of
+    /// the counted mods it lacks, or has at a lower tier.
+    fn missing_in(&self, other: &Look) -> f64 {
+        let has = |kind: u64| other.good.iter().find(|g| g.kind == kind);
+        self.counted()
+            .iter()
+            .map(|g| (g.worth - has(g.kind).map_or(0.0, |o| o.worth)).max(0.0))
+            .sum()
+    }
+
+    /// This item, were it scored `score`: for a price told by a score alone
+    /// ([`Stop`]), among items much like this one.
+    pub(super) fn at(&self, score: f64) -> Look {
+        Look {
+            score,
+            good: self.good.clone(),
+        }
+    }
+
+    /// The same item to a buyer: the same good mods at the same tiers.
+    fn same(&self, other: &Look) -> bool {
+        self.good.len() == other.good.len()
+            && self
+                .good
+                .iter()
+                .all(|g| other.good.iter().any(|o| o.id == g.id))
+    }
+}
+
+/// What items sell for, in Exalted Orbs: the real prices found so far, and a
+/// curve through them ([`Curve`]) for all the others.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Market {
-    /// (score, price) of each item priced.
-    found: Vec<(f64, f64)>,
-    /// Scores the trade site had no answer for: not asked about again.
-    nobody: Vec<f64>,
+    /// Each item priced, and its price.
+    found: Vec<(Look, f64)>,
+    /// Those the trade site had no answer for: not asked about again.
+    nobody: Vec<Look>,
     /// What an item with no modifiers sells for as it is, apart from the
     /// curve: that is the price of a base to craft on (its item level, its
     /// sockets), not of an item with modifiers nobody wants. On the curve it
@@ -178,6 +248,8 @@ pub struct Market {
     /// price pulled the base's down to half (Ches's Hexed Blade, 2026-12-29).
     /// `None` inside: nobody sells one.
     plain: Vec<(Plain, Option<f64>)>,
+    /// Set for a dear item ([`Self::guarded`]): what it really sells for.
+    guard: Option<f64>,
 }
 
 /// What tells one plain base from another of the same name.
@@ -218,56 +290,86 @@ impl Market {
     /// Under this an item isn't worth a listing: counted as nothing.
     const SELLS: f64 = 1.0;
 
-    /// Learns what `item`, of this score, sells for; `None`: nobody sells
-    /// one like it.
-    pub fn learn_item(&mut self, item: &CraftItem, score: f64, price: Option<f64>) {
+    /// Learns what `item`, which looks like `look`, sells for; `None`: nobody
+    /// sells one like it.
+    pub fn learn_item(&mut self, item: &CraftItem, look: Look, price: Option<f64>) {
         match (Plain::of(item), price) {
             (Some(plain), _) => self.plain.push((plain, price)),
-            (None, Some(price)) => self.learn(score, price),
-            (None, None) => self.no_price(score),
+            (None, Some(price)) => self.learn_look(look, price),
+            (None, None) => self.nobody.push(look),
         }
     }
 
-    /// Whether `item`, of this score, needs no search of its own.
-    pub fn knows_item(&self, item: &CraftItem, score: f64) -> bool {
-        match Plain::of(item) {
-            Some(plain) => self.plain.iter().any(|(p, _)| *p == plain),
-            None => self.knows(score),
+    /// The real price found for `item` itself. `None`: it wasn't searched for;
+    /// `None` inside: nobody sells one like it.
+    ///
+    /// Only for the same good mods. Until 2026-12-29 another item of about the
+    /// same score would do: an alloy took the minions' critical damage off
+    /// Ches's ring and put attack speed there, a shade more by the score. The
+    /// ring was never priced again, and "sells now for about 131 divine" stood
+    /// beside a price check that said 4.
+    pub fn own_price(&self, item: &CraftItem, look: &Look) -> Option<Option<f64>> {
+        // The newest, should one be asked for twice.
+        if let Some(plain) = Plain::of(item) {
+            return Some(self.plain.iter().rev().find(|(p, _)| *p == plain)?.1);
         }
+        let found = self.found.iter().rev().find(|(l, _)| l.same(look));
+        found
+            .map(|(_, price)| Some(*price))
+            .or_else(|| self.nobody.iter().any(|l| l.same(look)).then_some(None))
     }
 
-    /// What `item`, of this score, sells for as it is.
-    pub fn price_of(&self, item: &CraftItem, score: f64) -> f64 {
-        let own =
-            Plain::of(item).and_then(|plain| self.plain.iter().rev().find(|(p, _)| *p == plain)?.1);
-        match own {
+    /// What `item` sells for as it is: the real price of one like it, else by
+    /// the curve.
+    pub fn price_of(&self, item: &CraftItem, look: &Look) -> f64 {
+        match self.own_price(item, look).flatten() {
             Some(price) if price < Self::SELLS => 0.0,
             Some(price) => price,
-            None => self.price(score),
+            None => self.curve().of(look),
         }
     }
 
-    /// Learns that an item of this score sells for `price`. One that sold
-    /// for nothing teaches too: it counts as half an Exalted Orb.
+    /// These prices, for work on `item`: one that sells for more than its
+    /// owner means to spend on it, `budget`, is worked on only for prices that
+    /// are real.
+    ///
+    /// All that is known of such an item is mostly its own price, and the
+    /// curve past it is a guess. A few Exalted Orbs may be spent on a guess;
+    /// but a craft puts the item itself at stake, and here that is more than
+    /// the player said they would risk. With Ches's ring (131 divines,
+    /// 2026-12-29) and nothing else priced, the guess promised 89 divines more
+    /// from one more modifier. So a result sells for more than the item only
+    /// when something it has all the good modifiers of really did.
+    pub fn guarded(&self, item: &CraftItem, look: &Look, budget: f64) -> Market {
+        let own = self.own_price(item, look).flatten();
+        Market {
+            guard: own.filter(|price| *price > budget),
+            ..self.clone()
+        }
+    }
+
+    fn learn_look(&mut self, look: Look, price: f64) {
+        // One that sold for nothing teaches too: it counts as half an
+        // Exalted Orb.
+        if look.score.is_finite() && price.is_finite() {
+            self.found.push((look, price.max(0.5)));
+        }
+    }
+
+    /// Learns that items of this score sell for `price`, whatever their mods.
     pub fn learn(&mut self, score: f64, price: f64) {
-        if score.is_finite() && price.is_finite() {
-            self.found.push((score, price.max(0.5)));
-        }
+        let good = Vec::new();
+        self.learn_look(Look { score, good }, price);
     }
 
-    /// Learns that nobody sells anything like an item of this score, so
-    /// there is no price to learn: it isn't asked for again.
-    pub fn no_price(&mut self, score: f64) {
-        self.nobody.push(score);
-    }
-
-    /// Whether an item of `score` needs no search of its own: a real one (or
-    /// its finding nobody selling any) was made of an item much like it.
-    pub fn knows(&self, score: f64) -> bool {
-        let mut asked = self.found.iter().map(|(s, _)| s).chain(&self.nobody);
-        // Half as near as a check speaks for: this is the price everything
-        // else is judged against.
-        asked.any(|s| (s - score).abs() < Self::NEAR / 2.0)
+    /// Whether a search of its own would say little new of an item: one of
+    /// about its score, with nearly the same good mods, was searched for.
+    fn covers(&self, look: &Look) -> bool {
+        let found = self.found.iter().map(|(l, _)| l);
+        found.chain(&self.nobody).any(|l| {
+            (l.score - look.score).abs() < Self::NEAR
+                && (l.good.is_empty() || l.missing_in(look).max(look.missing_in(l)) < Self::NEAR)
+        })
     }
 
     /// How many searches it took, those that found nobody selling one too.
@@ -281,8 +383,9 @@ impl Market {
     }
 
     /// The curve's height and slope: the least squares through the prices'
-    /// logarithms, pulled to the typical curve while there are few.
-    fn line(&self) -> (f64, f64) {
+    /// logarithms, pulled to the typical curve while there are few. `says`: how
+    /// much each price counts.
+    fn line_by(&self, says: impl Fn(&Look) -> f64) -> (f64, f64) {
         let (mut n, mut sx, mut sy, mut sxx, mut sxy) = (
             Self::TRUST_START,
             0.0,
@@ -290,13 +393,13 @@ impl Market {
             Self::TRUST_SLOPE,
             Self::TRUST_SLOPE * Self::SLOPE,
         );
-        for &(x, price) in &self.found {
-            let y = price.ln();
-            n += 1.0;
-            sx += x;
-            sy += y;
-            sxx += x * x;
-            sxy += x * y;
+        for (look, price) in &self.found {
+            let (w, x, y) = (says(look), look.score, price.ln());
+            n += w;
+            sx += w * x;
+            sy += w * y;
+            sxx += w * x * x;
+            sxy += w * x * y;
         }
         // The trust in the slope is always there, so this never divides by 0.
         let slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
@@ -306,35 +409,103 @@ impl Market {
         ((sy - slope * sx) / n, slope)
     }
 
-    /// [`Self::price`], with the curve worked out once for many scores.
-    fn curve(&self) -> impl Fn(f64) -> f64 + '_ {
-        let (start, slope) = self.line();
-        let furthest = self
-            .found
-            .iter()
-            .map(|(s, _)| *s)
-            .reduce(f64::max)
-            .map_or(f64::INFINITY, |s| s + Self::BEYOND);
-        move |score: f64| {
-            let score = score.min(furthest);
-            let line = |s: f64| start + slope * s;
-            // How far off the line the checks near this score were. The 0.1
-            // is the line's own say: at a score that was checked, the real
-            // price should all but win.
-            let (mut off, mut weight) = (0.0, 0.1);
-            for &(s, price) in &self.found {
-                let w = (-((s - score) / Self::NEAR).powi(2)).exp();
-                off += w * (price.ln() - line(s));
-                weight += w;
-            }
-            let price = (line(score) + off / weight).exp();
-            if price < Self::SELLS { 0.0 } else { price }
+    /// The line every price counts the same for.
+    fn line(&self) -> (f64, f64) {
+        self.line_by(|_| 1.0)
+    }
+
+    /// The curve, its line worked out once for many items.
+    pub fn curve(&self) -> Curve<'_> {
+        Curve {
+            market: self,
+            line: self.line(),
+            furthest: self
+                .found
+                .iter()
+                .map(|(l, _)| l.score)
+                .reduce(f64::max)
+                .map_or(f64::INFINITY, |s| s + Self::BEYOND),
         }
     }
 
-    /// What an item of `score` sells for.
+    /// What an item of `score` sells for, whatever its mods.
     pub fn price(&self, score: f64) -> f64 {
-        self.curve()(score)
+        self.curve().of(&Look {
+            score,
+            good: Vec::new(),
+        })
+    }
+}
+
+/// What the runs are priced by: [`Curve`], or in tests a plain function of the
+/// score.
+pub(super) trait Prices {
+    fn of(&self, look: &Look) -> f64;
+}
+
+impl<F: Fn(f64) -> f64> Prices for F {
+    fn of(&self, look: &Look) -> f64 {
+        self(look.score)
+    }
+}
+
+/// The curve through a [`Market`]'s prices.
+///
+/// An item goes by the lower of two: the curve through all the prices, and the
+/// one where a price hardly counts for an item without the mods that were paid
+/// for. The first alone sold every ring without the minions' critical damage
+/// at the price of those with it. The second alone would let an item that lost
+/// a good mod go by the typical curve, above what the item sold for with it.
+/// The app advises spending money by this, so the doubt goes to the low side.
+pub struct Curve<'a> {
+    market: &'a Market,
+    line: (f64, f64),
+    furthest: f64,
+}
+
+impl Curve<'_> {
+    /// What an item that looks like `look` sells for.
+    pub fn of(&self, look: &Look) -> f64 {
+        // How much each price says of this item: next to nothing once what it
+        // was paid for and the item lacks is a good mod.
+        let says = |found: &Look| (-(found.missing_in(look) / Market::NEAR).powi(2)).exp();
+        let all = self.by(look.score, self.line, |_| 1.0);
+        let lacks = |(l, _): &(Look, f64)| l.missing_in(look) > 0.0;
+        let price = if self.market.found.iter().any(lacks) {
+            all.min(self.by(look.score, self.market.line_by(says), says))
+        } else {
+            all
+        };
+        let price = match self.market.guard {
+            Some(now) if price > now => {
+                let shown = self.market.found.iter().filter(|x| !lacks(x));
+                price.min(shown.map(|(_, p)| *p).fold(now, f64::max))
+            }
+            _ => price,
+        };
+        if price < Market::SELLS { 0.0 } else { price }
+    }
+
+    fn by(&self, score: f64, (start, slope): (f64, f64), says: impl Fn(&Look) -> f64) -> f64 {
+        let score = score.min(self.furthest);
+        let line = |s: f64| start + slope * s;
+        // How far off the line the checks near this score were. The 0.1 is the
+        // line's own say: at a score that was checked, the real price should
+        // all but win.
+        let (mut off, mut weight) = (0.0, 0.1);
+        for (look, price) in &self.market.found {
+            let near = (-((look.score - score) / Market::NEAR).powi(2)).exp();
+            let w = near * says(look);
+            off += w * (price.ln() - line(look.score));
+            weight += w;
+        }
+        (line(score) + off / weight).exp()
+    }
+}
+
+impl Prices for Curve<'_> {
+    fn of(&self, look: &Look) -> f64 {
+        Curve::of(self, look)
     }
 }
 
@@ -362,10 +533,23 @@ pub(super) fn wordless() -> Descriptions {
 /// number).
 const COUNTED: usize = quick::LIMIT;
 
-fn score_of(mut worths: Vec<f64>) -> f64 {
-    worths.retain(|w| *w >= quick::FLOOR);
-    worths.sort_by(|a, b| b.total_cmp(a));
-    worths.iter().take(COUNTED).sum()
+/// A mod as a price sees it.
+fn good(affix: Affix, families: &[String], id: &str, worth: f64) -> Good {
+    let hash = |x: &dyn Fn(&mut DefaultHasher)| {
+        let mut h = DefaultHasher::new();
+        x(&mut h);
+        h.finish()
+    };
+    Good {
+        // A mod the game's files don't have has no families: it is one of its
+        // own kind.
+        kind: hash(&|h| match families {
+            [] => id.hash(h),
+            _ => (affix == Affix::Prefix, families).hash(h),
+        }),
+        id: hash(&|h| id.hash(h)),
+        worth,
+    }
 }
 
 impl<'a> Bench<'a> {
@@ -440,7 +624,25 @@ impl<'a> Bench<'a> {
 
     /// The item's score: its best mods' ratings added up.
     pub fn score(&self, item: &CraftItem) -> f64 {
-        score_of(item.mods.iter().map(|m| self.worth(m)).collect())
+        self.look(item).score
+    }
+
+    /// What the item's price is told by.
+    pub fn look(&self, item: &CraftItem) -> Look {
+        Look::of(self.goods(item))
+    }
+
+    fn goods(&self, item: &CraftItem) -> Vec<Good> {
+        item.mods
+            .iter()
+            .map(|m| (m, self.worth(m)))
+            // Most aren't worth having: not looked at any further.
+            .filter(|(_, worth)| *worth >= quick::FLOOR)
+            .map(|(m, worth)| match &m.id {
+                Some(id) => good(m.affix, &m.families, id, worth),
+                None => good(m.affix, &m.families, &m.lines.join("\n"), worth),
+            })
+            .collect()
     }
 
     /// The steps worth trying on the item now. Not every pair of omens is:
@@ -570,24 +772,39 @@ impl<'a> Bench<'a> {
         for def in &self.data.currencies {
             if let Some(bone) = Bone::from_id(&def.id) {
                 if session.bone_refuses(bone, &self.kit.coe).is_none() {
+                    // Not what the game refuses: a player who followed such a
+                    // step bought omens for nothing (Ches, 2026-12-29).
                     let mut add = |omens: &[OmenKind]| {
-                        out.push(Move {
-                            what: Use::Bone(def.clone(), bone),
-                            omens: omens.to_vec(),
-                        });
+                        if session
+                            .omens_refuse(bone, omens, &self.data, &self.kit.coe)
+                            .is_none()
+                        {
+                            out.push(Move {
+                                what: Use::Bone(def.clone(), bone),
+                                omens: omens.to_vec(),
+                            });
+                        }
                     };
                     add(&[]);
-                    add(&[O::SinistralNecromancy]);
-                    add(&[O::DextralNecromancy]);
                     add(&[O::AbyssalEchoes]);
-                    // The lords' omens do nothing for armour. With the omen
-                    // that keeps to suffixes and the one that rolls the
-                    // options again: how the dearest modifiers are aimed at.
-                    if bone.slot != BoneSlot::Rib {
-                        for lord in [O::Sovereign, O::Liege, O::Blackblooded] {
-                            add(&[lord]);
-                            add(&[lord, O::SinistralNecromancy, O::AbyssalEchoes]);
-                            add(&[lord, O::DextralNecromancy, O::AbyssalEchoes]);
+                    // An omen for a side only where it changes something:
+                    // the game puts the modifier on the side with room anyway.
+                    let sides: Vec<O> = [O::SinistralNecromancy, O::DextralNecromancy]
+                        .into_iter()
+                        .filter(|o| o.side().is_some_and(|a| session.necromancy_matters(a)))
+                        .collect();
+                    for &side in &sides {
+                        add(&[side]);
+                        add(&[side, O::AbyssalEchoes]);
+                    }
+                    // A lord's omen, with the one that keeps to a side and the
+                    // one that rolls the options again: how the dearest
+                    // modifiers are aimed at.
+                    for lord in [O::Sovereign, O::Liege, O::Blackblooded] {
+                        add(&[lord]);
+                        add(&[lord, O::AbyssalEchoes]);
+                        for &side in &sides {
+                            add(&[lord, side, O::AbyssalEchoes]);
                         }
                     }
                 }
@@ -717,17 +934,21 @@ impl<'a> Bench<'a> {
 
     /// What one more plain step adds to the price on average, less its cost:
     /// worked out from the odds, not rolled.
-    fn one_more(&self, item: &CraftItem, orb: Orb, price: &impl Fn(f64) -> f64) -> f64 {
+    fn one_more(&self, item: &CraftItem, orb: Orb, price: &impl Prices) -> f64 {
         let offers = item.addable(&self.entries, &self.data, orb);
-        let have: Vec<f64> = item.mods.iter().map(|m| self.worth(m)).collect();
-        let now = price(score_of(have.clone()));
+        let have = self.goods(item);
+        let now = price.of(&Look::of(have.clone()));
         offers
             .iter()
             .zip(pool::chances(&offers))
             .map(|(e, chance)| {
+                let worth = self.worth[&e.m.id];
+                if worth < quick::FLOOR {
+                    return 0.0;
+                }
                 let mut with = have.clone();
-                with.push(self.worth[&e.m.id]);
-                chance / 100.0 * (price(score_of(with)) - now)
+                with.push(good(e.m.affix, &e.m.families, &e.m.id, worth));
+                chance / 100.0 * (price.of(&Look::of(with)) - now)
             })
             .sum()
     }
@@ -745,6 +966,7 @@ pub(super) struct Run {
     pub times: usize,
     pub item: CraftItem,
     pub score: f64,
+    pub look: Look,
     pub spent: f64,
 }
 
@@ -768,6 +990,8 @@ pub struct Advice {
     pub bad: f64,
     pub good: f64,
     pub(super) runs: Vec<Run>,
+    /// The item it is done to, as its price sees it.
+    pub(super) own: Look,
 }
 
 impl Advice {
@@ -799,8 +1023,8 @@ impl Advised {
     }
 
     /// The item whose real price would settle the most: of what the leading
-    /// crafts end in, the scores most of the money comes from and the fewest
-    /// prices are known near. `None` once every such score has one.
+    /// crafts end in, the scores most of the money comes from, among the items
+    /// no search says much of yet. `None` once every such score has one.
     pub fn to_price(&self, market: &Market) -> Option<CraftItem> {
         const LEADING: usize = 3;
         // As wide as a check speaks for.
@@ -809,27 +1033,29 @@ impl Advised {
         let mut money: HashMap<i64, f64> = HashMap::new();
         // One left with no modifiers says nothing of the curve
         // ([`Market::learn_item`]).
-        let runs = || {
-            let leading = self.crafts.iter().take(LEADING).flat_map(|a| &a.runs);
-            leading.filter(|r| !r.item.mods.is_empty())
-        };
-        for r in runs() {
-            *money.entry((r.score / width) as i64).or_default() += price(r.score).max(0.1);
+        let mut all = 0.0;
+        let mut unknown: Vec<&Run> = Vec::new();
+        let leading = self.crafts.iter().take(LEADING).flat_map(|a| &a.runs);
+        for r in leading.filter(|r| !r.item.mods.is_empty()) {
+            let sells = price.of(&r.look).max(0.1);
+            all += sells;
+            // The item with a good mod more is another item, however near its
+            // score is: 242 divines were promised for one never searched for.
+            if !market.covers(&r.look) {
+                *money.entry((r.score / width) as i64).or_default() += sells;
+                unknown.push(r);
+            }
         }
-        let checked = |band: i64| {
-            let asked = market.found.iter().map(|(s, _)| s).chain(&market.nobody);
-            asked.into_iter().any(|s| (s / width) as i64 == band)
-        };
-        let all: f64 = money.values().sum();
         let (band, _) = money
             .into_iter()
             // Bands that hardly matter aren't worth a search.
-            .filter(|(band, m)| *m >= all * 0.05 && !checked(*band))
+            .filter(|(_, m)| *m >= all * 0.05)
             // The band's number breaks ties, so the same item is asked for
             // every time.
             .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
         // The middle one of the band, for a typical item.
-        let mut of_band: Vec<&Run> = runs()
+        let mut of_band: Vec<&Run> = unknown
+            .into_iter()
             .filter(|r| (r.score / width) as i64 == band)
             .collect();
         of_band.sort_by(|a, b| a.score.total_cmp(&b.score));
@@ -932,7 +1158,8 @@ pub fn advise(
     stop: &dyn Fn() -> bool,
 ) -> Option<Advised> {
     let price = market.curve();
-    let now = market.price_of(&session.item, bench.score(&session.item));
+    let own = bench.look(&session.item);
+    let now = market.price_of(&session.item, &own);
     let mut unpriced = Vec::new();
     let mut over_budget = 0;
     let mut plans: Vec<(Move, Then, Vec<String>, f64)> = Vec::new();
@@ -993,7 +1220,7 @@ pub fn advise(
                 )
             })
             .collect();
-        advice(first, *then, uses, *cost, runs, now, &price)
+        advice(first, *then, uses, *cost, runs, &own, now, &price)
     };
     let mut looked = Vec::new();
     for (i, p) in plans.iter().enumerate() {
@@ -1048,7 +1275,7 @@ fn when_to_stop(
     m: &Move,
     cost: f64,
     budget: f64,
-    price: &impl Fn(f64) -> f64,
+    price: &impl Prices,
     dice: &mut Dice,
 ) -> Option<Stop> {
     // (A cost of 0 gives infinity, which is cut to the most there is.)
@@ -1056,14 +1283,17 @@ fn when_to_stop(
     if most < 2 {
         return None;
     }
-    let now = bench.score(&start.item);
-    let rows: Vec<Vec<f64>> = (0..ROWS)
+    let own = bench.look(&start.item);
+    let now = own.score;
+    // What each orb of each row left: its score, and what it sells for.
+    let rows: Vec<Vec<(f64, f64)>> = (0..ROWS)
         .map(|_| {
             let mut s = start.clone();
             let mut row = Vec::with_capacity(most);
             while row.len() < most && bench.play(&mut s, m, dice).is_ok() {
                 s = fresh(&s);
-                row.push(bench.score(&s.item));
+                let look = bench.look(&s.item);
+                row.push((look.score, price.of(&look)));
             }
             row
         })
@@ -1072,14 +1302,15 @@ fn when_to_stop(
     // A price to stop at has to read as more than the item sells for now:
     // "until it sells for about 49", of a ring that does already, tells
     // nobody when to stop.
-    let clearly_more = price(now) * CLEARLY_MORE;
+    let clearly_more = price.of(&own) * CLEARLY_MORE;
     // Scores that came up, evenly spread over how often they did: a score
     // nothing reached can't be told from never stopping.
     let mut better: Vec<f64> = rows
         .iter()
         .flatten()
         .copied()
-        .filter(|&s| s > now && price(s) > clearly_more)
+        .filter(|&(s, sells)| s > now && sells > clearly_more)
+        .map(|(s, _)| s)
         .collect();
     better.sort_by(f64::total_cmp);
     let mut stops: Vec<f64> = (0..STOPS)
@@ -1090,7 +1321,7 @@ fn when_to_stop(
     // one good one is. An item that sells for nothing has nothing to lose.
     let belows = [now, now - GOOD]
         .into_iter()
-        .filter(|&b| price(b) > 0.0)
+        .filter(|&b| price.of(&own.at(b)) > 0.0)
         .map(Some)
         .chain([None]);
     let tries = belows.flat_map(|below| stops.iter().map(move |&at| Stop { at, below, most }));
@@ -1098,9 +1329,9 @@ fn when_to_stop(
         rows.iter()
             .map(|row| {
                 let done = (1..row.len())
-                    .find(|&n| !stop.goes_on(row[n - 1], n))
+                    .find(|&n| !stop.goes_on(row[n - 1].0, n))
                     .unwrap_or(row.len());
-                price(row[done - 1]) - done as f64 * cost
+                row[done - 1].1 - done as f64 * cost
             })
             .sum()
     };
@@ -1119,7 +1350,7 @@ fn run(
     cost: f64,
     costs: &Costs,
     budget: f64,
-    price: &impl Fn(f64) -> f64,
+    price: &impl Prices,
     dice: &mut Dice,
 ) -> Option<Run> {
     let mut s = start.clone();
@@ -1158,11 +1389,13 @@ fn run(
             went_on = true;
         }
     }
+    let look = bench.look(&s.item);
     Some(Run {
         after,
         went_on,
         times,
-        score: bench.score(&s.item),
+        score: look.score,
+        look,
         item: s.item,
         spent,
     })
@@ -1175,7 +1408,7 @@ fn next(
     go_on: f64,
     costs: &Costs,
     left: f64,
-    price: &impl Fn(f64) -> f64,
+    price: &impl Prices,
 ) -> Option<(Orb, f64)> {
     let affordable = |kind: OrbKind, tier: Tier| {
         let orb = Orb::new(kind, tier);
@@ -1204,14 +1437,16 @@ fn next(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn advice(
     first: &Move,
     then: Then,
     uses: &[String],
     cost: f64,
     runs: Vec<Run>,
+    own: &Look,
     now: f64,
-    price: &impl Fn(f64) -> f64,
+    price: &impl Prices,
 ) -> Option<Advice> {
     if runs.is_empty() {
         return None;
@@ -1219,7 +1454,7 @@ fn advice(
     let n = runs.len() as f64;
     let mut profits: Vec<f64> = runs
         .iter()
-        .map(|r| price(r.score) - r.spent - now)
+        .map(|r| price.of(&r.look) - r.spent - now)
         .collect();
     profits.sort_by(f64::total_cmp);
     let at = |share: f64| profits[((profits.len() - 1) as f64 * share).round() as usize];
@@ -1235,6 +1470,7 @@ fn advice(
         bad: at(0.1),
         good: at(0.9),
         runs,
+        own: own.clone(),
     })
 }
 
@@ -1360,6 +1596,188 @@ pub(super) mod tests {
         // Two listings the wrong way round don't turn the curve over.
         m.learn(28.0, 3.0);
         assert!(m.line().1 > 0.0);
+    }
+
+    /// Two rings of nearly one score, and one modifier between them that makes
+    /// the price (Ches's ring, 2026-12-29: 131 divines with it, 4 without).
+    #[test]
+    fn a_dear_item_says_nothing_for_one_without_what_makes_it_dear() {
+        let kit = kit(&[("Life1", 1), ("Chaos1", 1)]);
+        let s = session(&kit, Rarity::Rare, &[]);
+        let pool = kit.pool(&s.base);
+        let mut bench = Bench::new(&kit, &s, &pool);
+        for (id, worth) in [("Chaos1", 6.0), ("Kill1", 6.4), ("Life1", 6.0)] {
+            bench.worth.insert(id.into(), worth);
+        }
+        let item = |mods: &[&str]| session(&kit, Rarity::Rare, mods).item;
+        let (dear, lost) = (item(&["Mana1", "Chaos1"]), item(&["Mana1", "Kill1"]));
+        let mut market = Market::default();
+        market.learn_item(&dear, bench.look(&dear), Some(48_000.0));
+        let look = bench.look(&lost);
+        assert!(look.score > bench.score(&dear), "better by the score");
+        assert_eq!(market.own_price(&lost, &look), None, "a search of its own");
+        assert!(market.price_of(&lost, &look) < 100.0);
+        // A result with the modifier back sells as the dear one did.
+        let again = bench.look(&item(&["Thorns1", "Chaos1"]));
+        assert!(market.curve().of(&again) > 20_000.0);
+        // Its own price in, it is that to the orb, and what is made of it is
+        // counted from there.
+        market.learn_item(&lost, look.clone(), Some(1_500.0));
+        assert_eq!(market.price_of(&lost, &look), 1_500.0);
+        let more = bench.look(&item(&["Life1", "Kill1"]));
+        let sells = market.curve().of(&more);
+        assert!((1_500.0..15_000.0).contains(&sells), "{sells}");
+        // An item that lost a good modifier never goes for more than it did.
+        let mut poor = Market::default();
+        poor.learn_item(&dear, bench.look(&dear), Some(2.0));
+        assert!(poor.price_of(&lost, &look) < 3.0);
+        // Nobody selling one is an answer too: not asked for again.
+        poor.learn_item(&lost, look.clone(), None);
+        assert_eq!(poor.own_price(&lost, &look), Some(None));
+    }
+
+    /// Ches's ring (2026-12-29), before and after, with the modifiers it had.
+    /// It sold for about 131 divines (48,300 Exalted Orbs). The advice was a
+    /// Swift Alloy, which takes a random modifier: the minions' critical damage
+    /// went, and it sold for 4 (1,475).
+    #[test]
+    fn a_dear_ring_is_sold_and_not_gambled_with() {
+        use crate::craft::coe::CoeEssence;
+        let mut kit = kit(&[]);
+        let ring = [
+            ("Damage", Affix::Prefix, 5.0),
+            ("Fire", Affix::Prefix, 5.0),
+            ("Crit", Affix::Suffix, 5.0),
+            ("Speed", Affix::Suffix, 6.0),
+            ("CritDamage", Affix::Suffix, 5.6),
+        ];
+        let others = [
+            ("AttackSpeed", Affix::Suffix, 6.4),
+            ("Spell", Affix::Prefix, 6.0),
+            ("Rarity", Affix::Prefix, 7.0),
+        ];
+        for (id, affix, _) in ring.iter().chain(&others) {
+            kit.data.mods.push(m(id, *affix, 1, id));
+        }
+        let rolls = [
+            "Damage",
+            "Fire",
+            "Crit",
+            "Speed",
+            "CritDamage",
+            "Spell",
+            "Rarity",
+            "Mana1",
+        ];
+        let rolls = rolls.map(|id| (id.to_owned(), 100));
+        kit.coe.class_mods.insert(1, rolls.to_vec());
+        kit.data.essences.push(CurrencyDef {
+            id: "Alloy".into(),
+            name: "Swift Alloy".into(),
+            text: String::new(),
+        });
+        kit.coe.essences.push(CoeEssence {
+            item: "Alloy".into(),
+            removes: true,
+            mods: [(1, vec!["AttackSpeed".to_owned()])].into(),
+        });
+        let kit = Kit::new(kit.data, kit.coe);
+        let costs = costs(&[
+            ("Swift Alloy", 5.7),
+            ("Exalted Orb", 1.0),
+            ("Chaos Orb", 30.0),
+            ("Orb of Annulment", 90.0),
+        ]);
+        let budget = 3_688.0;
+        let before = ["Damage", "Fire", "Crit", "Speed", "CritDamage"];
+        let after = ["Damage", "Fire", "Crit", "Speed", "AttackSpeed"];
+        let told = |mods: &[&str], market: &mut Market, own: f64| -> Advised {
+            let s = session(&kit, Rarity::Rare, mods);
+            let pool = kit.pool(&s.base);
+            let mut bench = Bench::new(&kit, &s, &pool);
+            for (id, _, worth) in ring.iter().chain(&others) {
+                bench.worth.insert((*id).into(), *worth);
+            }
+            let look = bench.look(&s.item);
+            assert_eq!(
+                market.own_price(&s.item, &look),
+                None,
+                "a search of its own"
+            );
+            market.learn_item(&s.item, look.clone(), Some(own));
+            let guarded = market.guarded(&s.item, &look, budget);
+            let got = advise(&bench, &s, &costs, &guarded, budget, 1, &|| false).unwrap();
+            assert_eq!(got.now, own);
+            got
+        };
+        let mut market = Market::default();
+        let got = told(&before, &mut market, 48_300.0);
+        assert!(got.sell(), "{:?}", got.crafts[0].uses);
+        let alloy = got.crafts.iter().find(|a| a.uses == ["Swift Alloy"]);
+        let alloy = alloy.expect("tried, and found to lose");
+        assert!(alloy.profit < -10_000.0, "{}", alloy.profit);
+        // What might pay is still looked up: a real price can change the mind.
+        assert!(got.to_price(&market).is_some());
+        // The ruined ring is known for one, whatever its score.
+        // (`told` checks that its own search is due, and that its price wins.)
+        told(&after, &mut market, 1_475.0);
+    }
+
+    /// The bones' steps are ones the game takes, and use no omen for nothing.
+    #[test]
+    fn a_bone_is_advised_only_with_omens_that_go_with_it() {
+        use crate::craft::coe::{Lich, ModKind};
+        let mut kit = full();
+        kit.data
+            .mods
+            .push(m("Kurgal1", Affix::Prefix, 65, "Kurgal"));
+        let list = kit.coe.class_mods.get_mut(&1).unwrap();
+        list.push(("Kurgal1".into(), 100));
+        let lich = Some(Lich::Kurgal);
+        kit.coe
+            .mod_kinds
+            .insert("Kurgal1".into(), ModKind::Desecrated { lich });
+        kit.coe.class_group.insert(1, 5);
+        for (id, name) in [("Breach", "Altered"), ("Jewellery", "Preserved")] {
+            kit.data.currencies.push(CurrencyDef {
+                id: format!("Metadata/Items/Currency/AbyssalBenchTicket{id}"),
+                name: format!("{name} Collarbone"),
+                text: String::new(),
+            });
+        }
+        let kit = Kit::new(kit.data, kit.coe);
+        let omens = |mods: &[&str], bone: &str| -> Vec<Vec<OmenKind>> {
+            let s = session(&kit, Rarity::Rare, mods);
+            let moves = Bench::new(&kit, &s, &kit.pool(&s.base)).moves(&s);
+            let with = |m: Move| match m.what {
+                Use::Bone(def, _) if def.name.starts_with(bone) => Some(m.omens),
+                _ => None,
+            };
+            moves.into_iter().filter_map(with).collect()
+        };
+        use OmenKind as O;
+        let lords = |all: &[Vec<OmenKind>]| -> Vec<OmenKind> {
+            let mut l: Vec<_> = all.iter().flatten().copied().collect();
+            l.retain(|o| o.lich().is_some());
+            l.dedup();
+            l
+        };
+        // Ches's ring: two prefixes and three suffixes.
+        let his = ["F0T7", "F1T7", "F13T7", "F14T7", "F15T7"];
+        let altered = omens(&his, "Altered");
+        assert_eq!(lords(&altered), []);
+        assert!(altered.contains(&vec![O::AbyssalEchoes]));
+        let preserved = omens(&his, "Preserved");
+        assert_eq!(lords(&preserved), [O::Blackblooded], "the others have none");
+        assert!(preserved.contains(&vec![O::Blackblooded, O::AbyssalEchoes]));
+        // The one slot free is a prefix's: no omen is needed for it.
+        let needless =
+            |all: &[Vec<OmenKind>]| all.iter().flatten().any(|o| *o == O::SinistralNecromancy);
+        assert!(!needless(&altered) && !needless(&preserved));
+        assert!(
+            needless(&omens(&["F0T7", "F13T7"], "Preserved")),
+            "either side"
+        );
     }
 
     /// One slot free, the good mod 1 time in 4: worth a quarter of what it

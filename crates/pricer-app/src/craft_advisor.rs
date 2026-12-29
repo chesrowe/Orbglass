@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use pricer_core::craft::advisor::{self, Bench, Costs, Market};
+use pricer_core::craft::advisor::{self, Bench, Costs, Look, Market};
 use pricer_core::craft::advisor_words::{self as words, Outcome, Step};
 use pricer_core::craft::item::copy_text;
 use pricer_core::craft::kit::{Kit, Pool};
@@ -94,6 +94,21 @@ pub struct Craft {
     pub spend_most: f64,
     pub steps: Vec<Step>,
     pub results: Vec<Outcome>,
+    /// Which of the item's good modifiers it can take, and what that costs,
+    /// in words; `None` when they are all safe.
+    pub risk: Option<String>,
+}
+
+/// Where the price of the item in hand comes from. The advice stands on it:
+/// what a craft makes is counted from there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Own {
+    /// A trade search for this very item, by the price check's own rules.
+    Searched,
+    /// None was made yet: an estimate, from other items' prices.
+    NotYet,
+    /// One was, and nothing like it is on sale: an estimate too.
+    NobodySells,
 }
 
 /// The advisor's answer for the item as it is.
@@ -107,10 +122,12 @@ pub struct Answer {
     /// Currencies with no price: what uses them isn't tried.
     pub unpriced: Vec<String>,
     pub over_budget: usize,
-    /// The item whose real price would settle the most, and its score.
-    to_price: Option<(f64, CraftItem)>,
-    /// The item's own score.
-    score: f64,
+    /// What `now` rests on.
+    pub own: Own,
+    /// The item whose real price would settle the most, and its look.
+    to_price: Option<(Look, CraftItem)>,
+    /// The item's own look.
+    look: Look,
 }
 
 impl Answer {
@@ -136,12 +153,14 @@ struct Question {
 
 fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
     let bench = Bench::new(kit, &q.session, &q.pool);
+    let look = bench.look(&q.session.item);
+    // Against the whole budget: what is left of it shrinks with each step, and
+    // the item is no dearer for that.
+    let market = q.market.guarded(&q.session.item, &look, q.budget + q.spent);
     // The same luck every time: the answer changes with the prices, never
     // by itself.
     const SEED: u64 = 1;
-    let got = advisor::advise(
-        &bench, &q.session, &q.costs, &q.market, q.budget, SEED, stop,
-    )?;
+    let got = advisor::advise(&bench, &q.session, &q.costs, &market, q.budget, SEED, stop)?;
     let sell = got.sell().then(|| {
         // Nothing left that the budget pays for, because of what went before.
         if got.crafts.is_empty() && got.over_budget > 0 && q.spent > 0.0 {
@@ -151,25 +170,29 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
         }
     });
     let say = |exalted: f64| shown(exalted, Some(&q.rates)).to_string();
+    // By the prices as they are: a result thought to be worth more is just
+    // what a real search should be spent on.
     let to_price = got.to_price(&q.market).map(|item| {
         let item = advisor::worded(&item, kit);
-        (bench.score(&item), item)
+        (bench.look(&item), item)
     });
     let crafts = got
         .crafts
         .iter()
         .map(|a| {
-            let results = words::outcomes(a, &q.session, &bench, kit, &q.market, got.now);
+            let results = words::outcomes(a, &q.session, &bench, kit, &market, got.now);
             let mut steps = words::steps(
                 &a.first, &q.session, &bench, kit, &q.costs, &results, &q.key,
             );
-            let again = words::again_step(a, &q.session, &q.market, &say);
+            let again = words::again_step(a, &q.session, &market, &say);
             let mut name = words::short_name(&a.first, &kit.data);
             let repeats = again.is_some();
             if repeats {
                 name += ", several times";
             }
             steps.extend(again);
+            let risk = words::risk(a, &q.session, &bench, &market)
+                .map(|r| words::risk_line(&r, &q.session, got.now, &say));
             Craft {
                 name,
                 uses: a.uses.clone(),
@@ -180,6 +203,7 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
                 spend_most: a.spend_most,
                 steps,
                 results,
+                risk,
             }
         })
         .collect();
@@ -190,8 +214,19 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
         unpriced: got.unpriced,
         over_budget: got.over_budget,
         to_price,
-        score: bench.score(&q.session.item),
+        own: match q.market.own_price(&q.session.item, &look) {
+            Some(Some(_)) => Own::Searched,
+            Some(None) => Own::NobodySells,
+            None => Own::NotYet,
+        },
+        look,
     })
+}
+
+/// An item's modifiers in one line, for the log.
+fn mods_of(item: &CraftItem) -> String {
+    let mods: Vec<String> = item.mods.iter().map(|m| m.lines.join(" / ")).collect();
+    format!("[{}]", mods.join("; "))
 }
 
 /// The item being crafted.
@@ -208,6 +243,9 @@ struct Brought {
     /// budget is for one item altogether: without this every orb of a row of
     /// them would find it whole again, and the row would never end.
     spent: f64,
+    /// What it really sold for before it last changed ([`Own::Searched`]),
+    /// to say so when a step made it worth less ([`Advisor::lost_from`]).
+    sold_for: Option<f64>,
 }
 
 /// An answer being worked out on a thread of its own.
@@ -350,8 +388,8 @@ pub struct Advisor {
     /// What each base's items sell for, learned from real prices, and since
     /// when.
     markets: HashMap<String, (Market, Instant)>,
-    /// The item asked about: its number, base, score and itself.
-    asking: Option<(u64, String, f64, CraftItem)>,
+    /// The item asked about: its number, base, look and itself.
+    asking: Option<(u64, String, Look, CraftItem)>,
     count: u64,
     /// Nothing is asked before this.
     not_before: Option<Instant>,
@@ -487,10 +525,113 @@ impl Advisor {
             .map_or(0.0, |c| c.cost)
     }
 
+    /// Whether the steps of `craft` wait for the item's own price: they can
+    /// take a good modifier, and until that price is in nobody knows what is
+    /// at stake. (By the ratings alone Ches's ring of 131 divines looked like
+    /// 69 Exalted Orbs, and the advice was the step that ruined it.)
+    pub fn holds_back(&self, craft: &Craft) -> bool {
+        craft.risk.is_some() && self.answer.as_ref().is_some_and(|a| a.own == Own::NotYet)
+    }
+
+    /// The log's lines about the crafting: enough to trace afterwards what the
+    /// player was told, what they had then, and what they had next. (Ches
+    /// asked for them on 2026-12-29: how a ring of about 131 divines was
+    /// ruined had to be pieced together from the prices it left behind.)
+    fn advice_line(&self) -> Option<String> {
+        let (b, a) = (self.item.as_ref()?, self.answer.as_ref()?);
+        let told = match (&a.sell, a.crafts.first()) {
+            (Some(s), _) => s.title.clone(),
+            (None, Some(c)) => c.uses.join(" + "),
+            (None, None) => "nothing within the budget".into(),
+        };
+        let others: Vec<String> = a
+            .crafts
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} (costs {:.1}, profit {:.1}, loses {:.2}{})",
+                    c.uses.join(" + "),
+                    c.cost,
+                    c.profit,
+                    c.losing,
+                    c.risk
+                        .as_ref()
+                        .map(|r| format!(", {r}"))
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        Some(format!(
+            "advice for {}: {told}. Now {:.1} exalted ({:?}, {} searches). Budget {}, spent {:.1}. \
+             Crafts: {}",
+            mods_of(&b.session.item),
+            a.now,
+            a.own,
+            self.checks(),
+            self.budget,
+            b.spent,
+            others.join("; "),
+        ))
+    }
+
+    /// The item as the step left it, beside what it was and what the player
+    /// had been told to use.
+    fn change_line(&self, after: &CraftItem, how: &str) -> String {
+        let told = self
+            .answer
+            .as_ref()
+            .and_then(|a| match a.doing(self.shown) {
+                Some(i) => a.crafts.get(i).map(|c| c.uses.join(" + ")),
+                None => a.sell.as_ref().map(|s| s.title.clone()),
+            });
+        // Another item altogether has no "before".
+        let before = self
+            .item
+            .as_ref()
+            .map(|b| &b.session.item)
+            .filter(|b| b.base == after.base && b.item_level == after.item_level);
+        format!(
+            "{} (item level {}) {how}. Told: {}. Sold for {:?} exalted. Before {}. After {}. {}",
+            after.base,
+            after.item_level,
+            told.as_deref().unwrap_or("nothing yet"),
+            self.real_price(),
+            before.map_or("not known".into(), mods_of),
+            mods_of(after),
+            before
+                .map(|b| words::what_changed(b, after))
+                .unwrap_or_default(),
+        )
+    }
+
+    /// What the item in hand really sells for, or did before its last changes
+    /// if it was changed faster than it could be searched for. An estimate
+    /// never counts: a "loss" from one would only be the guess put right.
+    fn real_price(&self) -> Option<f64> {
+        match &self.answer {
+            Some(a) if a.own == Own::Searched => Some(a.now),
+            _ => self.item.as_ref()?.sold_for,
+        }
+    }
+
+    /// What the item sold for before, when it now sells for clearly less.
+    /// Both are real prices. (Ches's ring, 2026-12-29: a step took it from
+    /// about 131 divines to 4, and the window didn't say a word.)
+    pub fn lost_from(&self) -> Option<f64> {
+        // Two searches for one item differ by some: sellers come and go.
+        const CLEARLY: f64 = 0.75;
+        let (a, b) = (self.answer.as_ref()?, self.item.as_ref()?);
+        b.sold_for
+            .filter(|before| a.own == Own::Searched && a.now < before * CLEARLY)
+    }
+
     /// The player says which result came up, instead of copying the item.
     pub fn got(&mut self, item: CraftItem) {
         let cost = self.step_cost();
+        let sold_for = self.real_price();
+        tracing::info!("crafting: {}", self.change_line(&item, "picked by hand"));
         if let Some(b) = &mut self.item {
+            b.sold_for = sold_for;
             b.spent += cost;
             b.session = Session::new(item, b.session.base.clone());
             b.own_asked = false;
@@ -559,6 +700,9 @@ impl Advisor {
                 // several times can change with the prices.
                 self.shown = open.and_then(|c| answer.crafts.iter().position(|n| n.uses == c.uses));
                 self.answer = Some(answer);
+                if let Some(line) = self.advice_line() {
+                    tracing::info!("crafting: {line}");
+                }
             }
         }
         if !self.stale || self.working.is_some() {
@@ -603,6 +747,7 @@ impl Advisor {
     fn open_item(&mut self, kit: &Kit, item: ParsedItem) {
         self.problem = None;
         let cost = self.step_cost();
+        let sold_for = self.real_price();
         self.shown = None;
         match kit.open(&item) {
             Ok((session, pool)) => {
@@ -614,18 +759,17 @@ impl Advisor {
                 {
                     return;
                 }
+                tracing::info!("crafting: {}", self.change_line(&session.item, "copied"));
                 self.answer = None;
                 self.picking = None;
                 // The one being crafted, by what `Follow` knows it by; a
                 // Craft button can bring any other.
-                let spent = self
-                    .item
-                    .as_ref()
-                    .filter(|b| {
-                        b.session.base.name == session.base.name
-                            && b.session.item.item_level == session.item.item_level
-                    })
-                    .map_or(0.0, |b| b.spent + cost);
+                let same = self.item.as_ref().filter(|b| {
+                    b.session.base.name == session.base.name
+                        && b.session.item.item_level == session.item.item_level
+                });
+                let spent = same.map_or(0.0, |b| b.spent + cost);
+                let sold_for = same.and(sold_for);
                 self.item = Some(Brought {
                     found: item,
                     session,
@@ -633,6 +777,7 @@ impl Advisor {
                     own_asked: false,
                     by_hand: false,
                     spent,
+                    sold_for,
                 });
                 self.changed();
             }
@@ -646,13 +791,15 @@ impl Advisor {
 
     /// The next item to price: the one in hand first (all else is judged
     /// against it), then those the answer hangs on.
-    fn next_price(&self) -> Option<(f64, CraftItem)> {
+    fn next_price(&self) -> Option<(Look, CraftItem)> {
         let (b, a) = (self.item.as_ref()?, self.answer.as_ref()?);
         // Each step of a craft brings the item back changed, and each new
-        // base brings another: not one search each, but one for an item
-        // worth clearly more or less than any priced within the hour.
-        if !b.own_asked && !self.market().knows_item(&b.session.item, a.score) {
-            return Some((a.score, b.session.item.clone()));
+        // base brings another: a search for one whose good modifiers weren't
+        // searched for within the hour. By its score alone, a ring that had
+        // just lost its best modifier went on at the old price
+        // ([`Market::own_price`]).
+        if !b.own_asked && a.own == Own::NotYet {
+            return Some((a.look.clone(), b.session.item.clone()));
         }
         if self.market().searches() >= CHECKS {
             return None;
@@ -679,14 +826,14 @@ impl Advisor {
         if self.asking.is_some() || self.working() {
             return None;
         }
-        let (score, item) = self.next_price()?;
+        let (look, item) = self.next_price()?;
         let b = self.item.as_mut()?;
         let entries = kit.entries(&b.pool);
         let tier = |id: &str| Some(orbs::tier(kit.find(id)?, &entries) as u32);
         let checked = priced::as_checked(&b.found, &item, tier);
         b.own_asked = true;
         self.count += 1;
-        self.asking = Some((self.count, b.session.base.name.clone(), score, item));
+        self.asking = Some((self.count, b.session.base.name.clone(), look, item));
         Some(Ask::Price(self.count, Box::new(checked)))
     }
 
@@ -720,7 +867,7 @@ impl Advisor {
     /// What the item asked about as `n` sells for, in Exalted Orbs; `None`
     /// inside: nothing like it is on sale.
     pub fn price_answered(&mut self, n: u64, result: Result<Option<f64>, Refused>) {
-        let Some((_, base, score, item)) = self.asking.take_if(|(asked, ..)| *asked == n) else {
+        let Some((_, base, look, item)) = self.asking.take_if(|(asked, ..)| *asked == n) else {
             return;
         };
         let answered = match result {
@@ -749,7 +896,16 @@ impl Advisor {
                 self.markets.get_mut(&base).expect("just put in")
             }
         };
-        market.learn_item(&item, score, answered);
+        // What it was searched as, and the answer: the whole advice is worked
+        // out from these few prices.
+        tracing::info!(
+            base,
+            mods = %mods_of(&item),
+            score = look.score,
+            exalted = ?answered,
+            "crafting: priced by a trade search"
+        );
+        market.learn_item(&item, look, answered);
         self.not_before = Some(Instant::now() + self.pause);
         self.changed();
     }
@@ -786,6 +942,7 @@ impl Advisor {
         serde_json::json!({
             "budget": self.budget,
             "spent": self.spent(),
+            "lost_from": self.lost_from(),
             "problem": self.problem,
             "note": self.note,
             "checks": self.checks(),
@@ -797,6 +954,7 @@ impl Advisor {
             })),
             "answer": self.answer.as_ref().map(|a| serde_json::json!({
                 "now": a.now,
+                "own": format!("{:?}", a.own),
                 "sell": a.sell.as_ref().map(step),
                 "unpriced": a.unpriced,
                 "over_budget": a.over_budget,
@@ -806,6 +964,8 @@ impl Advisor {
                     "cost": c.cost,
                     "profit": c.profit,
                     "losing": c.losing,
+                    "risk": c.risk,
+                    "waits": self.holds_back(c),
                     "spend_most": c.spend_most,
                     "steps": c.steps.iter().map(step).collect::<Vec<_>>(),
                     "results": c.results.iter().map(|r| serde_json::json!({
@@ -1045,6 +1205,91 @@ pub(crate) mod tests {
         assert!(a.answer.is_some());
     }
 
+    /// Ches's ring (2026-12-29) sold for about 131 divines, until an alloy took
+    /// its best modifier and left another worth as much by the score. It was
+    /// never searched for again: the window went on saying 131 beside a price
+    /// check that said 4, and had him buy omens and a bone on the strength of it.
+    #[test]
+    fn an_item_that_lost_its_best_modifier_is_priced_anew() {
+        // Worth about as much as the chaos resistance, by the ratings.
+        const SPEED: &str = "{ Suffix Modifier \"Stars\" (Tier: 1) }\n8% increased Attack Speed\n";
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        a.bring(ring(80, CHAOS));
+        settle(&mut a, &kit);
+        while let Some(Ask::Price(n, _)) = a.ask(&kit) {
+            a.price_answered(n, Ok(Some(5000.0)));
+            settle(&mut a, &kit);
+        }
+        assert!((a.answer.as_ref().unwrap().now - 5000.0).abs() < 500.0);
+        // The good suffix gone, and another there instead.
+        a.bring(ring(80, SPEED));
+        settle(&mut a, &kit);
+        let now = a.answer.as_ref().unwrap().now;
+        assert!(now < 500.0, "not at the lost modifier's price: {now}");
+        let Some(Ask::Price(n, item)) = a.ask(&kit) else {
+            panic!("its own price is asked for: {}", a.state());
+        };
+        assert!(item.mods.iter().any(|m| m.name.as_deref() == Some("Stars")));
+        a.price_answered(n, Ok(Some(20.0)));
+        settle(&mut a, &kit);
+        let got = a.answer.as_ref().unwrap();
+        assert_eq!(got.now, 20.0, "the search's own answer");
+        // And it says that the step cost it that: Ches had to find out from
+        // a price check.
+        assert_eq!(a.lost_from(), Some(5000.0));
+        // Another ring altogether lost nothing.
+        a.bring(ring(79, ""));
+        settle(&mut a, &kit);
+        assert_eq!(a.lost_from(), None);
+    }
+
+    /// A step that can take a good modifier waits for the item's own price: the
+    /// guess before it made light of Ches's ring (2026-12-29). What was told,
+    /// and what the item was before and after, can be read in the log.
+    #[test]
+    fn a_risky_step_waits_for_the_price_and_the_log_tells_the_story() {
+        let kit = kit();
+        let mut a = Advisor::new("1 divine", Duration::ZERO);
+        a.open = true;
+        a.bring(ring(80, CHAOS));
+        a.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(a.ask(&kit), Some(Ask::Costs(_))));
+        a.costs_answered(Ok((Costs::from([("Chaos Orb".to_owned(), 1.0)]), rates())));
+        settle(&mut a, &kit);
+        let craft = a.answer.as_ref().unwrap().crafts[0].clone();
+        let risk = craft.risk.as_ref().expect("a Chaos Orb takes one");
+        assert!(risk.contains("+12 to Chaos Resistance"), "{risk}");
+        assert!(a.holds_back(&craft), "nobody knows yet what is at stake");
+        let Some(Ask::Price(n, _)) = a.ask(&kit) else {
+            panic!("its own price is due");
+        };
+        a.price_answered(n, Ok(Some(5000.0)));
+        settle(&mut a, &kit);
+        let got = a.answer.clone().unwrap();
+        assert!(!a.holds_back(&got.crafts[0]));
+        assert!(got.sell.is_some(), "dearer than the budget: {}", a.state());
+
+        let told = a.advice_line().unwrap();
+        let had = "[+15 to maximum Life; +12 to Chaos Resistance]";
+        for words in [had, "5000.0 exalted (Searched", "Chaos Orb (costs 1.0"] {
+            assert!(told.contains(words), "{words}: {told}");
+        }
+        let CraftItem { mut mods, .. } = a.session().unwrap().item.clone();
+        mods.pop();
+        let after = CraftItem {
+            mods,
+            ..a.session().unwrap().item.clone()
+        };
+        let line = a.change_line(&after, "copied");
+        for words in [
+            "Sold for Some(5000.0)",
+            &format!("Before {had}. After [+15 to maximum Life]. Lost +12"),
+        ] {
+            assert!(line.contains(words), "{words}: {line}");
+        }
+    }
+
     /// While it says to sell, the best craft is the first of the other ways:
     /// clicking that row went on saying to sell.
     #[test]
@@ -1145,7 +1390,7 @@ pub(crate) mod tests {
             "{ Suffix Modifier \"Kill1\" (Tier: 1) }\n+12 Life gained on Kill\n",
         ));
         settle(&mut a, &kit);
-        let now = a.answer.as_ref().unwrap().score;
+        let now = a.answer.as_ref().unwrap().look.score;
         a.costs_asked = Some("Iron Ring".into());
         let costs = Costs::from([("Chaos Orb".to_owned(), 1.0)]);
         a.costs_answered(Ok((costs, rates())));

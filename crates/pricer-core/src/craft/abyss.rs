@@ -21,6 +21,10 @@
 //!   the Sovereign, Liege or Blackblooded makes one of them Ulaman's,
 //!   Amanamu's or Kurgal's; an Omen of Abyssal Echoes allows a second set
 //!   of three.
+//! - The lords' omens don't go with every bone: the game refuses the bone
+//!   while one is active ("Omen is incompatible with this desecrating
+//!   item"). See [`Bone::takes_lords_omens`] and
+//!   [`super::session::Session::omens_refuse`].
 
 use super::coe::{BoneSlot, Lich};
 use super::session::Dice;
@@ -95,6 +99,16 @@ impl Bone {
         } else {
             0
         }
+    }
+
+    /// Whether an Omen of the Sovereign, Liege or Blackblooded can be active
+    /// when it is used. Their texts name weapons and jewellery, so no rib does.
+    /// Nor does the Altered Collarbone, though it is for jewellery: Ches's was
+    /// refused with the Blackblooded active (2026-12-29), after the advisor
+    /// had him buy both. No text of the game says so. It fits what the bone
+    /// is: its reveal has a list of its own to offer from.
+    pub fn takes_lords_omens(self) -> bool {
+        self.slot != BoneSlot::Rib && self.tier != BoneTier::Altered
     }
 
     /// The highest item level it takes.
