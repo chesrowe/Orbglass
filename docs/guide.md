@@ -917,7 +917,9 @@ Sanctification, Catalysing Exaltation, Chance, the Ancients).
 
 What items sell for is estimated: about three real trade searches an hour
 for each kind of base, one each half minute, for the results that matter the
-most, and a curve between them. An item much like one priced already takes
+most, and a curve between them. An item with no modifiers yet is worth its own
+search's price, as a base to craft on; that says nothing of what a crafted
+one sells for, so it isn't on the curve. An item much like one priced already takes
 no search. Orbs, essences and omens never do: their prices are the currency
 exchange's, from poe.ninja, updated every hour. The steps show at once and may change as those come in. The chances
 are Craft of Exile's estimates: the game keeps the real ones secret.

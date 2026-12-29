@@ -171,6 +171,30 @@ pub struct Market {
     found: Vec<(f64, f64)>,
     /// Scores the trade site had no answer for: not asked about again.
     nobody: Vec<f64>,
+    /// What an item with no modifiers sells for as it is, apart from the
+    /// curve: that is the price of a base to craft on (its item level, its
+    /// sockets), not of an item with modifiers nobody wants. On the curve it
+    /// lifted every poor result to the base's own price, and a poor result's
+    /// price pulled the base's down to half (Ches's Hexed Blade, 2026-12-29).
+    /// `None` inside: nobody sells one.
+    plain: Vec<(Plain, Option<f64>)>,
+}
+
+/// What tells one plain base from another of the same name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Plain {
+    item_level: u32,
+    sockets: u32,
+}
+
+impl Plain {
+    /// `None`: it has modifiers, so its score says what it sells for.
+    fn of(item: &CraftItem) -> Option<Plain> {
+        item.mods.is_empty().then_some(Plain {
+            item_level: item.item_level,
+            sockets: item.sockets.own + item.added_sockets,
+        })
+    }
 }
 
 impl Market {
@@ -193,6 +217,35 @@ impl Market {
     const BEYOND: f64 = 3.0;
     /// Under this an item isn't worth a listing: counted as nothing.
     const SELLS: f64 = 1.0;
+
+    /// Learns what `item`, of this score, sells for; `None`: nobody sells
+    /// one like it.
+    pub fn learn_item(&mut self, item: &CraftItem, score: f64, price: Option<f64>) {
+        match (Plain::of(item), price) {
+            (Some(plain), _) => self.plain.push((plain, price)),
+            (None, Some(price)) => self.learn(score, price),
+            (None, None) => self.no_price(score),
+        }
+    }
+
+    /// Whether `item`, of this score, needs no search of its own.
+    pub fn knows_item(&self, item: &CraftItem, score: f64) -> bool {
+        match Plain::of(item) {
+            Some(plain) => self.plain.iter().any(|(p, _)| *p == plain),
+            None => self.knows(score),
+        }
+    }
+
+    /// What `item`, of this score, sells for as it is.
+    pub fn price_of(&self, item: &CraftItem, score: f64) -> f64 {
+        let own =
+            Plain::of(item).and_then(|plain| self.plain.iter().rev().find(|(p, _)| *p == plain)?.1);
+        match own {
+            Some(price) if price < Self::SELLS => 0.0,
+            Some(price) => price,
+            None => self.price(score),
+        }
+    }
 
     /// Learns that an item of this score sells for `price`. One that sold
     /// for nothing teaches too: it counts as half an Exalted Orb.
@@ -219,12 +272,12 @@ impl Market {
 
     /// How many searches it took, those that found nobody selling one too.
     pub fn searches(&self) -> usize {
-        self.found.len() + self.nobody.len()
+        self.found.len() + self.nobody.len() + self.plain.len()
     }
 
     /// How many real prices it rests on.
     pub fn checks(&self) -> usize {
-        self.found.len()
+        self.found.len() + self.plain.iter().filter(|(_, p)| p.is_some()).count()
     }
 
     /// The curve's height and slope: the least squares through the prices'
@@ -748,7 +801,12 @@ impl Advised {
         let width = Market::NEAR;
         let price = market.curve();
         let mut money: HashMap<i64, f64> = HashMap::new();
-        let runs = || self.crafts.iter().take(LEADING).flat_map(|a| &a.runs);
+        // One left with no modifiers says nothing of the curve
+        // ([`Market::learn_item`]).
+        let runs = || {
+            let leading = self.crafts.iter().take(LEADING).flat_map(|a| &a.runs);
+            leading.filter(|r| !r.item.mods.is_empty())
+        };
         for r in runs() {
             *money.entry((r.score / width) as i64).or_default() += price(r.score).max(0.1);
         }
@@ -865,7 +923,7 @@ pub fn advise(
     stop: &dyn Fn() -> bool,
 ) -> Option<Advised> {
     let price = market.curve();
-    let now = price(bench.score(&session.item));
+    let now = market.price_of(&session.item, bench.score(&session.item));
     let mut unpriced = Vec::new();
     let mut over_budget = 0;
     let mut plans: Vec<(Move, Then, Vec<String>, f64)> = Vec::new();
