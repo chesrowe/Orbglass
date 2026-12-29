@@ -239,9 +239,9 @@ pub fn bar_name(name: &pricer_core::boss_watch::Name) -> String {
     read
 }
 
-/// The part of a picture of the whole screen that `spot` is.
+/// The part of a picture that `spot` is.
 #[cfg(windows)]
-fn cut_spot(screen: &Picture, spot: pricer_core::boss_watch::Spot) -> Option<Picture> {
+pub fn cut_spot(screen: &Picture, spot: pricer_core::boss_watch::Spot) -> Option<Picture> {
     screen.cut(Area {
         x: spot.x as f32,
         y: spot.y as f32,

@@ -256,6 +256,8 @@ crates/
     boss_watch.rs                      the boss timer by itself: where the boss's bar and "Map
                                        Completed" are on any screen, the life left read off a
                                        picture, a fight followed from look to look
+    skill_flash.rs                     skills flashing at the cursor: where the skill bar's icons are on any
+                                       screen, a cooldown's hand followed from look to look, when it ended
     build_compare.rs                   a build against itself with a search's changes: every
                                        stat now and after, rotations, what the score is
     pack_layout.rs                     where the enemies stand: preset layouts in metres,
@@ -493,7 +495,9 @@ crates/
                                        reminders, deaths.rs: the Death journal, with the
                                        note after a death, maps.rs: Maps, boss_timer.rs: Boss times
                                        with the hourglass over the game), story.rs: Story (the
-                                       season on one page); campaign.rs:
+                                       season on one page); skill_flash.rs: skills flashing at
+                                       the cursor when ready, and their part of the Settings;
+                                       campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
                                        filter, a tab of the Settings (loot_looks.rs: its Looks and
                                        sounds; drop_sound.rs plays a sound); look.rs:

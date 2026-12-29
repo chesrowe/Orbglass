@@ -35,7 +35,9 @@
 //! - the menu button's tip shows whole beside it, in a window of its own,
 //!   without taking the foreground, and goes with the pointer;
 //! - the panel and the Settings window draw (not a blank window);
-//! - a first start with no config opens the Settings.
+//! - a first start with no config opens the Settings;
+//! - a skill whose cooldown ends on the stand-in's skill bar flashes at the
+//!   cursor, once, without taking the foreground or a click, and goes.
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
@@ -44,11 +46,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
     DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW,
-    HDC, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
+    HDC, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject, SetDIBitsToDevice,
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
@@ -64,10 +66,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
-    FindWindowW, GWLP_USERDATA, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MSG, RegisterClassW, SW_SHOW,
-    SetCursorPos, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, TranslateMessage,
-    WINDOW_EX_STYLE, WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    FindWindowW, GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MSG, RegisterClassW,
+    SW_SHOW, SWP_NOZORDER, SetCursorPos, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW, WindowFromPoint,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -375,6 +378,59 @@ fn colours(hwnd: HWND) -> usize {
         pixels.sort_unstable();
         pixels.dedup();
         pixels.len()
+    }
+}
+
+/// Draws the game's skill bar where the game has it: one skill, the first of
+/// the lower row, uncovered by its cooldown's hand up to `turn` (0 to 1).
+fn draw_bar(hwnd: HWND, turn: f64) {
+    use pricer_core::skill_flash::{TOP, bar_spot, icon_spot};
+    // SAFETY: a window of this test's; the pixels outlive the call that
+    // reads them, and are as many as `info` says.
+    unsafe {
+        let mut r = RECT::default();
+        GetClientRect(hwnd, &mut r).unwrap();
+        let bar = bar_spot(r.right, r.bottom);
+        let icon = icon_spot(TOP, r.bottom);
+        let half = f64::from(icon.width) / 2.0;
+        let pixels: Vec<u32> = (0..icon.width * icon.width)
+            .map(|i| {
+                let x = (f64::from(i % icon.width) + 0.5) / half - 1.0;
+                let y = (f64::from(i / icon.width) + 0.5) / half - 1.0;
+                let at = (x.atan2(-y) / std::f64::consts::TAU).rem_euclid(1.0);
+                let light = if at < turn { 1.0 } else { 0.3 };
+                let v = ((130.0 + 100.0 * (x * 7.0).sin() * (y * 9.0).cos()) * light) as u32;
+                (v << 16) | ((v * 3 / 4) << 8) | (v / 2)
+            })
+            .collect();
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: icon.width,
+                biHeight: -icon.width,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let dc = GetDC(Some(hwnd));
+        SetDIBitsToDevice(
+            dc,
+            bar.x + icon.x,
+            bar.y + icon.y,
+            icon.width as u32,
+            icon.width as u32,
+            0,
+            0,
+            0,
+            icon.width as u32,
+            pixels.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+        );
+        ReleaseDC(Some(hwnd), dc);
     }
 }
 
@@ -941,6 +997,120 @@ fn the_overlay_against_a_stand_in_game() {
         check(n > 20, format!("the Settings draw ({n} colours)"));
     }
     drop(first);
+
+    // 11. A skill's cooldown ends (Ches, 2026-12-28). An overlay of its own:
+    // the first one's price window could lie over the bar.
+    let flash = tempfile::tempdir().unwrap();
+    let f = flash.path();
+    std::fs::write(
+        f.join("config.toml"),
+        format!(
+            "contact_email = \"tester@example.com\"\nleague = \"Standard\"\n\
+             window_title = \"{GAME_TITLE}\"\nmenu_button = false\nboss_timer_button = false\n\
+             game_look = false\ngame_dir = {:?}\nskill_flash = true\n",
+            f.join("no-game").display().to_string(),
+        ),
+    )
+    .unwrap();
+    std::fs::write(client_log(f), "").unwrap();
+    let app = overlay(f, &url);
+    let pid = app.0.id();
+    check(
+        wait_log(f, "Orbglass is running", 1, Duration::from_secs(30)),
+        "the overlay for the skill bar started".into(),
+    );
+    // Big enough for icons with something on them.
+    // SAFETY: this test's own window; then a plain call.
+    unsafe {
+        SetWindowPos(
+            game,
+            None,
+            area.left,
+            area.top,
+            900.min(area.right - area.left),
+            700.min(area.bottom - area.top),
+            SWP_NOZORDER,
+        )
+        .unwrap();
+        SetCursorPos(area.left + 200, area.top + 200).unwrap();
+    }
+    check(bring(game), "the game in front again".into());
+    let flashing = || {
+        windows_of(pid)
+            .into_iter()
+            .find(|(_, t, v)| t == "Orbglass skill ready" && *v)
+            .map(|(h, ..)| h)
+    };
+    // Draws the bar for `lasts`, the hand of the first skill's clock going
+    // from `from` to `to`; the flash's window, if one came up.
+    let play = |lasts: Duration, from: f64, to: f64| {
+        let started = Instant::now();
+        let mut up = None;
+        while started.elapsed() < lasts {
+            let t = started.elapsed().as_secs_f64() / lasts.as_secs_f64();
+            draw_bar(game, from + (to - from) * t);
+            up = up.or_else(flashing);
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        up
+    };
+    // Its look is learnt first: a second as it is, and one to spare, after
+    // the up to a second it takes the overlay to begin looking.
+    check(
+        play(Duration::from_secs(4), 1.0, 1.0).is_none(),
+        "a skill that is ready doesn't flash".into(),
+    );
+    check(
+        play(Duration::from_millis(2500), 0.0, 0.9).is_none(),
+        "nor does one still on cooldown".into(),
+    );
+    // Then it ends.
+    let started = Instant::now();
+    let mut up = None;
+    while up.is_none() && started.elapsed() < Duration::from_secs(3) {
+        draw_bar(game, 1.0);
+        up = flashing();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    check(
+        up.is_some(),
+        format!("a skill just ready flashes ({:?})", started.elapsed()),
+    );
+    if let Some(up) = up {
+        // Past its first frames, before it fades.
+        std::thread::sleep(Duration::from_millis(150));
+        let mut r = RECT::default();
+        // SAFETY: valid out-pointers and plain queries.
+        let (front, under) = unsafe {
+            let _ = GetWindowRect(up, &mut r);
+            let icon = POINT {
+                x: r.left + 30,
+                y: r.top + 30,
+            };
+            (GetForegroundWindow(), WindowFromPoint(icon))
+        };
+        let n = colours(up);
+        let near = |a: i32, b: i32| (0..60).contains(&(a - b));
+        check(
+            near(r.left, area.left + 200) && near(r.top, area.top + 200),
+            format!("the flash is beside the cursor: {r:?}"),
+        );
+        check(n > 20, format!("the flash draws ({n} colours)"));
+        check(front == game, "the game keeps the foreground".into());
+        check(under != up, "a click there goes through the flash".into());
+    }
+    check(
+        wait_for(Duration::from_secs(3), || {
+            draw_bar(game, 1.0);
+            flashing().is_none()
+        }),
+        "the flash goes by itself".into(),
+    );
+    check(
+        play(Duration::from_secs(2), 1.0, 1.0).is_none(),
+        "and comes only once".into(),
+    );
+    drop(app);
 
     assert!(
         failed.is_empty(),

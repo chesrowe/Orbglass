@@ -71,6 +71,7 @@ The art in the windows is Grinding Gear Games', read from your own copy of the g
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
   a death journal, boss kill times and your season's story on one page.
+- **Skill cooldowns:** a skill flashes beside your cursor when it is ready again.
 - **Share a picture:** the camera on every window copies a picture of it to
   paste to a friend, with names covered.
 - **Phone page:** look in on your long search, shop and finds from your phone

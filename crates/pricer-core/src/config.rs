@@ -72,6 +72,12 @@ pub struct Config {
     /// The key that starts and stops the boss timer; empty: none (any key
     /// picked here could be one the player uses in the game).
     pub boss_timer_hotkey: String,
+    /// Whether a skill flashes at the cursor when its cooldown ends, by
+    /// looking at the skill bar on the screen (`skill_flash`). Off until
+    /// asked for, as `boss_timer_auto` and for its reason.
+    pub skill_flash: bool,
+    /// The places on the skill bar that don't flash (`skill_flash::NAMES`).
+    pub skill_flash_skip: Vec<String>,
     /// Where the price panel opens (its top left, in screen pixels); drag
     /// its title row to change it.
     pub panel_x: i32,
@@ -341,6 +347,8 @@ impl Default for Config {
             boss_timer_y: 280,
             boss_timer_auto: false,
             boss_timer_hotkey: String::new(),
+            skill_flash: false,
+            skill_flash_skip: Vec::new(),
             panel_x: 1300,
             panel_y: 120,
             market_window_x: 400,
@@ -594,6 +602,14 @@ const KEYS: &[(&str, &str)] = &[
     (
         "boss_timer_hotkey",
         "starts and stops the boss timer (e.g. F6); empty = none",
+    ),
+    (
+        "skill_flash",
+        "flashes a skill at the cursor when its cooldown ends, by the skill bar on the screen (true/false)",
+    ),
+    (
+        "skill_flash_skip",
+        "skills that don't flash, by their place on the bar (click them in Settings > In game)",
     ),
     (
         "panel_x",
@@ -1343,6 +1359,8 @@ mod tests {
             boss_timer_y: 34,
             boss_timer_auto: true,
             boss_timer_hotkey: "Ctrl+F12".into(),
+            skill_flash: true,
+            skill_flash_skip: vec!["top 1".into()],
             menu_button: false,
             game_look: false,
             ui_scale_pct: 150,
