@@ -12,14 +12,14 @@
 //! turned screen, some remote desktops), so whoever uses it needs the
 //! ordinary picture to fall back on.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG, D3D11_MAP_READ,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG, D3D11_MAP_FLAG_DO_NOT_WAIT,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED,
@@ -27,12 +27,18 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT,
-    DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
+    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice, IDXGIFactory1,
+    IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::core::{Interface, Result};
 
 use super::win::Area;
 use crate::recap::Picture;
+
+/// How often it is asked whether the graphics card has copied a frame's part.
+const COPIED_ASKS: Duration = Duration::from_micros(500);
+/// How long it has for that: far more than it needs with a game running.
+const COPIED_WITHIN: Duration = Duration::from_millis(200);
 
 /// The frames of one monitor. It costs a little as long as it is there, so it
 /// is let go when nothing is looked for.
@@ -43,6 +49,8 @@ pub struct Frames {
     monitor: Area,
     /// Where a frame's part is copied to, to be read; as big as that part.
     copy: Option<(ID3D11Texture2D, (u32, u32))>,
+    /// How many frames the monitor has shown so far, looked at or not.
+    pub shown: u64,
 }
 
 /// Part of a frame, readable until this is dropped.
@@ -54,6 +62,8 @@ pub struct Shot<'a> {
     pub part: Area,
     /// When Windows showed it, by its performance counter.
     pub shown: i64,
+    /// How long the graphics card took to hand it over.
+    pub copied_in: Duration,
 }
 
 impl Frames {
@@ -103,6 +113,13 @@ impl Frames {
                     let (Some(device), Some(context)) = (device, context) else {
                         return Err(DXGI_ERROR_UNSUPPORTED.into());
                     };
+                    // The game keeps the card busy all the time, and a copy
+                    // that queued up behind its work came some 10 ms late.
+                    // It is a tiny one, so it may go first. (Refused, it
+                    // only takes longer.)
+                    if let Err(e) = device.cast::<IDXGIDevice>()?.SetGPUThreadPriority(7) {
+                        tracing::debug!(error = %e, "the frames' copies wait their turn");
+                    }
                     let frames = output.cast::<IDXGIOutput1>()?.DuplicateOutput(&device)?;
                     return Ok(Frames {
                         device,
@@ -110,6 +127,7 @@ impl Frames {
                         frames,
                         monitor,
                         copy: None,
+                        shown: 0,
                     });
                 }
             }
@@ -149,6 +167,7 @@ impl Frames {
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
                 other => other?,
             }
+            self.shown += u64::from(info.AccumulatedFrames);
             // Zero: only the mouse has moved.
             let new = info.LastPresentTime != 0;
             let copied = match &frame {
@@ -161,17 +180,55 @@ impl Frames {
             let Some((copy, _)) = self.copy.as_ref().filter(|_| new) else {
                 return Ok(None);
             };
+            // Asked again and again with a sleep between: left to wait by
+            // itself, `Map` keeps a processor core busy all the while (0.83
+            // of one on Ches's PC, 2026-12-29).
             let mut pixels = D3D11_MAPPED_SUBRESOURCE::default();
-            self.context
-                .Map(copy, 0, D3D11_MAP_READ, 0, Some(&mut pixels))?;
+            let asked = Instant::now();
+            let no_wait = D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32;
+            // Sent off now, not whenever there is more to do.
+            self.context.Flush();
+            loop {
+                match self
+                    .context
+                    .Map(copy, 0, D3D11_MAP_READ, no_wait, Some(&mut pixels))
+                {
+                    Err(e)
+                        if e.code() == DXGI_ERROR_WAS_STILL_DRAWING
+                            && asked.elapsed() < COPIED_WITHIN =>
+                    {
+                        std::thread::sleep(COPIED_ASKS);
+                    }
+                    other => break other?,
+                }
+            }
             Ok(Some(Shot {
                 context: &self.context,
                 copy,
                 pixels,
                 part,
                 shown: info.LastPresentTime,
+                copied_in: asked.elapsed(),
             }))
         }
+    }
+
+    /// Counts the frames shown since the last call, and reads none of them:
+    /// how fast the game runs while it is left alone.
+    pub fn count(&mut self) -> Result<()> {
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut frame: Option<IDXGIResource> = None;
+        // SAFETY: valid out-pointers; the frame is given back at once.
+        unsafe {
+            match self.frames.AcquireNextFrame(0, &mut info, &mut frame) {
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(()),
+                other => other?,
+            }
+            drop(frame);
+            self.frames.ReleaseFrame()?;
+        }
+        self.shown += u64::from(info.AccumulatedFrames);
+        Ok(())
     }
 
     /// Copies `part` of a frame to where it can be read.

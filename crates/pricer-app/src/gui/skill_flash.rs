@@ -322,6 +322,8 @@ struct Eyes {
     pictures_until: Option<Instant>,
     /// When the frame last looked at was shown, by Windows' counter.
     shown: Option<i64>,
+    /// How long the graphics card took to hand that frame over.
+    copied_in: Duration,
 }
 
 impl Eyes {
@@ -362,6 +364,7 @@ impl Eyes {
                 Ok(None) => return None,
                 Ok(Some(shot)) => {
                     self.shown = Some(shot.shown);
+                    self.copied_in = shot.copied_in;
                     let cut = |spot| shot.cut(part(spot));
                     return Some(on_desktop(camera.look(
                         Instant::now(),
@@ -450,51 +453,75 @@ fn bar_in(
 
 /// `poe2-pricer skill-flash --time SECONDS`: how fast the life bar is looked
 /// for while the game is in front, frame by frame and by ordinary pictures,
-/// for half of the time each, as JSON. For telling what a change costs, in the
+/// and how many frames the screen gets meanwhile and with no look at all, for
+/// a third of the time each, as JSON. For telling what a change costs, in the
 /// real game; nothing is shown or kept.
 pub fn time_looks(seconds: u32, title: &str) -> anyhow::Result<()> {
     let game = win::foreground().filter(|(_, t)| t == title);
     let Some(inside) = game.and_then(|(window, _)| win::inside_of(window)) else {
         anyhow::bail!("{title:?} isn't in front");
     };
-    let half = Duration::from_secs(u64::from(seconds.max(2)) / 2);
+    let part = Duration::from_secs(u64::from(seconds.max(3)) / 3);
     let mut said = serde_json::Map::new();
-    for frames in [true, false] {
+    for way in ["frames", "pictures", "no_looks"] {
         let mut eyes = Eyes::default();
-        if !frames {
-            eyes.pictures_until = Some(Instant::now() + half * 2);
+        // Frames are given out once a program: where the eyes don't have
+        // them, they are only counted, which costs next to nothing.
+        let mut counted = None;
+        if way != "frames" {
+            eyes.pictures_until = Some(Instant::now() + part * 2);
+            counted = Frames::at(
+                (inside.left + inside.right) / 2,
+                (inside.top + inside.bottom) / 2,
+            )
+            .ok();
         }
         let (mut camera, mut last, mut found) = (Camera::default(), None, 0);
-        let (mut took, mut age) = (Vec::new(), Vec::new());
+        let (mut took, mut age, mut copied) = (Vec::new(), Vec::new(), Vec::new());
         let (started, busy) = (Instant::now(), win::busy_for());
-        while started.elapsed() < half {
+        while started.elapsed() < part {
+            if let Some(frames) = &mut counted {
+                frames.count()?;
+            }
+            if way == "no_looks" {
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
             let begun = Instant::now();
             if let Some(place) = eyes.look(inside, &mut camera, last) {
                 last = place;
                 found += usize::from(place.is_some());
                 took.push(begun.elapsed().as_secs_f64() * 1000.0);
-                age.extend(eyes.shown.map(win::ms_since));
+                if let Some(shown) = eyes.shown {
+                    age.push(win::ms_since(shown));
+                    copied.push(eyes.copied_in.as_secs_f64() * 1000.0);
+                }
             }
             std::thread::sleep(eyes.every().saturating_sub(begun.elapsed()));
         }
         let ran = started.elapsed().as_secs_f64();
         let busy = (win::busy_for() - busy).as_secs_f64();
-        let at = |all: &mut Vec<f64>, part: f64| {
+        let shown = eyes.frames.as_ref().or(counted.as_ref()).map(|f| f.shown);
+        // The middle one, one in ten and one in a hundred.
+        let spread = |mut all: Vec<f64>| {
             all.sort_by(f64::total_cmp);
-            all.get((all.len() as f64 * part) as usize).copied()
+            [0.5, 0.9, 0.99].map(|part| all.get((all.len() as f64 * part) as usize).copied())
         };
-        let name = if frames { "frames" } else { "pictures" };
         said.insert(
-            name.into(),
+            way.into(),
             serde_json::json!({
                 "by_frames": eyes.frames.is_some(),
+                // What the game shows, as far as the screen keeps up with it.
+                "screen_frames_a_second": shown.map(|n| n as f64 / ran),
                 "looks_a_second": took.len() as f64 / ran,
                 "found": found,
                 "looks": took.len(),
                 // From asking for a frame (and so waiting for it) to its bar.
-                "took_ms": [at(&mut took, 0.5), at(&mut took, 0.9), at(&mut took, 0.99)],
+                "took_ms": spread(took),
+                // The part of that the graphics card took to hand it over.
+                "copied_ms": spread(copied),
                 // From the frame's being shown to its bar's being known.
-                "behind_ms": [at(&mut age, 0.5), at(&mut age, 0.9), at(&mut age, 0.99)],
+                "behind_ms": spread(age),
                 "share_of_a_core": busy / ran,
             }),
         );
