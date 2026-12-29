@@ -1454,6 +1454,14 @@ Its list is a tab of Progress, beside the Road to 100.
       is easy to read over a fight, a drag moves it and it stays there, and
       it's gone with the game out of front. A pinnacle boss's kill says
       "Pinnacle". Dying or leaving while it runs says "not counted".
+- [ ] Skills that flash (2026-12-28): with "Flash a skill at the cursor when
+      its cooldown ends (new)" on, stand a few seconds in the hideout: the
+      skills show in Settings > In game, each in its place. In a map, each
+      flashes as its cooldown ends (compare with the bar: within a quarter
+      second), a trap once all its uses are back, and none flashes from low
+      mana, a weapon swap or a window closed over the bar. Clicks go through
+      the flash, and the game's frame rate is as before. The log has no "a
+      look at the skill bar is slow".
 - [ ] The boss timer by itself (2026-12-26): with "Boss timer runs
       by itself (new)" on, a map boss's fight starts at the first hit (not
       while it talks) and stops at the kill, and is listed once "Map

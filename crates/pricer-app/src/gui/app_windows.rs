@@ -1438,6 +1438,17 @@ impl App {
         }
     }
 
+    /// The skills that flash at the cursor when their cooldown ends.
+    pub(super) fn show_skill_flash(&mut self, ctx: &egui::Context) {
+        let config = self.config();
+        self.skill_flash.watch_for(&config);
+        // A preview or harness run has no game under it to flash over.
+        let over_game = self.preview.is_none()
+            && self.harness.is_none()
+            && self.shared.game_in_front.load(Ordering::Relaxed);
+        self.skill_flash.show(ctx, over_game);
+    }
+
     /// Progress's screens from the game's log, while open, and the omen's reminders on screen,
     /// open or not.
     pub(super) fn show_road(&mut self, ctx: &egui::Context) {

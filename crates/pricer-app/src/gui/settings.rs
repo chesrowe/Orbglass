@@ -5,6 +5,7 @@
 use eframe::egui::{self, RichText};
 use pricer_core::{Config, ListingStatus};
 
+use super::skill_flash::SkillFlash;
 use crate::paths::Paths;
 
 pub struct Settings {
@@ -209,11 +210,13 @@ pub const MIN_SIZE: [f32; 2] = [420.0, 360.0];
 /// "Check for updates" (Ches, 2026-12-27: "right there at the top") and Save
 /// were each reached by scrolling when all of this was one long list.
 /// `height`: the room for all of it, in points.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn contents(
     ui: &mut egui::Ui,
     headed: bool,
     s: &mut Settings,
     phone: &mut super::phone::PhonePage,
+    flash: &SkillFlash,
     paths: &Paths,
     hotkey_status: &str,
     height: f32,
@@ -246,7 +249,7 @@ pub(super) fn contents(
         .show(ui, |ui| match s.page {
             Page::Basics => basics(ui, s, paths, &mut outcome),
             Page::Prices => price_checks(ui, &mut s.config),
-            Page::InGame => in_game(ui, &mut s.config),
+            Page::InGame => in_game(ui, &mut s.config, flash),
             Page::Import => character_import(ui, s, &mut outcome),
             Page::Travel => travel_login(ui, s, paths, &mut outcome),
             Page::Phone => super::phone::section(ui, phone, &s.config, &mut outcome),
@@ -494,7 +497,7 @@ fn price_checks(ui: &mut egui::Ui, c: &mut Config) {
 }
 
 /// What the app puts over the game, and the keys it takes there.
-fn in_game(ui: &mut egui::Ui, c: &mut Config) {
+fn in_game(ui: &mut egui::Ui, c: &mut Config, flash: &SkillFlash) {
     super::look::heading(ui, "Menu button and hotkeys");
     ui.checkbox(
         &mut c.menu_button,
@@ -534,6 +537,8 @@ fn in_game(ui: &mut egui::Ui, c: &mut Config) {
              Completed\" follows. No picture is kept. The game has to be in English. \
              Pressing by hand still works.",
     );
+
+    super::skill_flash::section(ui, c, flash);
 
     super::look::heading(ui, "Death journal");
     ui.checkbox(

@@ -16,6 +16,7 @@ your copy's file is called) in its place.
   - [The price panel](#the-price-panel)
   - [How a price is worked out](#how-a-price-is-worked-out)
   - [The menu button and window hotkeys](#the-menu-button-and-window-hotkeys)
+  - [Skills that flash when they are ready](#skills-that-flash-when-they-are-ready)
   - [Market at a glance](#market-at-a-glance)
   - [My shop](#my-shop)
   - [Flips](#flips)
@@ -476,8 +477,8 @@ History, and Notes and share, with the character's stats beside whichever is sho
 Upgrades has Optimizer and Trade for items. Progress has the campaign and
 what the game's log tells of your maps, deaths and bosses. Settings has the
 loot filter beside the app's settings, which are on six short pages: Basics,
-Price checks, In game (the menu button, hotkeys, boss timer and death
-journal), Character import, Travel and Phone. The app's version
+Price checks, In game (the menu button, hotkeys, boss timer, skill
+cooldowns and death journal), Character import, Travel and Phone. The app's version
 and Save stay in view on all of them. The menu opens a window on
 the tab it was left on; a tab's own hotkey opens it on that tab, moves an
 open window to it, and closes the window when that tab is showing. The
@@ -499,6 +500,25 @@ adds a phone to the phone page. When a name was
 covered, the note has **Copy with names** for that one picture; the next one
 has them covered again. Words you wrote yourself, such as a build's notes, are
 only covered where they hold one of those names, so look before you send.
+
+### Skills that flash when they are ready
+
+Settings > In game, "Flash a skill at the cursor when its cooldown ends (new)"
+(`skill_flash`, off to start with; new, and still being tested). When a skill
+comes off cooldown, its icon pops up beside your cursor and fades within a
+second, so you needn't look down at the skill bar. Clicks go through it.
+
+- **Which skills:** all of them, until you click some off in the same place.
+  They show there as on your skill bar, once the app has seen it in the game
+  for a few seconds.
+- **Traps and other skills with several uses** flash once every use is back.
+- **How it knows:** ten times a second the app looks at the skill bar at the
+  bottom right of the screen, where the game uncovers an icon clockwise as its
+  cooldown runs. A skill that is only dark (out of mana, for one) doesn't
+  flash. The first time it sees a skill it has to learn how it looks when
+  ready, which takes about a second of it not being on cooldown.
+- It knows the mouse and keyboard skill bar, not a controller's, and needs the
+  game Windowed or Windowed Fullscreen.
 
 ### Market at a glance
 
@@ -2777,6 +2797,8 @@ key (`alert_move_pct: invalid type …`).
 | `boss_timer_x`, `boss_timer_y` | `16`, `280` | Where it is; drag it to move it |
 | `boss_timer_auto` | `false` | Start and stop the boss timer by the boss's health bar on the screen |
 | `boss_timer_hotkey` | `""` | The key that starts and stops the boss timer, taken only while the game or one of the app's windows is in front; empty = none |
+| `skill_flash` | `false` | Flash a skill at the cursor when its cooldown ends, by the skill bar on the screen |
+| `skill_flash_skip` | `[]` | Skills that don't flash, by their place on the bar (`top 1` to `top 3`, `lower 1` to `lower 5`); click them in Settings > In game |
 | `menu_button` | `true` | Show the menu button, which opens the app's windows |
 | `game_look` | `true` | Draw the panel with the game's fonts and tooltip frames (read from its files) |
 | `ui_scale_pct` | `100` | How big the panel, the Settings, the Market (and its button) and the crafting window are drawn, 50 to 300 percent; "Size on screen" in Settings |

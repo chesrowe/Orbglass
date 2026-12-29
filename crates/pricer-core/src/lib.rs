@@ -76,6 +76,7 @@ pub mod runeshape;
 pub mod sale_signs;
 pub mod sheet;
 pub mod shop;
+pub mod skill_flash;
 pub mod socketables;
 pub mod stash_search;
 pub mod stats;

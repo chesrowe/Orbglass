@@ -59,6 +59,7 @@ mod settings;
 mod sheet;
 mod shell;
 mod shop;
+mod skill_flash;
 mod skills;
 mod stash_search;
 mod story;
@@ -485,6 +486,7 @@ struct App {
     /// The boss timer, its floating hourglass and its key.
     boss_timer: boss_timer::BossTimer,
     boss_button: Floating,
+    skill_flash: skill_flash::SkillFlash,
     timer_key: Option<HotKey>,
     timer_key_for: Option<String>,
     /// The menu's list is open.
@@ -767,6 +769,7 @@ impl App {
             story: story::StoryTab::new(cache_dir.clone()),
             boss_timer: boss_timer::BossTimer::new(&ctx, &cache_dir, !read_only),
             boss_button: Floating::default(),
+            skill_flash: skill_flash::SkillFlash::new(&ctx),
             timer_key: None,
             timer_key_for: None,
             menu_open: false,
@@ -858,6 +861,7 @@ impl App {
         }
         // Not in a scripted run: there is no game there to look at.
         boss_timer::watch(app.boss_timer.teller());
+        skill_flash::watch(app.skill_flash.teller());
         app.register_hotkey(&config.hotkey);
         // Get Path of Building started and the build loaded now, so the
         // first price check doesn't wait for it.
@@ -2256,6 +2260,7 @@ impl App {
                                             true,
                                             s,
                                             &mut self.phone,
+                                            &self.skill_flash,
                                             &self.paths,
                                             &status,
                                             SETTINGS_HEIGHT,
@@ -3247,6 +3252,7 @@ impl eframe::App for App {
         self.show_campaign(&ctx);
         self.show_deaths(&ctx);
         self.show_boss_timer(&ctx);
+        self.show_skill_flash(&ctx);
         self.show_road(&ctx);
         self.show_loot_filter(&ctx);
         self.show_trader(&ctx);
@@ -4039,6 +4045,7 @@ impl App {
                     false,
                     s,
                     &mut app.phone,
+                    &app.skill_flash,
                     &app.paths,
                     &status,
                     height,

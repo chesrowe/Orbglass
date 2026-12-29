@@ -2658,6 +2658,8 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "omen_reminders": c.omen_reminders,
             "death_pictures": c.death_pictures,
             "boss_timer_auto": c.boss_timer_auto,
+            "skill_flash": c.skill_flash,
+            "skill_flash_skip": c.skill_flash_skip,
             "upgrade_watch": c.upgrade_watch,
             "upgrade_budget": c.upgrade_budget,
             "upgrade_skip": c.upgrade_skip,
@@ -2822,6 +2824,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     }
     // What an installed update would wait for before it restarts the app.
     // Put in afterwards: `json!` takes only so many lines in one go.
+    state["skill_flash"] = app.skill_flash.state();
     state["update_waits_for"] = app.update_waits_for().into();
     // The app's real windows that are up (after a `window` step).
     state["windows"] = app.windows_up().into();
