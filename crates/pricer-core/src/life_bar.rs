@@ -516,7 +516,7 @@ mod tests {
         let (width, whole) = picture(LIGHT, 1.0);
         // Rows of the life (44 on) and of the mana (60 on), emptied from some
         // way in.
-        for (life, mana) in [(8, 160), (160, 8), (8, 8)] {
+        for (life, mana) in [(8, 160), (160, 0), (8, 0)] {
             let mut rgba = whole.clone();
             for (rows, left) in [(44..57, life), (60..70, mana)] {
                 for y in rows {
@@ -525,7 +525,8 @@ mod tests {
                     }
                 }
             }
-            assert!(find(2160, width, &rgba, (0, 0)).is_some(), "{life} {mana}");
+            let bar = find_known(2160, width, &rgba, (74, 42));
+            assert!(bar.is_some(), "{life} {mana}");
         }
     }
 
