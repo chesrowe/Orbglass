@@ -1379,6 +1379,12 @@ fn the_overlay_against_a_stand_in_game() {
         check(n > 20, format!("the prices draw ({n} colours)"));
         check(front == game, "the game keeps the foreground".into());
         check(under != up, "a click there goes through the prices".into());
+        // Clear round its boxes, so an outline of Windows' would show.
+        let frame = frame_of(up);
+        check(
+            frame == [0; 4],
+            format!("the prices have no frame: {frame:?}"),
+        );
     }
     // Closed.
     let blank = vec![0; page.len()];
