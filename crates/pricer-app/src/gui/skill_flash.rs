@@ -586,6 +586,8 @@ pub struct SkillFlash {
     /// the bar it was last drawn for, and when.
     bar_window: Option<Window>,
     bar_scale: Option<f32>,
+    /// Where it opened, in points: as `opened`.
+    bar_opened: egui::Pos2,
     bar_seen: Option<(Bar, Instant)>,
     /// Each slot's icon, for the Settings.
     icons: Mutex<[Option<Drawn>; SLOTS]>,
@@ -628,6 +630,7 @@ impl SkillFlash {
             opened: egui::Pos2::ZERO,
             bar_window: None,
             bar_scale: None,
+            bar_opened: egui::Pos2::ZERO,
             bar_seen: None,
             icons: Mutex::default(),
         }
@@ -828,6 +831,15 @@ impl SkillFlash {
         let high = life_bar::row(1, last.width).side + 2 * glow;
         let by = ((last.width - wide) / 2, row.top - glow);
         let scale = self.bar_scale.unwrap_or(ctx.pixels_per_point());
+        // On its place from the start, or it would show in a corner of the
+        // screen first. As good as that can be told: another monitor's scale
+        // is only known once it is there, so nothing is drawn in it until it
+        // was put right by the pixel.
+        let placed = self.bar_window.is_some();
+        if !placed {
+            let at = (last.x + by.0, last.y + by.1);
+            self.bar_opened = pos2(at.0 as f32, at.1 as f32) / scale;
+        }
         let builder = egui::ViewportBuilder::default()
             .with_title(BAR_TITLE)
             .with_decorations(false)
@@ -838,7 +850,8 @@ impl SkillFlash {
             .with_resizable(false)
             // It is over the middle of the fight.
             .with_mouse_passthrough(true)
-            .with_inner_size([wide as f32 / scale, high as f32 / scale]);
+            .with_inner_size([wide as f32 / scale, high as f32 / scale])
+            .with_position(self.bar_opened);
         let mut glows = false;
         let scale = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(BAR_TITLE),
@@ -850,7 +863,7 @@ impl SkillFlash {
                     .show(ui, |ui| {
                         // Clear while the bar isn't to be seen.
                         for (n, (drawn, since)) in skills.iter().enumerate() {
-                            let Some(since) = since.filter(|_| bar.is_some()) else {
+                            let Some(since) = since.filter(|_| placed && bar.is_some()) else {
                                 continue;
                             };
                             let t = since.elapsed().as_secs_f32();
@@ -874,7 +887,7 @@ impl SkillFlash {
             win::move_to(window, (at.x + by.0, at.y + by.1));
             self.tell.known.lock().unwrap().riding = Some((window, by));
         }
-        if glows {
+        if glows || !placed {
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(Duration::from_millis(500));
