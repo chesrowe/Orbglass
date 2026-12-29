@@ -125,10 +125,6 @@ impl ItemArt {
         if !self.files.as_ref().is_some_and(|f| f.contains(art)) {
             let game_dir = install(&self.game_dir)?;
             let mut wanted = pricer_core::items::index().all_art();
-            // Skills' icons too: each one missing here would have the whole
-            // index opened again for it.
-            let skills = pricer_core::items::all_skill_art();
-            wanted.extend(skills.iter().map(String::as_str));
             wanted.push(art);
             let files = GameFiles::open_for(&game_dir, &wanted)
                 .with_context(|| format!("reading the game's index in {}", game_dir.display()))?;
@@ -151,37 +147,82 @@ impl ItemArt {
     }
 }
 
-/// Every skill's icon as the skill bar's pictures are compared with it, by
-/// its art path (`gui/skill_flash.rs`). Takes a few seconds: hundreds of
-/// pictures are read. Empty before the game's tables are read.
+/// Where the game keeps the skill bar's icons. Every one of them: its tables
+/// don't name those of stealth, and for some skills name another picture than
+/// the bar shows (Ethereal Knives, 2026-12-28). What is in folders under it
+/// (`4k`) are other sizes of the same.
+const SKILL_ICONS: &str = "art/2dart/skillicons/";
+
+/// The skill bar's icons as kept in the cache.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptFaces {
+    /// The install and index they were read from.
+    stamp: String,
+    /// Each one's path and how light its squares are.
+    faces: Vec<(String, Vec<u8>)>,
+}
+
+/// Every icon the skill bar can show, to know its pictures by
+/// (`gui/skill_flash.rs`). Reading them takes some ten seconds and hundreds of
+/// MB for a moment, so they are kept until the game's files change.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn skill_faces(game_dir: &str) -> Result<Vec<(String, pricer_core::skill_flash::Face)>> {
-    use pricer_core::{boss_watch::Spot, skill_flash::Icon};
-    let arts = pricer_core::items::all_skill_art();
-    if arts.is_empty() {
-        return Ok(Vec::new());
-    }
+pub fn skill_faces(game_dir: &str, cache_dir: &Path) -> Result<pricer_core::skill_flash::Files> {
+    use pricer_core::skill_flash::{Face, Files};
     let game_dir = install(game_dir)?;
-    let names: Vec<&str> = arts.iter().map(String::as_str).collect();
-    let files = GameFiles::open_for(&game_dir, &names)
-        .with_context(|| format!("reading the game's index in {}", game_dir.display()))?;
-    let face = |art: &str| {
-        let image = dds::decode(&files.read(art).ok()?).ok()?;
-        // The bar shows the whole picture (measured, 2026-12-28).
-        let whole = Spot {
-            x: 0,
-            y: 0,
-            width: image.width as i32,
-            height: image.height as i32,
-        };
-        let icon = Icon::of(whole, image.width as usize, &image.rgba)?;
-        Some(icon.face().clone())
+    let stamp = stamp(&game_dir)?;
+    let file = dir(cache_dir).join("skill-faces.json");
+    let kept = std::fs::read(&file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<KeptFaces>(&bytes).ok())
+        .filter(|kept| kept.stamp == stamp);
+    let kept = match kept {
+        Some(kept) => kept,
+        None => {
+            let read = KeptFaces {
+                faces: read_skill_faces(&game_dir)?,
+                stamp,
+            };
+            std::fs::create_dir_all(dir(cache_dir))?;
+            write_atomically(&file, &serde_json::to_vec(&read)?)?;
+            read
+        }
     };
+    let faces = kept.faces.into_iter();
+    Ok(Files::new(
+        faces
+            .filter_map(|(art, light)| Some((art, Face::from_light(&light)?)))
+            .collect(),
+    ))
+}
+
+fn read_skill_faces(game_dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    let reading = || format!("reading the game's index in {}", game_dir.display());
+    let mut arts = GameFiles::all_paths(game_dir).with_context(reading)?;
+    arts.retain(|path| is_skill_icon(path));
+    let names: Vec<&str> = arts.iter().map(String::as_str).collect();
+    let files = GameFiles::open_for(game_dir, &names).with_context(reading)?;
+    let mut faces = Vec::with_capacity(arts.len());
     // The odd one that doesn't read is only a skill not known by its picture.
-    Ok(arts
-        .iter()
-        .filter_map(|art| Some((art.clone(), face(art)?)))
-        .collect())
+    files.read_each(&names, |art, bytes| {
+        let light = bytes
+            .ok()
+            .and_then(|bytes| dds::decode(&bytes).ok())
+            .and_then(|i| pricer_core::skill_flash::Face::light_of(i.width, i.height, &i.rgba));
+        faces.extend(light.map(|light| (art.to_owned(), light)));
+    });
+    if faces.is_empty() {
+        bail!(
+            "none of the game's {} skill icons could be read",
+            arts.len()
+        );
+    }
+    Ok(faces)
+}
+
+fn is_skill_icon(path: &str) -> bool {
+    let path = path.to_lowercase();
+    path.strip_prefix(SKILL_ICONS)
+        .is_some_and(|name| !name.contains('/') && name.ends_with(".dds"))
 }
 
 /// The install `game_dir` names, or the Steam install found.
@@ -413,5 +454,18 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("holds no Bundles2"), "{err}");
+    }
+
+    #[test]
+    fn the_skill_bars_icons_are_those_directly_in_their_folder() {
+        assert!(is_skill_icon("Art/2DArt/SkillIcons/ShadowSmokeBomb.dds"));
+        assert!(is_skill_icon(
+            "art/2dart/skillicons/ShadowSmokeBombStealth.dds"
+        ));
+        assert!(!is_skill_icon(
+            "Art/2DArt/SkillIcons/4K/ShadowSmokeBomb.dds"
+        ));
+        assert!(!is_skill_icon("Art/2DArt/SkillIcons/readme.txt"));
+        assert!(!is_skill_icon("Art/2DArt/BuffIcons/Poison.dds"));
     }
 }

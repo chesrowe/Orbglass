@@ -22,12 +22,20 @@
 //! that stays as it is for a second is kept as that skill's look, until a
 //! brighter one of the same picture is seen.
 //!
+//! In stealth the game swaps some skills' icons for others and holds every
+//! cooldown still for as long as it lasts, so an icon that stays as it is
+//! can be one half covered. Which skill an icon is, and whether it is about
+//! as light as it should be, is therefore looked up in the game's own files
+//! where they are at hand ([`Files`]). (Measured in the game, 2026-12-28.)
+//!
 //! The number on an icon isn't gone by: it isn't always uses (a skill can
 //! show 0 and be ready).
 //!
 //! The pictures are taken by the app (`gui/skill_flash.rs` there); here is
 //! only what they mean.
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use crate::boss_watch::Spot;
@@ -140,6 +148,17 @@ fn turn(x: usize, y: usize) -> f64 {
     (dx.atan2(-dy) / std::f64::consts::TAU).rem_euclid(1.0)
 }
 
+/// Each square's [`part`], and whether it is in the last bit ([`LAST`]),
+/// worked out once: every look asks for them thousands of times.
+static FACE: LazyLock<Vec<(Option<usize>, bool)>> = LazyLock::new(|| {
+    let square = |i| {
+        let (x, y) = (i % GRID, i / GRID);
+        let part = part(x, y);
+        (part, part.is_some() && turn(x, y) >= LAST)
+    };
+    (0..GRID * GRID).map(square).collect()
+});
+
 /// From here round to 12 o'clock is what the hand uncovers last. It is
 /// looked at on its own ([`Icon::beside`]): the last eighth as a whole is
 /// bright enough on average while the hand still has some way to go, and on
@@ -147,9 +166,16 @@ fn turn(x: usize, y: usize) -> f64 {
 const LAST: f64 = 15.0 / 16.0;
 
 /// A skill's picture, by how light each of its squares is: what it is known
-/// by, on the bar and in the game's own files ([`Face::among`]).
+/// by, on the bar and in the game's own files ([`Files`]).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Face([f32; GRID * GRID]);
+pub struct Face {
+    /// How light each part of the clock's face is on average.
+    parts: [f32; PARTS],
+    /// How each square stands out within its part, all of them together of
+    /// length 1. So the hand going round, which darkens whole parts, changes
+    /// little, and two pictures compare in one sum ([`Face::alike`]).
+    shape: Box<[f32; GRID * GRID]>,
+}
 
 /// One icon as it was seen.
 #[derive(Debug, Clone, PartialEq)]
@@ -195,10 +221,11 @@ impl Icon {
             return None;
         }
         let mut icon = Icon {
-            face: Face([0.0; GRID * GRID]),
+            face: Face::of(&[0.0; GRID * GRID]),
             colours: [[0.0; 3]; GRID * GRID],
             full: [[false; 3]; GRID * GRID],
         };
+        let mut light = [0.0; GRID * GRID];
         for i in 0..GRID * GRID {
             // Every pixel the square covers, and at least one: on a small
             // screen an icon has hardly more pixels than squares.
@@ -219,17 +246,13 @@ impl Icon {
             }
             let [r, g, b] = sums.map(|sum| sum / pixels);
             icon.colours[i] = [r, g, b];
-            icon.face.0[i] = 0.3 * r + 0.59 * g + 0.11 * b;
+            light[i] = lightness([r, g, b]);
             // One pixel in ten moves the square's average too little to
             // matter.
             icon.full[i] = full.map(|n| n > 0.1 * pixels);
         }
+        icon.face = Face::of(&light);
         Some(icon)
-    }
-
-    /// The skill's picture, to know it by.
-    pub fn face(&self) -> &Face {
-        &self.face
     }
 
     /// How light it is beside `look`, the same skill's icon when ready: each
@@ -259,79 +282,173 @@ impl Icon {
                 now / ready
             }
         };
-        let part = |i: usize| part(i % GRID, i / GRID);
+        let face = &*FACE;
         Light {
-            parts: std::array::from_fn(|p| compare(&|i| part(i) == Some(p))),
-            last: compare(&|i| part(i).is_some() && turn(i % GRID, i / GRID) >= LAST),
+            parts: std::array::from_fn(|p| compare(&|i| face[i].0 == Some(p))),
+            last: compare(&|i| face[i].1),
         }
     }
 }
 
-/// How alike a picture of the game's files must be to the one on the bar to
-/// be its skill's, and how much more than the next best. The right one was
-/// at 0.93 on Ches's screen, HDR and all (2026-12-28).
-const KNOWN: f32 = 0.7;
+/// How much more alike a picture of the game's files must be to the one on the
+/// bar than the next best to be its skill's. The right ones were at 0.89 to
+/// 0.95 on Ches's screen, HDR and all (2026-12-28).
 const CLEARLY: f32 = 0.05;
 /// Two of the game's files this alike are the same picture.
 const SAME_PICTURE: f32 = 0.95;
 
 impl Face {
-    /// The one of `known` that is this picture, if one clearly is.
-    pub fn among<'a, T>(&self, known: &'a [(T, Face)]) -> Option<&'a T> {
-        let scored = || known.iter().map(|k| (self.alike(&k.1), k));
-        let by_score = |a: &(f32, _), b: &(f32, _)| a.0.total_cmp(&b.0);
-        let (best, found) = scored().max_by(by_score)?;
-        // The game has some pictures twice, under two names. Either will do:
-        // only another picture as near makes this a guess.
-        let next = scored()
-            .filter(|(_, other)| other.1.alike(&found.1) < SAME_PICTURE)
-            .map(|(score, _)| score)
-            .fold(-1.0, f32::max);
-        (best >= KNOWN && best - next >= CLEARLY).then_some(&found.0)
-    }
-
-    /// Every square of the skill's picture: its place, its part of the
-    /// clock's face, and how light it is.
-    fn squares(&self) -> impl Iterator<Item = (usize, usize, f32)> {
-        self.0
-            .iter()
-            .enumerate()
-            .filter_map(|(i, v)| Some((i, part(i % GRID, i / GRID)?, *v)))
-    }
-
-    /// How light each part of the clock's face is on average.
-    fn parts(&self) -> [f32; PARTS] {
+    fn of(light: &[f32; GRID * GRID]) -> Face {
+        let squares = || light.iter().zip(&*FACE).map(|(v, (part, _))| (*v, *part));
         let mut sums = [(0.0, 0.0); PARTS];
-        for (_, part, v) in self.squares() {
-            sums[part].0 += v;
-            sums[part].1 += 1.0;
+        for (v, part) in squares() {
+            if let Some(part) = part {
+                sums[part].0 += v;
+                sums[part].1 += 1.0;
+            }
         }
-        sums.map(|(sum, n)| sum / n)
+        let parts = sums.map(|(sum, n)| sum / n);
+        let mut shape = Box::new([0.0; GRID * GRID]);
+        for (out, (v, part)) in shape.iter_mut().zip(squares()) {
+            *out = part.map_or(0.0, |part| v / parts[part].max(1.0) - 1.0);
+        }
+        let length = shape.iter().map(|v| v * v).sum::<f32>().sqrt();
+        // A picture of one flat colour is like no other.
+        shape
+            .iter_mut()
+            .for_each(|v| *v /= length.max(f32::EPSILON));
+        Face { parts, shape }
+    }
+
+    /// A whole picture as [`Face::from_light`] takes it, to be kept: reading
+    /// every one out of the game's files takes a while.
+    pub fn light_of(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+        let (width, height) = (width as usize, height as usize);
+        if width < GRID || height < GRID || rgba.len() < width * height * 4 {
+            return None;
+        }
+        let square = |i: usize| {
+            let ys = (i / GRID) * height / GRID..(i / GRID + 1) * height / GRID;
+            let xs = (i % GRID) * width / GRID..(i % GRID + 1) * width / GRID;
+            let n = (ys.len() * xs.len()) as f32;
+            let sum: f32 = ys
+                .flat_map(|y| xs.clone().map(move |x| (y * width + x) * 4))
+                .map(|p| lightness([rgba[p], rgba[p + 1], rgba[p + 2]].map(f32::from)))
+                .sum();
+            (sum / n) as u8
+        };
+        Some((0..GRID * GRID).map(square).collect())
+    }
+
+    pub fn from_light(light: &[u8]) -> Option<Face> {
+        let light: &[u8; GRID * GRID] = light.try_into().ok()?;
+        Some(Face::of(&light.map(f32::from)))
     }
 
     fn is_empty(&self) -> bool {
-        self.parts().iter().all(|v| *v < LEAST_LIGHT)
+        self.parts.iter().all(|v| *v < LEAST_LIGHT)
     }
 
     /// Whether both are the same picture, however light or dark each part of
-    /// the clock's face is: within a part, the same squares stand out.
-    pub fn like(&self, other: &Face) -> bool {
+    /// the clock's face is.
+    fn like(&self, other: &Face) -> bool {
         self.alike(other) > ALIKE
     }
 
     /// From -1 to 1, as [`ALIKE`] says.
     fn alike(&self, other: &Face) -> f32 {
-        let (mine, theirs) = (self.parts(), other.parts());
-        let (mut both, mut a2, mut b2) = (0.0, 0.0, 0.0);
-        for ((_, part, a), (_, _, b)) in self.squares().zip(other.squares()) {
-            let a = a / mine[part].max(1.0) - 1.0;
-            let b = b / theirs[part].max(1.0) - 1.0;
-            both += a * b;
-            a2 += a * a;
-            b2 += b * b;
+        self.shape
+            .iter()
+            .zip(&*other.shape)
+            .map(|(a, b)| a * b)
+            .sum()
+    }
+
+    /// Whether this can't be the skill of the game's file `file` ready to be
+    /// used: much darker as a whole, or in one part than in another. Only
+    /// roughly, as a screen shows the file's picture lighter with HDR on, and
+    /// darker or lighter by the game's own setting.
+    fn covered(&self, file: &Face) -> bool {
+        let beside = || {
+            let both = self.parts.iter().zip(&file.parts);
+            both.filter(|(_, f)| **f >= LEAST_LIGHT).map(|(v, f)| v / f)
+        };
+        let whole = self.parts.iter().sum::<f32>() / file.parts.iter().sum::<f32>().max(1.0);
+        let (least, most) = (
+            beside().fold(f32::MAX, f32::min),
+            beside().fold(0.0, f32::max),
+        );
+        whole < 0.6 || least < 0.6 * most
+    }
+}
+
+fn lightness([r, g, b]: [f32; 3]) -> f32 {
+    0.3 * r + 0.59 * g + 0.11 * b
+}
+
+/// The skills' icons in the game's own files.
+#[derive(Debug, Default)]
+pub struct Files {
+    all: Vec<(String, Face)>,
+    /// For each, the same skill's icon when not in stealth: itself for most.
+    plain: Vec<usize>,
+    /// For each, its other icon, if it has one.
+    other: Vec<Option<usize>>,
+}
+
+/// What the game adds to the name of the icon a skill has in stealth:
+/// `ShadowVirulentStrike.dds`, `ShadowVirulentStrikeStealth.dds`.
+const STEALTH: &str = "stealth.dds";
+
+impl Files {
+    /// Each icon's path in the game's files, and the picture.
+    pub fn new(all: Vec<(String, Face)>) -> Files {
+        let lower: Vec<String> = all.iter().map(|(art, _)| art.to_lowercase()).collect();
+        let at: HashMap<&str, usize> = lower.iter().map(String::as_str).zip(0..).collect();
+        let mut files = Files {
+            plain: (0..all.len()).collect(),
+            other: vec![None; all.len()],
+            all,
+        };
+        for (i, art) in lower.iter().enumerate() {
+            let plain = art.strip_suffix(STEALTH).map(|a| format!("{a}.dds"));
+            if let Some(plain) = plain.and_then(|p| at.get(p.as_str())) {
+                files.plain[i] = *plain;
+                files.other[i] = Some(*plain);
+                files.other[*plain] = Some(i);
+            }
         }
-        // A picture of one flat colour is like no other.
-        both / (a2 * b2).sqrt().max(f32::EPSILON)
+        files
+    }
+
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+
+    /// The one of `these` that is most like `face`, if one is like it at all.
+    fn best(&self, face: &Face, these: impl Iterator<Item = usize>) -> Option<(f32, usize)> {
+        these
+            .map(|i| (face.alike(&self.all[i].1), i))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|(score, _)| *score >= ALIKE)
+    }
+
+    /// The one that is this picture, if one clearly is.
+    fn find(&self, face: &Face) -> Option<usize> {
+        let (score, found) = self.best(face, 0..self.all.len())?;
+        // The game has some pictures twice, under two names. Either will do:
+        // only another picture as near makes this a guess. The skill's own
+        // other icon doesn't: the two are told apart at every look.
+        let rival = |i: &usize| {
+            Some(*i) != self.other[found] && self.all[*i].1.alike(&self.all[found].1) < SAME_PICTURE
+        };
+        let next = self.best(face, (0..self.all.len()).filter(rival));
+        next.is_none_or(|(next, _)| score - next >= CLEARLY)
+            .then_some(found)
     }
 }
 
@@ -346,6 +463,12 @@ struct Light {
 /// 0.93 and up when uncovered, 0.79 and less under a single layer.
 const UNCOVERED: f32 = 0.88;
 
+/// The last bit before 12 o'clock is at most this light while the hand is
+/// on its way: one layer leaves 0.76 to 0.79.
+const COVERED: f32 = 0.82;
+/// Darker than this all over, a hand can't be told from specks.
+const DIMMEST: f32 = 0.35;
+
 /// Two looks this near each other are of a picture that stays as it is.
 const SAME: f32 = 0.04;
 
@@ -356,10 +479,16 @@ impl Light {
 
     /// The hand is going round: uncovered from 12 o'clock up to somewhere,
     /// and covered from there on. Anything else that darkens an icon does so
-    /// all over.
+    /// all over, and can do so at the same time (a skill that can't be used
+    /// for the moment was at 0.56 with its cooldown running). So "covered" is
+    /// beside the part the hand uncovers first, not beside the skill's look.
     fn sweeping(&self) -> bool {
-        let uncovered = self.parts.iter().take_while(|v| **v >= UNCOVERED).count();
-        uncovered > 0 && !self.ready() && self.parts[uncovered..].iter().all(|v| *v < UNCOVERED)
+        let first = self.parts[0];
+        let open = |v: &f32| *v >= UNCOVERED * first;
+        let uncovered = self.parts.iter().take_while(|v| open(v)).count();
+        first > DIMMEST
+            && self.last < COVERED * first
+            && self.parts[uncovered..].iter().all(|v| !open(v))
     }
 
     fn steady(&self) -> bool {
@@ -392,10 +521,34 @@ const SWEEPS: u32 = 2;
 /// shows with the weapons in hand and in some forms.
 const LOOKS: usize = 4;
 
-/// One skill in one slot.
+/// How long until a picture that is no skill's is looked for again among all
+/// of the game's files: a window over the bar shows such pictures all along.
+const LOOK_AGAIN: Duration = Duration::from_secs(3);
+
+/// Which skill a picture is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Skill {
+    /// The one of this icon in [`Files`] (its plain one).
+    File(usize),
+    /// None of the game's files, known only by how it looked: the n-th.
+    Unnamed(u32),
+}
+
+/// One icon a slot shows, as it is when ready.
 #[derive(Debug)]
 struct Look {
     icon: Icon,
+    skill: Skill,
+    /// Which of the game's files it is.
+    file: Option<usize>,
+    seen: Instant,
+}
+
+/// A skill's cooldown. Apart from its looks: in stealth the same cooldown
+/// goes on under another icon.
+#[derive(Debug)]
+struct Cooldown {
+    skill: Skill,
     seen: Instant,
     /// How often the hand was seen since the skill was last ready.
     sweeps: u32,
@@ -404,8 +557,16 @@ struct Look {
 #[derive(Debug, Default)]
 struct Slot {
     looks: Vec<Look>,
+    cooldowns: Vec<Cooldown>,
     /// The icon as it has been, unchanged, since then.
     still: Option<(Icon, Instant)>,
+    /// The game's files seen here so far, and their other icons.
+    files: Vec<usize>,
+    /// When all of them may be searched again.
+    search_from: Option<Instant>,
+    unnamed: u32,
+    /// The skill last seen, by its file.
+    shows: Option<usize>,
 }
 
 /// What a slot shows.
@@ -422,7 +583,62 @@ pub enum Seen {
 }
 
 impl Slot {
-    fn see(&mut self, at: Instant, icon: Option<Icon>) -> Seen {
+    /// Which of the game's files this picture is.
+    fn file_of(&mut self, at: Instant, face: &Face, files: &Files) -> Option<usize> {
+        if let Some((_, file)) = files.best(face, self.files.iter().copied()) {
+            return Some(file);
+        }
+        if self.search_from.is_some_and(|from| at < from) {
+            return None;
+        }
+        let Some(file) = files.find(face) else {
+            self.search_from = Some(at + LOOK_AGAIN);
+            return None;
+        };
+        self.files.push(file);
+        self.files.extend(files.other[file]);
+        Some(file)
+    }
+
+    /// The cooldown of `skill`, seen now: forgotten if it wasn't for a while.
+    fn cooldown(&mut self, at: Instant, skill: Skill) -> &mut Cooldown {
+        let old = |c: &Cooldown| at.saturating_duration_since(c.seen) > FORGOTTEN;
+        self.cooldowns.retain(|c| !old(c));
+        let i = self
+            .cooldowns
+            .iter()
+            .position(|c| c.skill == skill)
+            .unwrap_or_else(|| {
+                self.cooldowns.push(Cooldown {
+                    skill,
+                    seen: at,
+                    sweeps: 0,
+                });
+                self.cooldowns.len() - 1
+            });
+        self.cooldowns[i].seen = at;
+        &mut self.cooldowns[i]
+    }
+
+    /// Keeps `icon` as how a skill looks when ready.
+    fn learn(&mut self, at: Instant, icon: Icon, file: Option<usize>, files: &Files) {
+        if self.looks.len() == LOOKS {
+            // The one longest out of sight makes room.
+            let oldest = (0..LOOKS).min_by_key(|i| self.looks[*i].seen);
+            self.looks.remove(oldest.unwrap_or(0));
+        }
+        self.unnamed += 1;
+        self.looks.push(Look {
+            icon,
+            skill: file.map_or(Skill::Unnamed(self.unnamed), |f| {
+                Skill::File(files.plain[f])
+            }),
+            file,
+            seen: at,
+        });
+    }
+
+    fn see(&mut self, at: Instant, icon: Option<Icon>, files: &Files) -> Seen {
         let Some(icon) = icon.filter(|i| !i.face.is_empty()) else {
             self.still = None;
             return Seen::Nothing;
@@ -439,39 +655,44 @@ impl Slot {
             }
         };
         let settled = at.saturating_duration_since(since) >= SETTLED;
-        let Some(look) = self.looks.iter_mut().find(|l| icon.face.like(&l.icon.face)) else {
-            if settled {
-                if self.looks.len() == LOOKS {
-                    // The one longest out of sight makes room.
-                    let oldest = (0..LOOKS).min_by_key(|i| self.looks[*i].seen);
-                    self.looks.remove(oldest.unwrap_or(0));
-                }
-                self.looks.push(Look {
-                    icon,
-                    seen: at,
-                    sweeps: 0,
-                });
+        let file = self.file_of(at, &icon.face, files);
+        self.shows = file.map(|f| files.plain[f]);
+        let known = (0..self.looks.len())
+            .filter(|i| self.looks[*i].file == file)
+            .map(|i| (icon.face.alike(&self.looks[i].icon.face), i))
+            // One of the game's files is known already; only the others go by
+            // how alike they are.
+            .filter(|(alike, _)| file.is_some() || *alike > ALIKE)
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, i)) = known else {
+            // The skill is there, if not in a look that says how it's doing.
+            if let Some(f) = file {
+                self.cooldown(at, Skill::File(files.plain[f]));
+            }
+            // In stealth cooldowns stand still too: not to be learnt so.
+            if settled && file.is_none_or(|f| !icon.face.covered(&files.all[f].1)) {
+                self.learn(at, icon, file, files);
             }
             return Seen::Nothing;
         };
-        if at.saturating_duration_since(look.seen) > FORGOTTEN {
-            look.sweeps = 0;
-        }
+        let look = &mut self.looks[i];
         look.seen = at;
+        let skill = look.skill;
         let light = icon.beside(&look.icon);
         if settled && light.brighter() {
             // It was learnt while covered. From here on it's known better,
             // and what was made of it until now was wrong.
             look.icon = icon;
-            look.sweeps = 0;
+            self.cooldown(at, skill).sweeps = 0;
             return Seen::Ready;
         }
+        let cooldown = self.cooldown(at, skill);
         if light.ready() {
-            let ended = std::mem::take(&mut look.sweeps) >= SWEEPS;
+            let ended = std::mem::take(&mut cooldown.sweeps) >= SWEEPS;
             return if ended { Seen::JustReady } else { Seen::Ready };
         }
         if light.sweeping() {
-            look.sweeps += 1;
+            cooldown.sweeps += 1;
         }
         // Dark all over keeps the sweeps: with several uses gone that's how
         // the rest of the cooldown looks, and without the mana for it the
@@ -484,15 +705,33 @@ impl Slot {
 #[derive(Debug, Default)]
 pub struct Watch {
     slots: [Slot; SLOTS],
+    files: Files,
 }
 
 impl Watch {
+    /// With the game's own icons. None of them (they couldn't be read) will
+    /// do too: each icon that stays as it is for a second is then taken for
+    /// a skill's look, which goes wrong now and then.
+    pub fn new(files: Files) -> Watch {
+        Watch {
+            files,
+            ..Watch::default()
+        }
+    }
+
+    /// The path of the icon of the skill slot `i` last showed, in the game's
+    /// files: the plain one, in stealth too.
+    pub fn art(&self, i: usize) -> Option<&str> {
+        let file = self.slots[i].shows?;
+        Some(&self.files.all[file].0)
+    }
+
     /// What each slot shows in the picture taken `at`: one of [`bar_spot`]
     /// on a screen `height` pixels high, in rows of `width` RGBA pixels.
     pub fn see(&mut self, at: Instant, height: i32, width: usize, rgba: &[u8]) -> [Seen; SLOTS] {
         let mut seen = [Seen::Nothing; SLOTS];
         for (i, slot) in self.slots.iter_mut().enumerate() {
-            seen[i] = slot.see(at, Icon::of(icon_spot(i, height), width, rgba));
+            seen[i] = slot.see(at, Icon::of(icon_spot(i, height), width, rgba), &self.files);
         }
         seen
     }
@@ -697,20 +936,94 @@ mod tests {
         assert_eq!(told, [7, 6, 5, 4, 3, 2, 1, 0]);
     }
 
+    /// The game's files: `skills` by number, each lighter than the screen
+    /// shows it by `lighter`.
+    fn files(skills: &[(u32, &str)], lighter: f64) -> Files {
+        let face = |skill| {
+            let (width, rgba) = bar(H, |i, _| (i == 4).then_some((skill, lighter)));
+            Icon::of(icon_spot(4, H), width, &rgba).unwrap().face
+        };
+        let all = skills.iter().map(|(n, art)| (art.to_string(), face(*n)));
+        Files::new(all.collect())
+    }
+
+    const STRIKE: &str = "Art/2DArt/SkillIcons/Strike.dds";
+    const IN_STEALTH: &str = "Art/2DArt/SkillIcons/StrikeStealth.dds";
+
     #[test]
     fn a_skill_is_known_by_the_games_own_picture() {
-        let icon = |skill, light: f64| {
-            let (width, rgba) = bar(H, |i, _| (i == 4).then_some((skill, light)));
-            Icon::of(icon_spot(4, H), width, &rgba).unwrap()
+        let names: Vec<String> = (0..30).map(|n| format!("{n}.dds")).collect();
+        let mut skills: Vec<(u32, &str)> = (0..30).zip(names.iter().map(String::as_str)).collect();
+        // The game has some pictures twice.
+        skills.push((9, "again.dds"));
+        // Darker than on the screen, as with HDR.
+        let mut watch = Watch::new(files(&skills, 0.6));
+        let mut art = |skill| {
+            let (width, rgba) = bar(H, |i, _| (i == 4).then_some((skill, 1.0)));
+            watch.see(Instant::now() + LOOK_AGAIN * skill, H, width, &rgba);
+            watch.art(4).map(str::to_owned)
         };
-        let known: Vec<(u32, Face)> = (0..30).map(|n| (n, icon(n, 1.0).face)).collect();
-        // Lighter on the screen than in the files, as with HDR.
-        assert_eq!(icon(9, 1.15).face().among(&known), Some(&9));
-        assert_eq!(icon(40, 1.0).face().among(&known), None);
-        // The same picture under two names is still that picture.
-        let twice = [known[9].clone(), (10, known[9].1.clone())];
-        assert!(icon(9, 1.0).face().among(&twice).is_some());
-        assert_eq!(icon(9, 1.0).face().among::<u32>(&[]), None);
+        assert_eq!(art(12).as_deref(), Some("12.dds"));
+        assert!(matches!(art(9).as_deref(), Some("9.dds" | "again.dds")));
+        assert_eq!(art(40), None);
+    }
+
+    /// As recorded in the game (2026-12-28): a skill used in stealth has
+    /// another icon, and its cooldown stands still for over a second.
+    #[test]
+    fn stealth_neither_ends_nor_hides_a_cooldown() {
+        let mut game = Game::new(H);
+        // 23 is much like 4, but not it: the game's two are, too.
+        game.watch = Watch::new(files(&[(4, STRIKE), (23, IN_STEALTH)], 0.6));
+        let show = |game: &mut Game, looks, skill, t: f64| {
+            let mut told = 0;
+            for _ in 0..looks {
+                let seen = game.look(|i, turn| (i == 4).then(|| (skill, hand(turn, t, 0.27))));
+                told += u32::from(seen[4] == Seen::JustReady);
+                if t == 1.0 {
+                    assert_eq!(game.watch.art(4), Some(STRIKE));
+                }
+            }
+            told
+        };
+        assert_eq!(show(&mut game, 20, 4, 1.0), 0);
+        for t in [0.1, 0.2, 0.3] {
+            assert_eq!(show(&mut game, 1, 4, t), 0);
+        }
+        // Never seen ready in stealth, and not to be taken for it.
+        assert_eq!(show(&mut game, 30, 23, 0.4), 0);
+        for t in [0.5, 0.7, 0.9] {
+            assert_eq!(show(&mut game, 1, 4, t), 0);
+        }
+        assert_eq!(show(&mut game, 10, 4, 1.0), 1);
+        // The next one just the same.
+        assert_eq!(show(&mut game, 5, 4, 0.5) + show(&mut game, 5, 4, 1.0), 1);
+    }
+
+    #[test]
+    fn a_skill_first_seen_standing_still_on_cooldown_isnt_learnt_so() {
+        let mut game = Game::new(H);
+        game.watch = Watch::new(files(&[(4, STRIKE)], 0.6));
+        // Dark all over for two seconds, then the hand sets off.
+        assert!(game.slot4(20, |_, _| 0.27).is_empty());
+        assert!(game.slot4(20, |turn, t| hand(turn, t, 0.27)).is_empty());
+        assert!(game.ready(15).is_empty());
+        let told = game.slot4(30, |turn, t| hand(turn, t, 0.27)).len();
+        assert_eq!(told + game.ready(5).len(), 1);
+    }
+
+    /// Also as recorded: a skill that can't be used for the moment is dimmed
+    /// as a whole while its cooldown runs, until both end together.
+    #[test]
+    fn a_dimmed_skills_cooldown_is_seen() {
+        let mut game = Game::new(H);
+        game.ready(15);
+        assert!(
+            game.slot4(30, |turn, t| 0.56 * hand(turn, t, 0.3))
+                .is_empty()
+        );
+        assert!(game.slot4(8, |_, _| 0.56).is_empty());
+        assert_eq!(game.ready(10), [0]);
     }
 
     #[test]
@@ -779,7 +1092,7 @@ mod tests {
             // Ready for two seconds, then one use short for seven.
             let t = (f64::from(n) - 20.0) / 70.0;
             let covered = |turn: f64| if t < 0.0 { 1.0 } else { hand(turn, t, 0.76) };
-            if slot.see(at, look(&covered)) == Seen::JustReady {
+            if slot.see(at, look(&covered), &Files::default()) == Seen::JustReady {
                 told.push(n);
             }
         }

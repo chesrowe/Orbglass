@@ -862,7 +862,7 @@ impl App {
         }
         // Not in a scripted run: there is no game there to look at.
         boss_timer::watch(app.boss_timer.teller());
-        skill_flash::watch(app.skill_flash.teller());
+        skill_flash::watch(app.skill_flash.teller(), cache_dir);
         app.register_hotkey(&config.hotkey);
         // Get Path of Building started and the build loaded now, so the
         // first price check doesn't wait for it.

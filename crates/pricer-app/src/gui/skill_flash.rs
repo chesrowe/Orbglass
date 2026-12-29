@@ -5,7 +5,7 @@
 //! says what a look means, and [`SkillFlash::show`] draws the flash. It goes
 //! up once and fades: an icon that stayed would cover the fight. What it
 //! draws is the skill's own icon from the game's files, found by comparing
-//! the bar's picture with all of them ([`Known::faces`]). The bar's picture
+//! the bar's picture with all of them. The bar's picture
 //! itself is washed out with HDR on (Ches, 2026-12-28), and only stands in
 //! for a skill not known by its icon.
 //!
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 use pricer_core::Config;
-use pricer_core::skill_flash::{self, Face, Icon, LOWER, NAMES, SLOTS, Seen, TOP, Watch};
+use pricer_core::skill_flash::{self, Files, LOWER, NAMES, SLOTS, Seen, TOP, Watch};
 
 use super::gem_icons;
 use super::win::{self, Window};
@@ -76,8 +76,6 @@ struct Known {
     news: Vec<(Skill, Instant)>,
     /// Each slot's skill as last seen ready, not yet taken by the window.
     skills: [Option<Skill>; SLOTS],
-    /// Every skill's icon in the game's files, once read.
-    faces: Option<Arc<Vec<(String, Face)>>>,
 }
 
 /// The watching thread's end.
@@ -89,19 +87,23 @@ pub struct Teller {
 
 /// Starts the thread that looks at the skill bar, for as long as the program
 /// runs.
-pub fn watch(tell: Teller) {
+pub fn watch(tell: Teller, cache_dir: std::path::PathBuf) {
     let looks = move || {
-        let mut watch = Watch::default();
+        // Begun with the first look, once the game's icons are read.
+        let mut watch: Option<Watch> = None;
         let mut kept: [Option<Instant>; SLOTS] = [None; SLOTS];
-        let mut names = Names::default();
         // A slow picture would show in the game; said once, to be found.
         let mut slow = false;
         loop {
-            let title = tell.known.lock().unwrap().watching.clone();
+            let (title, game_dir) = {
+                let k = tell.known.lock().unwrap();
+                (k.watching.clone(), k.game_dir.clone())
+            };
             let Some(title) = title else {
                 std::thread::sleep(ASK_EVERY);
                 continue;
             };
+            let watch = watch.get_or_insert_with(|| Watch::new(icons(&game_dir, &cache_dir)));
             std::thread::sleep(LOOK_EVERY);
             let game = win::foreground().filter(|(_, t)| *t == title);
             let Some(inside) = game.and_then(|(window, _)| win::inside_of(window)) else {
@@ -131,8 +133,7 @@ pub fn watch(tell: Teller) {
                     continue;
                 }
                 let spot = skill_flash::icon_spot(i, height);
-                let art = Icon::of(spot, bar.width as usize, &bar.rgba)
-                    .and_then(|icon| names.art_of(icon.face(), &tell));
+                let art = watch.art(i).map(str::to_owned);
                 if let Some(picture) = crate::recap::cut_spot(&bar, skill_flash::art_spot(spot)) {
                     kept[i] = Some(at);
                     let skill = Skill { art, picture };
@@ -149,74 +150,39 @@ pub fn watch(tell: Teller) {
     }
 }
 
-/// Which skill a picture on the bar is, for the watching thread.
-#[derive(Default)]
-struct Names {
-    /// Whether the game's icons are being read, or were.
-    asked: bool,
-    /// Those looked up, each compared with hundreds only once.
-    found: Vec<(Face, Option<String>)>,
-}
-
-impl Names {
-    fn art_of(&mut self, face: &Face, tell: &Teller) -> Option<String> {
-        if let Some((_, art)) = self.found.iter().find(|(f, _)| f.like(face)) {
-            return art.clone();
-        }
-        let (faces, game_dir) = {
-            let k = tell.known.lock().unwrap();
-            (k.faces.clone(), k.game_dir.clone())
-        };
-        let Some(faces) = faces else {
-            // On a thread of its own: it takes seconds, and the bar is to be
-            // watched meanwhile. Not before the game's tables are read, which
-            // name the icons.
-            if !self.asked && !pricer_core::items::all_skill_art().is_empty() {
-                self.asked = true;
-                read_faces(game_dir, tell.clone());
-            }
-            return None;
-        };
-        let art = face.among(&faces).cloned();
-        tracing::debug!(?art, "a skill on the bar");
-        self.found.push((face.clone(), art.clone()));
-        art
-    }
-}
-
-fn read_faces(game_dir: String, tell: Teller) {
-    let read = move || {
-        let started = Instant::now();
-        let faces = crate::icons::skill_faces(&game_dir).unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "skills flash as the screen shows them");
-            Vec::new()
-        });
-        tracing::debug!(icons = faces.len(), took = ?started.elapsed(), "skills' icons read");
-        tell.known.lock().unwrap().faces = Some(Arc::new(faces));
-    };
-    if let Err(e) = std::thread::Builder::new()
-        .name("skill-icons".into())
-        .spawn(read)
-    {
+/// The game's own icons, or none if they can't be read: the bar is watched
+/// all the same, less surely.
+fn icons(game_dir: &str, cache_dir: &std::path::Path) -> Files {
+    let started = Instant::now();
+    let files = crate::icons::skill_faces(game_dir, cache_dir).unwrap_or_else(|e| {
         tracing::warn!(error = %e, "skills flash as the screen shows them");
-    }
+        Files::default()
+    });
+    tracing::info!(icons = files.len(), took = ?started.elapsed(), "watching the skill bar");
+    files
 }
 
 /// `poe2-pricer skill-flash --pictures FOLDER`: what the watch makes of a row
 /// of pictures (PNG, by name, one each tenth of a second) of the bottom right
 /// corner of a screen `height` pixels high, as JSON. For trying a change on
 /// pictures of the real game without playing.
-pub fn replay(folder: &std::path::Path, height: i32, game_dir: &str) -> anyhow::Result<()> {
+pub fn replay(
+    folder: &std::path::Path,
+    height: i32,
+    game_dir: &str,
+    cache_dir: &std::path::Path,
+) -> anyhow::Result<()> {
     let mut files: Vec<_> = std::fs::read_dir(folder)?
         .filter_map(|f| Some(f.ok()?.path()))
         .filter(|f| f.extension().is_some_and(|e| e == "png"))
         .collect();
     files.sort();
-    let faces = crate::icons::skill_faces(game_dir)?;
-    let mut watch = Watch::default();
+    let files_read = crate::icons::skill_faces(game_dir, cache_dir)?;
+    let icons_known = files_read.len();
+    let mut watch = Watch::new(files_read);
     let started = Instant::now();
     let (mut before, mut changes) = ([Seen::Nothing; SLOTS], Vec::new());
-    let mut skills: Vec<std::collections::BTreeSet<Option<&String>>> =
+    let mut skills: Vec<std::collections::BTreeSet<Option<String>>> =
         vec![Default::default(); SLOTS];
     for (n, file) in files.iter().enumerate() {
         let ([width, high], rgba) =
@@ -238,14 +204,8 @@ pub fn replay(folder: &std::path::Path, height: i32, game_dir: &str) -> anyhow::
                 let name = file.file_stem().unwrap_or_default().to_string_lossy();
                 changes.push(serde_json::json!([name, NAMES[i], format!("{now:?}")]));
             }
-            if matches!(now, Seen::Ready | Seen::JustReady)
-                && let Some(icon) = Icon::of(
-                    skill_flash::icon_spot(i, height),
-                    bar.width as usize,
-                    &bar.rgba,
-                )
-            {
-                skills[i].insert(icon.face().among(&faces));
+            if matches!(now, Seen::Ready | Seen::JustReady) {
+                skills[i].insert(watch.art(i).map(str::to_owned));
             }
         }
         before = seen;
@@ -254,7 +214,7 @@ pub fn replay(folder: &std::path::Path, height: i32, game_dir: &str) -> anyhow::
         "{}",
         serde_json::json!({
             "pictures": files.len(),
-            "icons_known": faces.len(),
+            "icons_known": icons_known,
             "skills": NAMES.iter().zip(&skills).collect::<Vec<_>>(),
             "changes": changes,
         })

@@ -2540,15 +2540,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(windows)]
         Some(Command::SkillFlash { pictures, height }) => {
             let config = load_config(&config_path)?.config;
-            game_data::load_and_apply(&config.game_dir, &paths.cache_dir);
-            #[cfg(windows)]
-            gui::skill_flash_replay(&pictures, height, &config.game_dir)?;
-            #[cfg(not(windows))]
-            anyhow::bail!("{} ({height}): only on Windows", pictures.display());
-            #[cfg(windows)]
+            gui::skill_flash_replay(&pictures, height, &config.game_dir, &paths.cache_dir)?;
             Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(not(windows))]
+        Some(Command::SkillFlash { pictures, height }) => {
+            anyhow::bail!("{} ({height}): only on Windows", pictures.display())
         }
         Some(Command::Maps { file, character }) => {
             let config = load_config(&config_path)?.config;
