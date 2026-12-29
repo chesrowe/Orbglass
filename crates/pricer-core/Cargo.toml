@@ -18,6 +18,7 @@ toml.workspace = true
 
 [dev-dependencies]
 insta.workspace = true
+png.workspace = true
 proptest.workspace = true
 
 [lints]

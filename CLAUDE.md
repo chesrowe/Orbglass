@@ -183,6 +183,8 @@ crates/
                                        page, its poe.ninja category, stacks priced whole
     rune_page.rs                       that page on the screen: whether it is open (its title's art), and
                                        its rewards from the words read off it
+    rune_rows.rs                       where that page's rows are, by the names' own ink: only the names
+                                       are shown to Windows' text reading, and the prices go by the rows
     kalguuran.rs                       the Market's Kalguuran gems: the search, the price, which is
                                        due, the kept scan (gui/gem_scan.rs looks one up a minute)
     alerts.rs                          price-move alerts on favourites
