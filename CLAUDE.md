@@ -37,6 +37,9 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    that isn't distributed. Don't raise it again or plan around it.)
 3. **Send the keystroke only when the foreground window's title is exactly
    the configured title** (`window_title`, default `Path of Exile 2`).
+   With one of the app's own windows in front and the pointer over the game,
+   the hotkey brings the game to the front first (Ches, 2026-12-29), without
+   input; never from another program.
 4. **Trade rate limits come from the server.** Read `X-Rate-Limit-*` on every
    trade response. On a 429 or an active penalty, stop all requests of that
    policy until `Retry-After` expires. Never retry in a loop. A wait over 10 s

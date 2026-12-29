@@ -90,7 +90,10 @@ exclusive fullscreen), hover an item and press the hotkey. The panel opens at
 its place (drag its title row, the item's picture or name, to move it; the
 place is kept) without taking the keyboard from the game. It stays until
 you press its x: pressing the hotkey over another item prices that one in
-the same panel. In the game's own trade market, the copy button under a
+the same panel. After clicking one of the app's windows you needn't click
+back into the game first: with the pointer over the game, the hotkey brings
+the game to the front and prices the item. With another program in front (a
+browser, say) the hotkey does nothing. In the game's own trade market, the copy button under a
 listing's picture prices that item too, with no hotkey: whenever the game
 puts an item's text on the clipboard by itself while it's in front (that
 button, or Ctrl+C over an item), the panel prices it

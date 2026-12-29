@@ -21,7 +21,11 @@
 //! - the hotkey again with the panel up prices the new item;
 //! - Ctrl held through two presses prices twice;
 //! - Shift held through the copy sends nothing, and says so;
-//! - another window in front: nothing is sent to it ("hotkey ignored");
+//! - another window in front: nothing is sent to it ("hotkey ignored"), even
+//!   with the pointer over the game;
+//! - one of the overlay's windows in front: with the pointer over the game the
+//!   hotkey brings the game back and prices the item, with one copy; with the
+//!   pointer over that window it does nothing;
 //! - a switch to another window before the copy goes sends it nothing;
 //! - with nothing under the cursor the clipboard isn't written at all
 //!   (finding 19);
@@ -862,6 +866,87 @@ fn the_overlay_against_a_stand_in_game() {
         wait_log(d, "hotkey ignored", 1, Duration::from_secs(3)),
         "another window in front: hotkey ignored".into(),
     );
+
+    // 5b. One of the overlay's own windows in front (clicked, then forgotten):
+    //     the hotkey with the pointer over the game brings the game back and
+    //     prices (Ches, 2026-12-29). Not from another program, and not with
+    //     the pointer over the overlay's window.
+    let middle = |hwnd: HWND| {
+        let mut r = RECT::default();
+        // SAFETY: a valid out-pointer.
+        unsafe { GetWindowRect(hwnd, &mut r) }.unwrap();
+        ((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+    };
+    let point_at = |hwnd: HWND| {
+        let (x, y) = middle(hwnd);
+        // SAFETY: plain calls.
+        unsafe {
+            SetCursorPos(x, y).unwrap();
+            WindowFromPoint(POINT { x, y }) == hwnd
+        }
+    };
+    check(point_at(game), "the pointer is over the game".into());
+    let ignored = log(d).matches("hotkey ignored").count();
+    press_hotkey();
+    check(
+        wait_log(d, "hotkey ignored", ignored + 1, Duration::from_secs(3)),
+        "another program in front, the pointer over the game: hotkey ignored".into(),
+    );
+    // SAFETY: a plain query.
+    check(
+        unsafe { GetForegroundWindow() } == other,
+        "the other program kept the foreground".into(),
+    );
+    let panel = windows_of(pid)
+        .into_iter()
+        .find(|(_, t, v)| t == "Orbglass" && *v)
+        .map(|(h, ..)| h);
+    check(panel.is_some(), "the panel is still up".into());
+    if let Some(panel) = panel {
+        let copies = COPIES[0].load(Ordering::SeqCst);
+        check(bring(panel), "the panel in front".into());
+        check(point_at(panel), "the pointer is over the panel".into());
+        press_hotkey();
+        check(
+            wait_log(d, "hotkey ignored", ignored + 2, Duration::from_secs(3)),
+            "the pointer over the panel: hotkey ignored".into(),
+        );
+        check(
+            COPIES[0].load(Ordering::SeqCst) == copies,
+            "the pointer over the panel: no copy keys sent".into(),
+        );
+        // Once with the keys let go at once, once with Ctrl held throughout.
+        for (i, held) in [false, true].into_iter().enumerate() {
+            let n = log(d).matches("captured").count();
+            check(bring(panel), "the panel in front again".into());
+            check(point_at(game), "the pointer is over the game".into());
+            if held {
+                send(&[key(VK_CONTROL, false), key(VK_F6, false), key(VK_F6, true)]);
+            } else {
+                press_hotkey();
+            }
+            let priced = wait_log(d, "captured", n + 1, Duration::from_secs(5));
+            if held {
+                send(&[key(VK_CONTROL, true)]);
+            }
+            check(
+                priced,
+                format!(
+                    "the panel in front, the pointer over the game: priced (Ctrl held: {held})"
+                ),
+            );
+            // SAFETY: a plain query.
+            check(
+                unsafe { GetForegroundWindow() } == game,
+                "the game is back in front".into(),
+            );
+            let sent = COPIES[0].load(Ordering::SeqCst) - copies;
+            check(
+                sent == i as u32 + 1,
+                format!("one Ctrl+Alt+C a press: {sent} after {} presses", i + 1),
+            );
+        }
+    }
 
     // 6. A switch to another window after the press, before the copy: the
     //    hotkey's own key is still held, so the overlay is waiting for it,

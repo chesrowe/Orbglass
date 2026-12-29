@@ -12,15 +12,15 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, FindWindowExW, GWL_EXSTYLE, GetClientRect, GetCursorPos, GetForegroundWindow,
-    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    HCBT_CREATEWND, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsZoomed,
-    LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MONITORINFOF_PRIMARY, NCCALCSIZE_PARAMS, SM_CXICON,
-    SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, SetWindowsHookExW, WH_CBT, WM_NCCALCSIZE, WM_NCDESTROY, WM_SETICON,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    CallNextHookEx, FindWindowExW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClientRect, GetCursorPos,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, HCBT_CREATEWND, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON,
+    IsIconic, IsZoomed, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MONITORINFOF_PRIMARY,
+    NCCALCSIZE_PARAMS, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON,
+    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_CBT, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WindowFromPoint,
 };
 
 /// A rectangle on the screen, in physical pixels.
@@ -158,11 +158,38 @@ pub fn foreground() -> Option<(Window, String)> {
     }
 }
 
+/// The top-level window the pointer is over, if it is titled exactly
+/// `title`. Whatever is on top there counts: with one of this program's
+/// windows, or anyone else's, between the pointer and the game, it isn't the
+/// game. Windows that let clicks through (the skill flash, the Runeshape
+/// prices) are looked through, as a click would go through them.
+pub fn under_cursor(title: &str) -> Option<Window> {
+    let mut at = POINT::default();
+    let mut buf = [0u16; 512];
+    // SAFETY: plain Win32 queries with valid buffers.
+    unsafe {
+        GetCursorPos(&mut at).ok()?;
+        // The innermost window there: its top-level one has the title.
+        let hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
+        if hwnd.is_invalid() {
+            return None;
+        }
+        let n = GetWindowTextW(hwnd, &mut buf);
+        let found = String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0)]);
+        (found == title).then_some(Window(hwnd.0 as isize))
+    }
+}
+
 /// Whether the foreground window is the game (titled exactly `game_title`)
 /// or one of this program's own (the panel, the market window, Settings).
 pub fn game_or_ours_in_front(game_title: &str) -> bool {
+    ours_in_front() || foreground().is_some_and(|(_, title)| title == game_title)
+}
+
+/// Whether the foreground window is one of this program's own.
+pub fn ours_in_front() -> bool {
     // SAFETY: plain Win32 queries with a valid out pointer.
-    let ours = unsafe {
+    unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd.is_invalid() {
             return false;
@@ -170,8 +197,7 @@ pub fn game_or_ours_in_front(game_title: &str) -> bool {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         pid == std::process::id()
-    };
-    ours || foreground().is_some_and(|(_, title)| title == game_title)
+    }
 }
 
 pub fn cursor() -> (i32, i32) {
