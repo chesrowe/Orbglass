@@ -503,13 +503,19 @@ only covered where they hold one of those names, so look before you send.
 
 ### Skills that flash when they are ready
 
-Settings > In game, "Flash a skill at the cursor when its cooldown ends (new)"
+Settings > In game, "Show a skill at the cursor when its cooldown ends (new)"
 (`skill_flash`, off to start with; new, and still being tested). When a skill
-comes off cooldown, its icon pops up beside your cursor and fades within a
-second, so you needn't look down at the skill bar. Clicks go through it.
+comes off cooldown, its icon pops up beside your cursor, so you needn't look
+down at the skill bar. It fades after a few seconds, or goes at once when you
+use the skill. Clicks go through it.
 
+- **How long:** four seconds, or what you set in the same place
+  (`skill_flash_seconds`).
+- **Where:** two sliders put it farther to the right, down, to the left or up
+  (`skill_flash_x`, `skill_flash_y`), for a big cursor, say. While you move
+  them, an example shows beside your real cursor.
 - **Which skills:** all of them, until you click some off in the same place.
-  They show there as on your skill bar, once the app has seen it in the game
+  They are shown there as on your skill bar, once the app has seen it in the game
   for a few seconds.
 - **Traps and other skills with several uses** flash once every use is back.
 - **How it knows:** ten times a second the app looks at the skill bar at the
@@ -912,8 +918,11 @@ passed: each time the item comes back changed, the cost of the step shown
 comes off it ("used so far"). It tries orbs of every tier, essences and alloys, bones and their
 reveal, reforging materials, and the omens that go with them, from
 poe.ninja's prices. Not tried: Vaal, Divine and Fracturing Orbs, Orbs of
-Chance, and the omens the simulator doesn't have (the Blessed,
-Sanctification, Catalysing Exaltation, Chance, the Ancients).
+Chance, the omens the simulator doesn't have (the Blessed,
+Sanctification, Catalysing Exaltation, Chance, the Ancients), and those that
+no longer drop (Homogenising Exaltation and Coronation, Sinistral and Dextral
+Coronation and Alchemy, Greater Annulment). A note names anything else left
+out because poe.ninja has no price for it.
 
 What items sell for is estimated: about three real trade searches an hour
 for each kind of base, one each half minute, for the results that matter the
@@ -952,8 +961,8 @@ It works every way out from every state the item can be in, then plays the
 plans hundreds of times; with four or more modifiers that can take half a
 minute, and Fracturing Orbs and Forgemarks (with six, bones too) are then
 left out, which the window says. The chances are Craft of Exile's estimates. Not tried: Vaal and
-Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens the
-simulator doesn't have (listed above). A tier is what is aimed for, not the
+Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens listed
+above. A tier is what is aimed for, not the
 roll within it.
 
 "I don't know a way to make this" is about the app, not the item: an item in
@@ -2808,6 +2817,8 @@ key (`alert_move_pct: invalid type …`).
 | `boss_timer_hotkey` | `""` | The key that starts and stops the boss timer, taken only while the game or one of the app's windows is in front; empty = none |
 | `skill_flash` | `false` | Flash a skill at the cursor when its cooldown ends, by the skill bar on the screen |
 | `skill_flash_skip` | `[]` | Skills that don't flash, by their place on the bar (`top 1` to `top 3`, `lower 1` to `lower 5`); click them in Settings > In game |
+| `skill_flash_seconds` | `4` | How long a skill shows before it fades, 1 to 15 seconds; using it takes it away sooner |
+| `skill_flash_x`, `skill_flash_y` | `49` | Where it shows, from the cursor's tip: to the right and down; negative: to the left and up |
 | `menu_button` | `true` | Show the menu button, which opens the app's windows |
 | `game_look` | `true` | Draw the panel with the game's fonts and tooltip frames (read from its files) |
 | `ui_scale_pct` | `100` | How big the panel, the Settings, the Market (and its button) and the crafting window are drawn, 50 to 300 percent; "Size on screen" in Settings |

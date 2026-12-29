@@ -78,6 +78,13 @@ pub struct Config {
     pub skill_flash: bool,
     /// The places on the skill bar that don't flash (`skill_flash::NAMES`).
     pub skill_flash_skip: Vec<String>,
+    /// How long a popup stays before it fades, in seconds. Using the skill
+    /// takes it down sooner.
+    pub skill_flash_seconds: u32,
+    /// Where the middle of the first popup is from the cursor's tip, right
+    /// and down, in points (Ches, 2026-12-28: a huge cursor covers more).
+    pub skill_flash_x: i32,
+    pub skill_flash_y: i32,
     /// Where the price panel opens (its top left, in screen pixels); drag
     /// its title row to change it.
     pub panel_x: i32,
@@ -349,6 +356,9 @@ impl Default for Config {
             boss_timer_hotkey: String::new(),
             skill_flash: false,
             skill_flash_skip: Vec::new(),
+            skill_flash_seconds: 4,
+            skill_flash_x: SKILL_FLASH_AT,
+            skill_flash_y: SKILL_FLASH_AT,
             panel_x: 1300,
             panel_y: 120,
             market_window_x: 400,
@@ -492,6 +502,14 @@ pub enum ListingStatus {
     Any,
 }
 
+/// How far right and down of the cursor a skill's popup is to start with:
+/// clear of an ordinary cursor, and of what it points at.
+pub const SKILL_FLASH_AT: i32 = 49;
+/// How long it can be set to stay, in seconds.
+pub const SKILL_FLASH_SECONDS: std::ops::RangeInclusive<u32> = 1..=15;
+/// The farthest it can be put from the cursor, each way.
+pub const SKILL_FLASH_FAR: i32 = 300;
+
 /// The sizes `ui_scale_pct` may be, in percent.
 pub const UI_SCALE_PCT: std::ops::RangeInclusive<u32> = 50..=300;
 
@@ -605,12 +623,21 @@ const KEYS: &[(&str, &str)] = &[
     ),
     (
         "skill_flash",
-        "flashes a skill at the cursor when its cooldown ends, by the skill bar on the screen (true/false)",
+        "shows a skill at the cursor when its cooldown ends, by the skill bar on the screen (true/false)",
     ),
     (
         "skill_flash_skip",
-        "skills that don't flash, by their place on the bar (click them in Settings > In game)",
+        "skills that don't show, by their place on the bar (click them in Settings > In game)",
     ),
+    (
+        "skill_flash_seconds",
+        "how long a skill shows, in seconds; using it takes it away sooner",
+    ),
+    (
+        "skill_flash_x",
+        "how far from the cursor a skill shows: to the right (negative: to the left)",
+    ),
+    ("skill_flash_y", "and down (negative: up)"),
     (
         "panel_x",
         "where the price panel opens (pixels); drag its title to move it",
@@ -1361,6 +1388,9 @@ mod tests {
             boss_timer_hotkey: "Ctrl+F12".into(),
             skill_flash: true,
             skill_flash_skip: vec!["top 1".into()],
+            skill_flash_seconds: 5,
+            skill_flash_x: -80,
+            skill_flash_y: 120,
             menu_button: false,
             game_look: false,
             ui_scale_pct: 150,

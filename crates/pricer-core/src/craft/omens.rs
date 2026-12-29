@@ -133,6 +133,28 @@ impl OmenKind {
         }
     }
 
+    /// Whether players still find it. The game's files keep every omen there
+    /// ever was, and one from before still works, so "Craft by hand" has them
+    /// all. But nobody can count on buying one: poe.ninja lists no price, and
+    /// the advice said "1 currency has no price" of an omen nobody misses
+    /// (Ches, 2026-12-29). So the advisor and "Make an item" leave them out,
+    /// and don't ask what they cost. Should GGG bring one back, take it off
+    /// here.
+    pub fn still_drops(self) -> bool {
+        !matches!(
+            self,
+            // Gone since 0.3.0.
+            OmenKind::SinistralAlchemy
+                | OmenKind::DextralAlchemy
+                | OmenKind::SinistralCoronation
+                | OmenKind::DextralCoronation
+                | OmenKind::GreaterAnnulment
+                // "Disabled from dropping" in 0.4.0.
+                | OmenKind::HomogenisingCoronation
+                | OmenKind::HomogenisingExaltation
+        )
+    }
+
     /// What it changes.
     pub fn target(self) -> Target {
         match self {
