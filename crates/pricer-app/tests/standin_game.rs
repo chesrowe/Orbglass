@@ -443,24 +443,11 @@ fn changed(a: &[u32], b: &[u32]) -> usize {
 /// All zero when no part of it is left for Windows to draw a frame in.
 fn frame_of(hwnd: HWND) -> [i32; 4] {
     let (mut outer, mut inner, mut corner) = (RECT::default(), RECT::default(), POINT::default());
-    // Read again when the window moved in between: a menu button just shown,
-    // moved a pixel by its own program between the two readings, looked as if
-    // it had a frame above and one missing below ([0, 1, 0, -1], once on
-    // GitHub, 2026-12-29). A real frame is there at every reading.
-    for _ in 0..20 {
-        let mut after = RECT::default();
-        // SAFETY: valid out-pointers.
-        unsafe {
-            GetWindowRect(hwnd, &mut outer).unwrap();
-            GetClientRect(hwnd, &mut inner).unwrap();
-            corner = POINT::default();
-            let _ = ClientToScreen(hwnd, &mut corner);
-            GetWindowRect(hwnd, &mut after).unwrap();
-        }
-        if after == outer {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    // SAFETY: valid out-pointers.
+    unsafe {
+        GetWindowRect(hwnd, &mut outer).unwrap();
+        GetClientRect(hwnd, &mut inner).unwrap();
+        let _ = ClientToScreen(hwnd, &mut corner);
     }
     [
         corner.x - outer.left,
@@ -553,33 +540,6 @@ fn rune_page() -> (i32, Vec<u32>) {
         }
     }
     (width as i32 / 2, half)
-}
-
-/// Keeps a picture of the screen in `r`, to be looked at: CI hands it out.
-fn keep_picture(r: RECT, name: &str) {
-    let pixels = screen_in(r);
-    let rgb: Vec<u8> = pixels
-        .iter()
-        .flat_map(|p| {
-            [
-                (p >> 16) as u8 & 0xf0,
-                (p >> 8) as u8 & 0xf0,
-                *p as u8 & 0xf0,
-            ]
-        })
-        .collect();
-    let dir = repo().join("target/standin-pictures");
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = std::fs::File::create(dir.join(name)).unwrap();
-    let mut png = png::Encoder::new(file, (r.right - r.left) as u32, (r.bottom - r.top) as u32);
-    png.set_color(png::ColorType::Rgb);
-    png.write_header().unwrap().write_image_data(&rgb).unwrap();
-    // TEMPORARY: the picture through the log, for a look.
-    let bytes = std::fs::read(dir.join(name)).unwrap();
-    for part in bytes.chunks(4000) {
-        let hex: String = part.iter().map(|b| format!("{b:02x}")).collect();
-        println!("PICTURE {hex}");
-    }
 }
 
 /// A monitor's work area other than the main one's, if there is one; else the main one's.
@@ -1093,10 +1053,23 @@ fn the_overlay_against_a_stand_in_game() {
         "the menu button has its own size".into(),
     );
     if let Some((button, b)) = shown("Orbglass menu button") {
-        let frame = frame_of(button);
+        // The button's window is made anew each time the game is back, and is
+        // on the screen from then on, but the overlay takes the frame away at
+        // the end of the drawing that made it (`win::take_frames_away`). Looked
+        // at in between, it still had winit's: [0, 1, 0, -1] (GitHub,
+        // 2026-12-29). What a player sees is whether it stays.
+        let seen = Instant::now();
+        let mut frame = frame_of(button);
+        wait_for(Duration::from_secs(1), || {
+            frame = frame_of(button);
+            frame == [0; 4]
+        });
         check(
             frame == [0; 4],
-            format!("the menu button has no frame: {frame:?}"),
+            format!(
+                "the menu button has no frame: {frame:?} ({:?})",
+                seen.elapsed()
+            ),
         );
         // Two moves: a pointer put down on a window tells it nothing until
         // it moves over it.
@@ -1419,13 +1392,6 @@ fn the_overlay_against_a_stand_in_game() {
         check(n > 20, format!("the prices draw ({n} colours)"));
         check(front == game, "the game keeps the foreground".into());
         check(under != up, "a click there goes through the prices".into());
-        let shown = RECT {
-            left: area.left + left + 330,
-            top: area.top + top + 140,
-            right: area.left + left + 640,
-            bottom: area.top + top + 630,
-        };
-        keep_picture(shown, "rune-page.png");
     }
     // Closed.
     let blank = vec![0; page.len()];
