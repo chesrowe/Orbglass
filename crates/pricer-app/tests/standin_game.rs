@@ -1099,8 +1099,23 @@ fn the_overlay_against_a_stand_in_game() {
         check(front == game, "the game keeps the foreground".into());
         check(under != up, "a click there goes through the flash".into());
     }
+    // It stays a few seconds, beside the cursor (Ches, 2026-12-28).
+    play(Duration::from_secs(2), 1.0, 1.0);
+    // SAFETY: a plain call.
+    unsafe { SetCursorPos(area.left + 420, area.top + 260).unwrap() };
+    std::thread::sleep(Duration::from_millis(300));
+    let at = flashing().map(|up| {
+        let mut r = RECT::default();
+        // SAFETY: a valid out-pointer.
+        _ = unsafe { GetWindowRect(up, &mut r) };
+        (r.left - area.left - 420, r.top - area.top - 260)
+    });
     check(
-        wait_for(Duration::from_secs(3), || {
+        at.is_some_and(|(x, y)| (0..60).contains(&x) && (0..60).contains(&y)),
+        format!("it stays and follows the cursor: {at:?}"),
+    );
+    check(
+        wait_for(Duration::from_secs(6), || {
             draw_bar(game, 1.0);
             flashing().is_none()
         }),
@@ -1109,6 +1124,24 @@ fn the_overlay_against_a_stand_in_game() {
     check(
         play(Duration::from_secs(2), 1.0, 1.0).is_none(),
         "and comes only once".into(),
+    );
+    // The next one goes as soon as the skill is used.
+    play(Duration::from_millis(1500), 0.0, 0.9);
+    check(
+        wait_for(Duration::from_secs(2), || {
+            draw_bar(game, 1.0);
+            flashing().is_some()
+        }),
+        "the next cooldown's end flashes too".into(),
+    );
+    let used = Instant::now();
+    let gone = wait_for(Duration::from_secs(3), || {
+        draw_bar(game, 0.0);
+        flashing().is_none()
+    });
+    check(
+        gone && used.elapsed() < Duration::from_millis(1500),
+        format!("it goes when the skill is used ({:?})", used.elapsed()),
     );
     drop(app);
 

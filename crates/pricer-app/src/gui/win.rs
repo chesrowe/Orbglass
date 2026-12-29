@@ -14,9 +14,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_TOPMOST,
     ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsZoomed, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW,
     MONITORINFOF_PRIMARY, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON,
-    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 /// A rectangle on the screen, in physical pixels.
@@ -370,6 +370,23 @@ pub fn move_to(window: Window, (x, y): (i32, i32)) {
             0,
             0,
             SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+        )
+    };
+}
+
+/// [`move_to`] for a thread other than the window's own: it doesn't wait for
+/// that one, which may be drawing.
+pub fn move_soon(window: Window, (x, y): (i32, i32)) {
+    // SAFETY: a window this process owns, or one just closed: then it fails.
+    let _ = unsafe {
+        SetWindowPos(
+            window.hwnd(),
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS,
         )
     };
 }
