@@ -38,6 +38,7 @@
 //! and Orbs of Chance aren't tried: their worth lies in what the score can't
 //! see (sockets, rolls, a base to craft on, a unique).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -45,6 +46,7 @@ use super::abyss::Bone;
 use super::desc::Descriptions;
 use super::forge::{Mark, Material};
 use super::kit::{Kit, Pool};
+use super::listings::{self, Listed, Model};
 use super::omens::{OmenKind, Target};
 use super::orbs::{self, CraftItem, Orb, OrbKind, Rarity, Tier};
 use super::pool::{self, Entry, ItemMod};
@@ -171,13 +173,13 @@ pub type Costs = HashMap<String, f64>;
 
 /// A mod worth having, as a price sees it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Good {
+pub(super) struct Good {
     /// What it is: the same for every tier of it. A hash, as the names would
     /// be copied for every roll.
-    kind: u64,
+    pub(super) kind: u64,
     /// The mod itself, its tier with it.
     id: u64,
-    worth: f64,
+    pub(super) worth: f64,
 }
 
 /// What an item's price is told by: its score, and the mods behind it.
@@ -199,6 +201,11 @@ impl Look {
         }
     }
 
+    /// Every mod worth having.
+    pub(super) fn good(&self) -> &[Good] {
+        &self.good
+    }
+
     /// The mods its price hangs on.
     fn counted(&self) -> &[Good] {
         &self.good[..self.good.len().min(COUNTED)]
@@ -206,7 +213,7 @@ impl Look {
 
     /// How much of what this item sells for `other` hasn't got: the worth of
     /// the counted mods it lacks, or has at a lower tier.
-    fn missing_in(&self, other: &Look) -> f64 {
+    pub(super) fn missing_in(&self, other: &Look) -> f64 {
         let has = |kind: u64| other.good.iter().find(|g| g.kind == kind);
         self.counted()
             .iter()
@@ -248,6 +255,9 @@ pub struct Market {
     /// price pulled the base's down to half (Ches's Hexed Blade, 2026-12-29).
     /// `None` inside: nobody sells one.
     plain: Vec<(Plain, Option<f64>)>,
+    /// Items on sale and their prices, from every search of late
+    /// ([`Self::learn_listings`]).
+    listed: Vec<(Look, f64)>,
     /// Set for a dear item ([`Self::guarded`]): what it really sells for.
     guard: Option<f64>,
 }
@@ -356,6 +366,31 @@ impl Market {
         }
     }
 
+    /// Learns from items seen on sale, of the same kind as the one `bench` is
+    /// for and `look` is the look of: those most like it. How many it learned
+    /// from.
+    pub fn learn_listings(&mut self, listed: &[Listed], bench: &Bench, look: &Look) -> usize {
+        let mut looks: Vec<(Look, f64)> = listed
+            .iter()
+            .filter(|l| l.category == bench.category && l.exalted > 0.0)
+            .filter_map(|l| {
+                let item = listings::item(l, bench.kit)?;
+                Some((bench.look(&item), l.exalted.max(0.5)))
+            })
+            .collect();
+        looks.sort_by(|(a, _), (b, _)| {
+            listings::apart(a, look).total_cmp(&listings::apart(b, look))
+        });
+        looks.truncate(listings::MOST);
+        self.listed = looks;
+        self.listed.len()
+    }
+
+    /// Whether its prices rest on listings too.
+    pub fn has_listings(&self) -> bool {
+        !self.listed.is_empty()
+    }
+
     /// Learns that items of this score sell for `price`, whatever their mods.
     pub fn learn(&mut self, score: f64, price: f64) {
         let good = Vec::new();
@@ -414,9 +449,42 @@ impl Market {
         self.line_by(|_| 1.0)
     }
 
+    /// The logarithm of a price by the curve before any check.
+    fn typical(score: f64) -> f64 {
+        Self::START + Self::SLOPE * score
+    }
+
     /// The curve, its line worked out once for many items.
     pub fn curve(&self) -> Curve<'_> {
+        let furthest = |known: &[(Look, f64)]| {
+            known
+                .iter()
+                .map(|(l, _)| l.score)
+                .reduce(f64::max)
+                .map_or(f64::INFINITY, |s| s + Self::BEYOND)
+        };
+        let by_listings = (!self.listed.is_empty())
+            .then(|| {
+                let far = furthest(&self.listed);
+                let far = if self.found.is_empty() {
+                    far
+                } else {
+                    far.max(furthest(&self.found))
+                };
+                let off = |known: &[(Look, f64)]| -> Vec<(Look, f64)> {
+                    let off = |l: &Look, p: f64| p.ln() - Self::typical(l.score.min(far));
+                    known.iter().map(|(l, p)| (l.clone(), off(l, *p))).collect()
+                };
+                let model = Model::learn(&off(&self.found), &off(&self.listed))?;
+                Some(ByListings {
+                    model,
+                    furthest: far,
+                    known: RefCell::default(),
+                })
+            })
+            .flatten();
         Curve {
+            by_listings,
             market: self,
             line: self.line(),
             furthest: self
@@ -457,10 +525,41 @@ impl<F: Fn(f64) -> f64> Prices for F {
 /// at the price of those with it. The second alone would let an item that lost
 /// a good mod go by the typical curve, above what the item sold for with it.
 /// The app advises spending money by this, so the doubt goes to the low side.
+///
+/// With listings to go by ([`Market::learn_listings`]), they say it instead:
+/// they know what each modifier adds, which a line through a few sums can't.
 pub struct Curve<'a> {
+    by_listings: Option<ByListings>,
     market: &'a Market,
     line: (f64, f64),
     furthest: f64,
+}
+
+/// What the listings of late make of prices.
+struct ByListings {
+    model: Model,
+    /// The best score it is believed to, as [`Curve::furthest`].
+    furthest: f64,
+    /// The looks asked about so far: a craft played out hundreds of times ends
+    /// in the same few items over and over, and each means going through every
+    /// listing. By the mods that tell its price.
+    known: RefCell<HashMap<Vec<u64>, f64>>,
+}
+
+impl ByListings {
+    fn of(&self, look: &Look) -> f64 {
+        // The score goes with it: one can be asked about apart from the mods
+        // ([`Look::at`]).
+        let mut key = vec![look.score.to_bits()];
+        key.extend(look.good.iter().map(|g| g.id));
+        if let Some(price) = self.known.borrow().get(&key) {
+            return *price;
+        }
+        let typical = Market::typical(look.score.min(self.furthest));
+        let price = (typical + self.model.off(look)).exp();
+        self.known.borrow_mut().insert(key, price);
+        price
+    }
 }
 
 impl Curve<'_> {
@@ -469,12 +568,36 @@ impl Curve<'_> {
         // How much each price says of this item: next to nothing once what it
         // was paid for and the item lacks is a good mod.
         let says = |found: &Look| (-(found.missing_in(look) / Market::NEAR).powi(2)).exp();
-        let all = self.by(look.score, self.line, |_| 1.0);
         let lacks = |(l, _): &(Look, f64)| l.missing_in(look) > 0.0;
-        let price = if self.market.found.iter().any(lacks) {
+        let price = if let Some(listings) = &self.by_listings {
+            // One that was searched for itself sells for just that: a craft
+            // that leaves the item as good as it was must not look like a
+            // loss for the other sellers' sake.
+            let found = || self.market.found.iter().rev();
+            match found().find(|(l, _)| l.same(look)) {
+                Some((_, price)) => *price,
+                None => {
+                    // Nor one that has all of an item's good modifiers and
+                    // another: the further from what was searched for, the
+                    // more the listings pull towards the usual price, which
+                    // for a dear item is a fall. And the other way round, one
+                    // that lost some of them never gains by it.
+                    let most = found()
+                        .filter(|(l, _)| look.missing_in(l) <= 0.0)
+                        .map(|(_, p)| *p)
+                        .fold(f64::INFINITY, f64::min);
+                    let least = found()
+                        .filter(|(l, _)| l.missing_in(look) <= 0.0)
+                        .map(|(_, p)| *p)
+                        .fold(0.0, f64::max);
+                    listings.of(look).min(most).max(least)
+                }
+            }
+        } else if self.market.found.iter().any(lacks) {
+            let all = self.by(look.score, self.line, |_| 1.0);
             all.min(self.by(look.score, self.market.line_by(says), says))
         } else {
-            all
+            self.by(look.score, self.line, |_| 1.0)
         };
         let price = match self.market.guard {
             Some(now) if price > now => {

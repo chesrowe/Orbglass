@@ -104,6 +104,13 @@ impl Sample {
 pub struct Entry {
     pub category: String,
     pub result: FetchResult,
+    /// When a check saw it, in seconds since 1970, and in which league.
+    /// Missing in what was kept before 2026-12-29, and in a collected sample,
+    /// which says both once for all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
 }
 
 impl Sample {
@@ -1101,6 +1108,8 @@ mod tests {
         Entry {
             category: "armour.gloves".into(),
             result: serde_json::from_value(result).unwrap(),
+            seen_at: None,
+            league: None,
         }
     }
 

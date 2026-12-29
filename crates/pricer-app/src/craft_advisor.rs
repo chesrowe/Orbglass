@@ -6,7 +6,7 @@
 //! How it goes, as Ches asked for it (2026-12-26): an item is brought in, by
 //! the price check key while the advisor is on screen or from a price check's
 //! Craft button. The steps show at once, by typical prices; then a few real
-//! trade searches, one each half minute, settle what the results that matter
+//! trade searches, the first few quickly, settle what the results that matter
 //! sell for, and the steps are worked out again after each. The player does
 //! the steps in the game and presses the price check key on the item: it is
 //! known as the one being crafted ([`Follow`]), so no price check opens; its
@@ -25,6 +25,7 @@ use pricer_core::craft::advisor::{self, Bench, Costs, Look, Market};
 use pricer_core::craft::advisor_words::{self as words, Outcome, Step};
 use pricer_core::craft::item::copy_text;
 use pricer_core::craft::kit::{Kit, Pool};
+use pricer_core::craft::listings::Listed;
 use pricer_core::craft::orbs::{self, CraftItem};
 use pricer_core::craft::pool;
 use pricer_core::craft::session::Session;
@@ -38,9 +39,14 @@ use pricer_net::{NetError, Pricer};
 /// How many real prices the answer for a base rests on at most. Each is a
 /// whole price check, against limits that hold for all the player does. It
 /// was six until a friend who kept running into them (2026-12-27) had each
-/// item use four or more; after three the best results, which most of the
-/// money comes from, have one near them.
-const CHECKS: usize = 3;
+/// item use four or more, and then three. Four since 2026-12-29: the first
+/// ones go only while the trade site has had few requests
+/// ([`Advisor::heard`]), and every listing they bring counts now, so more of
+/// them would add little.
+const CHECKS: usize = 4;
+/// Between two trade searches while few requests went lately. A person
+/// checking prices by hand is no slower.
+const QUICK: Duration = Duration::from_secs(4);
 /// How long prices are believed, the currencies' and the items'.
 pub(crate) const FRESH: Duration = Duration::from_secs(3600);
 /// After a failure that names no wait of its own.
@@ -124,6 +130,9 @@ pub struct Answer {
     pub over_budget: usize,
     /// What `now` rests on.
     pub own: Own,
+    /// How many listings of other items the prices rest on besides the
+    /// searches.
+    pub listings: usize,
     /// The item whose real price would settle the most, and its look.
     to_price: Option<(Look, CraftItem)>,
     /// The item's own look.
@@ -136,10 +145,20 @@ impl Answer {
     pub fn doing(&self, opened: Option<usize>) -> Option<usize> {
         opened.or(self.sell.is_none().then_some(0))
     }
+
+    /// Whether the steps of `craft` wait for the item's own price: they can
+    /// take a good modifier, and until that price is in nobody knows what is
+    /// at stake. (By the ratings alone Ches's ring of 131 divines looked like
+    /// 69 Exalted Orbs, and the advice was the step that ruined it.)
+    pub fn holds_back(&self, craft: &Craft) -> bool {
+        craft.risk.is_some() && self.own == Own::NotYet
+    }
 }
 
 /// What one answer is worked out from.
 struct Question {
+    /// Every rare the app saw on sale lately.
+    seen: Arc<Vec<Listed>>,
     session: Session,
     pool: Pool,
     costs: Arc<Costs>,
@@ -154,9 +173,11 @@ struct Question {
 fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
     let bench = Bench::new(kit, &q.session, &q.pool);
     let look = bench.look(&q.session.item);
+    let mut known = q.market.clone();
+    let listings = known.learn_listings(&q.seen, &bench, &look);
     // Against the whole budget: what is left of it shrinks with each step, and
     // the item is no dearer for that.
-    let market = q.market.guarded(&q.session.item, &look, q.budget + q.spent);
+    let market = known.guarded(&q.session.item, &look, q.budget + q.spent);
     // The same luck every time: the answer changes with the prices, never
     // by itself.
     const SEED: u64 = 1;
@@ -172,7 +193,7 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
     let say = |exalted: f64| shown(exalted, Some(&q.rates)).to_string();
     // By the prices as they are: a result thought to be worth more is just
     // what a real search should be spent on.
-    let to_price = got.to_price(&q.market).map(|item| {
+    let to_price = got.to_price(&known).map(|item| {
         let item = advisor::worded(&item, kit);
         (bench.look(&item), item)
     });
@@ -220,6 +241,7 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
             None => Own::NotYet,
         },
         look,
+        listings,
     })
 }
 
@@ -391,6 +413,11 @@ pub struct Advisor {
     /// The item asked about: its number, base, look and itself.
     asking: Option<(u64, String, Look, CraftItem)>,
     count: u64,
+    /// Every rare the app saw on sale lately, the ordinary price checks' too
+    /// ([`Pricer::listings_seen`]).
+    seen: Arc<Vec<Listed>>,
+    /// Few requests went to the trade site lately: the next may follow soon.
+    quick: bool,
     /// Nothing is asked before this.
     not_before: Option<Instant>,
     /// Between two trade searches.
@@ -422,6 +449,8 @@ impl Advisor {
             markets: HashMap::new(),
             asking: None,
             count: 0,
+            seen: Arc::default(),
+            quick: false,
             not_before: None,
             pause,
             note: None,
@@ -525,14 +554,6 @@ impl Advisor {
             .map_or(0.0, |c| c.cost)
     }
 
-    /// Whether the steps of `craft` wait for the item's own price: they can
-    /// take a good modifier, and until that price is in nobody knows what is
-    /// at stake. (By the ratings alone Ches's ring of 131 divines looked like
-    /// 69 Exalted Orbs, and the advice was the step that ruined it.)
-    pub fn holds_back(&self, craft: &Craft) -> bool {
-        craft.risk.is_some() && self.answer.as_ref().is_some_and(|a| a.own == Own::NotYet)
-    }
-
     /// The log's lines about the crafting: enough to trace afterwards what the
     /// player was told, what they had then, and what they had next. (Ches
     /// asked for them on 2026-12-29: how a ring of about 131 divines was
@@ -562,12 +583,13 @@ impl Advisor {
             })
             .collect();
         Some(format!(
-            "advice for {}: {told}. Now {:.1} exalted ({:?}, {} searches). Budget {}, spent {:.1}. \
+            "advice for {}: {told}. Now {:.1} exalted ({:?}, {} searches, {} listings). Budget {}, spent {:.1}. \
              Crafts: {}",
             mods_of(&b.session.item),
             a.now,
             a.own,
             self.checks(),
+            a.listings,
             self.budget,
             b.spent,
             others.join("; "),
@@ -617,10 +639,13 @@ impl Advisor {
     /// What the item sold for before, when it now sells for clearly less.
     /// Both are real prices. (Ches's ring, 2026-12-29: a step took it from
     /// about 131 divines to 4, and the window didn't say a word.)
-    pub fn lost_from(&self) -> Option<f64> {
+    ///
+    /// The answer is given: the window takes it out of the advisor while it
+    /// draws, and asked for here it was never there, so nothing was said.
+    pub fn lost_from(&self, a: &Answer) -> Option<f64> {
         // Two searches for one item differ by some: sellers come and go.
         const CLEARLY: f64 = 0.75;
-        let (a, b) = (self.answer.as_ref()?, self.item.as_ref()?);
+        let b = self.item.as_ref()?;
         b.sold_for
             .filter(|before| a.own == Own::Searched && a.now < before * CLEARLY)
     }
@@ -716,6 +741,7 @@ impl Advisor {
             return;
         }
         let q = Question {
+            seen: Arc::clone(&self.seen),
             session: b.session.clone(),
             pool: b.pool.clone(),
             costs: Arc::clone(&p.costs),
@@ -864,6 +890,18 @@ impl Advisor {
         }
     }
 
+    /// What came with an answer, told before it: the rares the app has seen on
+    /// sale, and whether few requests went to the trade site lately. The first
+    /// searches then follow each other at once, where each used to wait half a
+    /// minute: the advice stood on one search for as long (Ches, 2026-12-29).
+    /// After those the slow pace holds, which never drew a block
+    /// ([`crate::shop::pause`]).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn heard(&mut self, seen: Arc<Vec<Listed>>, quick: bool) {
+        self.seen = seen;
+        self.quick = quick;
+    }
+
     /// What the item asked about as `n` sells for, in Exalted Orbs; `None`
     /// inside: nothing like it is on sale.
     pub fn price_answered(&mut self, n: u64, result: Result<Option<f64>, Refused>) {
@@ -906,7 +944,12 @@ impl Advisor {
             "crafting: priced by a trade search"
         );
         market.learn_item(&item, look, answered);
-        self.not_before = Some(Instant::now() + self.pause);
+        let pause = if self.quick {
+            self.pause.min(QUICK)
+        } else {
+            self.pause
+        };
+        self.not_before = Some(Instant::now() + pause);
         self.changed();
     }
 
@@ -942,7 +985,7 @@ impl Advisor {
         serde_json::json!({
             "budget": self.budget,
             "spent": self.spent(),
-            "lost_from": self.lost_from(),
+            "lost_from": self.answer.as_ref().and_then(|a| self.lost_from(a)),
             "problem": self.problem,
             "note": self.note,
             "checks": self.checks(),
@@ -955,6 +998,7 @@ impl Advisor {
             "answer": self.answer.as_ref().map(|a| serde_json::json!({
                 "now": a.now,
                 "own": format!("{:?}", a.own),
+                "listings": a.listings,
                 "sell": a.sell.as_ref().map(step),
                 "unpriced": a.unpriced,
                 "over_budget": a.over_budget,
@@ -965,7 +1009,7 @@ impl Advisor {
                     "profit": c.profit,
                     "losing": c.losing,
                     "risk": c.risk,
-                    "waits": self.holds_back(c),
+                    "waits": a.holds_back(c),
                     "spend_most": c.spend_most,
                     "steps": c.steps.iter().map(step).collect::<Vec<_>>(),
                     "results": c.results.iter().map(|r| serde_json::json!({
@@ -1237,11 +1281,11 @@ pub(crate) mod tests {
         assert_eq!(got.now, 20.0, "the search's own answer");
         // And it says that the step cost it that: Ches had to find out from
         // a price check.
-        assert_eq!(a.lost_from(), Some(5000.0));
+        assert_eq!(a.lost_from(got), Some(5000.0));
         // Another ring altogether lost nothing.
         a.bring(ring(79, ""));
         settle(&mut a, &kit);
-        assert_eq!(a.lost_from(), None);
+        assert_eq!(a.lost_from(a.answer.as_ref().unwrap()), None);
     }
 
     /// A step that can take a good modifier waits for the item's own price: the
@@ -1260,14 +1304,17 @@ pub(crate) mod tests {
         let craft = a.answer.as_ref().unwrap().crafts[0].clone();
         let risk = craft.risk.as_ref().expect("a Chaos Orb takes one");
         assert!(risk.contains("+12 to Chaos Resistance"), "{risk}");
-        assert!(a.holds_back(&craft), "nobody knows yet what is at stake");
+        assert!(
+            a.answer.as_ref().unwrap().holds_back(&craft),
+            "nobody knows yet what is at stake"
+        );
         let Some(Ask::Price(n, _)) = a.ask(&kit) else {
             panic!("its own price is due");
         };
         a.price_answered(n, Ok(Some(5000.0)));
         settle(&mut a, &kit);
         let got = a.answer.clone().unwrap();
-        assert!(!a.holds_back(&got.crafts[0]));
+        assert!(!got.holds_back(&got.crafts[0]));
         assert!(got.sell.is_some(), "dearer than the budget: {}", a.state());
 
         let told = a.advice_line().unwrap();
@@ -1288,6 +1335,27 @@ pub(crate) mod tests {
         ] {
             assert!(line.contains(words), "{words}: {line}");
         }
+    }
+
+    /// The first searches follow each other soon while the trade site had few
+    /// requests, and at the slow pace once it had many.
+    #[test]
+    fn the_first_prices_come_quickly_while_the_trade_site_has_room() {
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        a.pause = Duration::from_secs(30);
+        let mut waits = Vec::new();
+        for quick in [true, false] {
+            a.not_before = None;
+            let Some(Ask::Price(n, _)) = a.ask(&kit) else {
+                panic!("a price is due: {}", a.state());
+            };
+            a.heard(Arc::default(), quick);
+            a.price_answered(n, Ok(Some(5.0)));
+            waits.push(a.wake().expect("never at once").as_secs());
+            settle(&mut a, &kit);
+        }
+        assert!(waits[0] <= 4 && waits[1] >= 29, "{waits:?}");
     }
 
     /// While it says to sell, the best craft is the first of the other ways:

@@ -74,6 +74,12 @@ pub enum ToUi {
             NetError,
         >,
     },
+    /// For the crafting advisor, before an answer of its own: every rare the
+    /// app saw on sale lately, and whether few requests went lately.
+    CraftSeen {
+        seen: Arc<Vec<pricer_core::craft::listings::Listed>>,
+        quick: bool,
+    },
     /// What the item `tab` asked about as `n` sells for.
     CraftWorth {
         tab: super::menu::Entry,
@@ -521,7 +527,13 @@ impl Worker {
         let worker = Arc::clone(self);
         self.runtime.spawn(async move {
             let pricer = pricer.as_deref().map_err(String::clone);
-            worker.send(match ask.answer(pricer).await {
+            let reply = ask.answer(pricer.clone()).await;
+            if let (super::menu::Entry::Advisor, Ok(pricer)) = (tab, pricer) {
+                let seen = Arc::new(pricer.listings_seen().await);
+                let quick = pricer.quiet();
+                worker.send(ToUi::CraftSeen { seen, quick });
+            }
+            worker.send(match reply {
                 Reply::Costs(result) => ToUi::CraftCosts { tab, result },
                 Reply::Worth(n, result) => ToUi::CraftWorth { tab, n, result },
             });

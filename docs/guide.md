@@ -960,9 +960,14 @@ no longer drop (Homogenising Exaltation and Coronation, Sinistral and Dextral
 Coronation and Alchemy, Greater Annulment). A note names anything else left
 out because poe.ninja has no price for it.
 
-What items sell for is estimated: about three real trade searches an hour
-for each kind of base, one each half minute, for the results that matter the
-most, and a curve between them. An item with no modifiers yet is worth its own
+What items sell for is estimated: up to four real trade searches an hour
+for each kind of base, for the results that matter the most, and every listing
+of the same kind of item that these searches and your own price checks found in
+the last week (the hundred most like it), which show which modifiers people pay
+for. The first searches follow each other within seconds while the trade site
+has had few requests, later ones wait half a minute. Until they are in, the
+steps are headed "First guess". An estimate can still be well off: only a
+search for the item itself is exact. An item with no modifiers yet is worth its own
 search's price, as a base to craft on; that says nothing of what a crafted
 one sells for, so it isn't on the curve. The item in hand always goes by a search
 of its own, a new one each time its good modifiers change. Of the others, one

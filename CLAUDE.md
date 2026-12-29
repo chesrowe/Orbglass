@@ -287,6 +287,9 @@ crates/
                                        essences); advisor.rs: "What should I do?": every
                                        craft played out many times, best average profit first,
                                        prices from a curve through a few real ones;
+                                       listings.rs: what an item sells for, told from every
+                                       listing the app's checks saw lately (which modifiers
+                                       people pay for);
                                        advisor_words.rs: a craft as numbered steps, what it
                                        might give; making.rs: "Make an item": the cheapest way
                                        to wanted modifiers (states, every move's odds by the
