@@ -2031,3 +2031,59 @@ async fn an_own_listing_takes_two_fetches_at_most() {
     let (worth, _) = pricer.shop_worth(&own).await.unwrap();
     assert!(worth.is_some());
 }
+
+/// Every rare a check saw is there for the crafting advisor, once, at its
+/// latest price; the kept file's too, but for old ones and another league's.
+#[tokio::test]
+async fn the_rares_checks_saw_are_kept_for_the_advisor() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    let listing = |id: &str, amount: f64| {
+        serde_json::json!({"id": id,
+            "listing": {"indexed": "2026-12-10T19:00:00Z", "account": {"name": format!("{id}#1")},
+                "price": {"type": "~price", "amount": amount, "currency": "exalted"}},
+            "item": {"rarity": "Rare", "typeLine": "Iron Ring", "ilvl": 82}})
+    };
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/"))
+        .respond_with(json(
+            serde_json::json!({"result": [listing("a1", 5.0), listing("a2", 7.0)]}).to_string(),
+        ))
+        .mount(&sites.trade)
+        .await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let kept = |id: &str, amount: f64, seen_at: u64, league: &str| {
+        serde_json::json!({"category": "accessory.ring", "result": listing(id, amount),
+            "seen_at": seen_at, "league": league})
+        .to_string()
+    };
+    let dir = sites.cache.path().join("observed");
+    std::fs::create_dir_all(&dir).unwrap();
+    let lines = [
+        "cut short\"}}".to_owned(),
+        kept("a1", 90.0, now - 60, "Standard"),
+        kept("k1", 3.0, now - 60, "Standard"),
+        kept("old", 3.0, now - 30 * 24 * 3600, "Standard"),
+        kept("other", 3.0, now - 60, "Another League"),
+    ];
+    std::fs::write(dir.join("observed.jsonl"), lines.join("\n") + "\n").unwrap();
+
+    let with = || sites.pricer().with_league("Standard");
+    let pricer = with().with_observed(dir.clone());
+    let seen = |l: Vec<pricer_core::craft::listings::Listed>| -> Vec<(String, f64)> {
+        l.into_iter().map(|l| (l.id, l.exalted.round())).collect()
+    };
+    let before = seen(pricer.listings_seen().await);
+    assert_eq!(before, [("a1".to_owned(), 90.0), ("k1".to_owned(), 3.0)]);
+    pricer.check(&rare()).await.unwrap();
+    let after = seen(pricer.listings_seen().await);
+    let is = [("a1", 5.0), ("a2", 7.0), ("k1", 3.0)].map(|(id, x)| (id.to_owned(), x));
+    assert_eq!(after, is);
+    // And they are there after a restart.
+    let again = with().with_observed(dir);
+    assert!(seen(again.listings_seen().await).contains(&("a2".to_owned(), 7.0)));
+}

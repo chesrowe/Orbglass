@@ -1419,6 +1419,7 @@ impl App {
                     self.advisor.costs_answered(result);
                 }
             }
+            ToUi::CraftSeen { seen, quick } => self.advisor.heard(seen, quick),
             ToUi::CraftWorth {
                 tab: menu::Entry::Making,
                 n,

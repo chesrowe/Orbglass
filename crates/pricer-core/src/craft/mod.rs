@@ -22,6 +22,7 @@ pub mod desc;
 pub mod forge;
 pub mod item;
 pub mod kit;
+pub mod listings;
 pub mod making;
 pub mod making_words;
 pub mod omens;

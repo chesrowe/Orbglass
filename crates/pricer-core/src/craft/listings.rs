@@ -1,0 +1,366 @@
+//! Prices learned from every listing the trade site has shown lately, not only
+//! from what each search came to.
+//!
+//! A search brings ten to fifty items, each with its modifiers and its price.
+//! Until 2026-12-29 the crafting advisor kept one number of all that, what the
+//! item searched for sells for, and guessed the price of everything a craft can
+//! make from three such numbers (Ches: "crafting off such small samples has to
+//! be contributing to the inaccurate prices"). The listings cost nothing more:
+//! they are here already, those of the ordinary price checks too.
+//!
+//! [`Model`] is a Gaussian process, in plain words: an item is worth what its
+//! rating says, put right by the listings that share modifiers with it, the
+//! more the more they share. It was picked, with its constants, on 877 real
+//! listings the overlay's own checks had kept (Ches's, 2026-12-19 to 29), each
+//! check's priced from the checks before it:
+//!
+//! | priced from | within half to double | times off on average |
+//! |---|---|---|
+//! | one number a search, the last 3 | 25% | 8.2 |
+//! | their listings, by this | 36% | 6.3 |
+//! | the listings of the last 20 | 35% | 5.3 |
+//!
+//! (`how_well_listings_tell_prices` below prints it.)
+//!
+//! So it is better, and still far from sure: what someone asks for a rare hangs
+//! on more than its modifiers' ratings. A search for the very item always goes
+//! before it ([`super::advisor::Market::own_price`]).
+
+use super::advisor::{Good, Look};
+use super::kit::Kit;
+use crate::trade::FetchedItem;
+
+/// A rare on sale, as some search of the app's found it.
+#[derive(Debug, Clone)]
+pub struct Listed {
+    /// The trade site's name for the listing: one seen twice counts once.
+    pub id: String,
+    /// The trade category it was searched in (`accessory.ring`).
+    pub category: String,
+    pub item: FetchedItem,
+    /// Its price in Exalted Orbs.
+    pub exalted: f64,
+}
+
+/// How many listings a price rests on at most, those most like the item in
+/// hand: more made no difference on the real ones, and each is gone through
+/// for every item a craft might make.
+pub const MOST: usize = 100;
+
+/// A listed item as the simulator has one, or `None` for what it can't read.
+/// By the same text a copy from the game is read from, so the two can't
+/// differ.
+pub fn item(listed: &Listed, kit: &Kit) -> Option<super::orbs::CraftItem> {
+    let text = crate::backtest::game_text(&listed.category, &listed.item)?;
+    let parsed = crate::parse(&text).ok()?;
+    super::item::from_parsed(&parsed, &kit.data, &kit.coe, &kit.descriptions)
+        .ok()
+        .map(|(item, _)| item)
+}
+
+// The constants that did best on the real listings; around them it hardly
+// matters. Prices are natural logarithms here, so 0.7 is a factor of 2.
+
+/// How far a whole kind of item (rings) may lie from the typical curve.
+const KIND: f64 = 2.0;
+/// How much one modifier may be worth more or less than its rating, per
+/// (rating / 6) squared.
+const MOD: f64 = 0.6 / 36.0;
+/// How much an item may differ from what its modifiers say one by one: this
+/// is what makes much the same items sell for much the same.
+const TOGETHER: f64 = 2.0;
+/// How alike "much the same" is: a good modifier (a rating of 6) more or less
+/// leaves a third of it.
+const ALIKE: f64 = 4.0;
+/// How far one seller's price is from what such items go for.
+const SELLER: f64 = 0.7;
+/// The same for a price check's own answer, which weighed its sellers.
+const CHECKED: f64 = 0.01;
+
+/// See the module's own words.
+#[derive(Debug, Clone)]
+pub struct Model {
+    looks: Vec<Look>,
+    /// How much each says of an item it is like.
+    says: Vec<f64>,
+}
+
+/// The modifiers two items share, by their ratings multiplied.
+fn shared(a: &[Good], b: &[Good]) -> f64 {
+    a.iter()
+        .filter_map(|x| {
+            let y = b.iter().find(|y| y.kind == x.kind)?;
+            Some(x.worth * y.worth)
+        })
+        .sum()
+}
+
+/// How alike the prices of two items are thought to be.
+fn alike(a: &Look, b: &Look) -> f64 {
+    let (a, b) = (a.good(), b.good());
+    let both = shared(a, b);
+    let own = |x: &[Good]| x.iter().map(|g| g.worth * g.worth).sum::<f64>();
+    let apart = (own(a) + own(b) - 2.0 * both).max(0.0);
+    KIND + MOD * both + TOGETHER * (-apart / (2.0 * ALIKE * ALIKE)).exp()
+}
+
+/// How far apart two items are, for picking the listings most like one.
+pub fn apart(a: &Look, b: &Look) -> f64 {
+    a.missing_in(b) + b.missing_in(a)
+}
+
+impl Model {
+    /// Learns from what price checks came to and from single listings, each as
+    /// its look and how far the logarithm of its price is from the typical one.
+    /// `None` when there is nothing to learn from, or it can't be solved.
+    pub fn learn(checked: &[(Look, f64)], listed: &[(Look, f64)]) -> Option<Model> {
+        let all = checked
+            .iter()
+            .map(|x| (x, CHECKED))
+            .chain(listed.iter().map(|x| (x, SELLER)));
+        let (known, noise): (Vec<&(Look, f64)>, Vec<f64>) = all.unzip();
+        let n = known.len();
+        if n == 0 {
+            return None;
+        }
+        // Cholesky: the table of likenesses as a triangle times itself, then
+        // the off-typical prices solved through it twice.
+        let mut low = vec![vec![0.0; n]; n];
+        for i in 0..n {
+            for j in 0..=i {
+                let own = if i == j { noise[i] } else { 0.0 };
+                let done: f64 = (0..j).map(|k| low[i][k] * low[j][k]).sum();
+                let left = alike(&known[i].0, &known[j].0) + own - done;
+                low[i][j] = if i == j {
+                    // The noise keeps it above 0, but for a rounding.
+                    (left > 0.0).then(|| left.sqrt())?
+                } else {
+                    left / low[j][j]
+                };
+            }
+        }
+        let mut says: Vec<f64> = known.iter().map(|(_, off)| *off).collect();
+        for i in 0..n {
+            let done: f64 = (0..i).map(|k| low[i][k] * says[k]).sum();
+            says[i] = (says[i] - done) / low[i][i];
+        }
+        for i in (0..n).rev() {
+            let done: f64 = (i + 1..n).map(|k| low[k][i] * says[k]).sum();
+            says[i] = (says[i] - done) / low[i][i];
+        }
+        Some(Model {
+            looks: known.iter().map(|(look, _)| look.clone()).collect(),
+            says,
+        })
+    }
+
+    /// How far the logarithm of such an item's price is from the typical one.
+    pub fn off(&self, look: &Look) -> f64 {
+        let each = self.looks.iter().zip(&self.says);
+        each.map(|(known, says)| says * alike(known, look)).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::advisor::tests as with;
+    use super::super::advisor::{Bench, Market};
+    use super::*;
+    use crate::craft::orbs::Rarity;
+    use crate::trade::{ModInfo, ModText};
+
+    /// A ring on sale, as the site sends one.
+    fn ring(id: &str, mods: &[&str], exalted: f64) -> Listed {
+        let words = |m: &str| match m {
+            "Life1" => "+15 to maximum Life",
+            "Mana1" => "+15 to maximum Mana",
+            "Chaos1" => "+15 to Chaos Resistance",
+            _ => "+15 Life gained on Kill",
+        };
+        let side = |m: &str| {
+            if m == "Life1" || m == "Mana1" {
+                "P1"
+            } else {
+                "S1"
+            }
+        };
+        let explicit = mods.iter().map(|m| ModText::Rich {
+            description: words(m).into(),
+            mods: vec![ModInfo {
+                name: (*m).into(),
+                tier: Some(side(m).into()),
+            }],
+        });
+        Listed {
+            id: id.into(),
+            category: "accessory.ring".into(),
+            item: FetchedItem {
+                name: "Dusk Loop".into(),
+                type_line: "Iron Ring".into(),
+                base_type: "Iron Ring".into(),
+                ilvl: Some(80),
+                rarity: Some("Rare".into()),
+                explicit_mods: explicit.collect(),
+                ..FetchedItem::default()
+            },
+            exalted,
+        }
+    }
+
+    /// One modifier makes these rings dear, whatever its rating says. Twenty
+    /// listings show it at once; one price a search could not.
+    #[test]
+    fn listings_show_which_modifier_is_paid_for() {
+        let kit = with::kit(&[("Life1", 1), ("Chaos1", 1), ("Kill1", 1)]);
+        let s = with::session(&kit, Rarity::Rare, &["Mana1", "Chaos1"]);
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let mut listed = Vec::new();
+        for i in 0..10 {
+            listed.push(ring(
+                &format!("a{i}"),
+                &["Mana1", "Chaos1"],
+                90.0 + f64::from(i),
+            ));
+            listed.push(ring(&format!("b{i}"), &["Mana1", "Kill1"], 2.0));
+        }
+        // Another kind of item says nothing of rings.
+        let mut other = ring("c", &["Mana1", "Kill1"], 90_000.0);
+        other.category = "accessory.amulet".into();
+        listed.push(other);
+        let look = |mods: &[&str]| bench.look(&with::session(&kit, Rarity::Rare, mods).item);
+        let own = look(&["Mana1", "Chaos1"]);
+        let mut market = Market::default();
+        assert_eq!(market.learn_listings(&listed, &bench, &own), 20);
+        let sells = |market: &Market, mods: &[&str]| market.curve().of(&look(mods));
+        let dear = sells(&market, &["Mana1", "Chaos1"]);
+        assert!((70.0..125.0).contains(&dear), "{dear}");
+        let poor = sells(&market, &["Mana1", "Kill1"]);
+        assert!((1.0..4.0).contains(&poor), "{poor}");
+        assert_eq!(market.checks(), 0, "a listing is no price check");
+        // The item's own search goes before all of them, and pulls the
+        // others with it.
+        let item = with::session(&kit, Rarity::Rare, &["Mana1", "Chaos1"]).item;
+        market.learn_item(&item, own.clone(), Some(500.0));
+        assert_eq!(market.price_of(&item, &own), 500.0);
+        let near = sells(&market, &["Life1", "Chaos1"]);
+        assert!(near > 300.0, "{near}");
+        let near = sells(&market, &["Mana1", "Chaos1"]);
+        assert!((499.0..501.0).contains(&near), "{near}");
+        // With another good modifier on top it never sells for less, however
+        // cheap most of the listings are, and without one never for more.
+        let more = sells(&market, &["Mana1", "Chaos1", "Life1"]);
+        assert!(more >= 500.0, "{more}");
+        market.learn_item(&item, own.clone(), Some(1.0));
+        let less = sells(&market, &["Chaos1"]);
+        assert!(less <= 1.0, "{less}");
+    }
+
+    #[test]
+    fn nothing_to_learn_from_is_no_model() {
+        assert!(Model::learn(&[], &[]).is_none());
+    }
+
+    /// How well prices are told, on the listings the overlay kept from its own
+    /// checks (`<cache>/backtest/observed`): each check's, from those of the
+    /// checks before it. Run after touching the constants:
+    ///
+    /// ```sh
+    /// POE2_CRAFT_TABLES=craft.json POE2_CRAFT_COE=data.json OBSERVED=<folder> \
+    ///   cargo test -p pricer-core --lib how_well_listings -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "needs the app's tables and the listings it kept"]
+    fn how_well_listings_tell_prices() {
+        let read = |path: String| std::fs::read_to_string(path).unwrap();
+        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+        let table = |name: &str| -> serde_json::Value {
+            let mut v: serde_json::Value = serde_json::from_str(&read(var(name))).unwrap();
+            v["data"].take()
+        };
+        let kit = Kit::new(
+            serde_json::from_value(table("POE2_CRAFT_TABLES")).unwrap(),
+            serde_json::from_value(table("POE2_CRAFT_COE")).unwrap(),
+        );
+        let dir = var("OBSERVED");
+        let sample: crate::backtest::Sample =
+            serde_json::from_str(&read(format!("{dir}/sample.json"))).unwrap();
+        let rates = sample.rates.unwrap();
+        // One check's listings come cheapest first: a fall begins another's.
+        let mut checks: Vec<Vec<Listed>> = Vec::new();
+        for line in read(format!("{dir}/observed.jsonl")).lines() {
+            let e: crate::backtest::Entry = serde_json::from_str(line).unwrap();
+            let price = e.result.listing.price.as_ref();
+            let Some(exalted) = price.and_then(|p| crate::shop::asked(p, &rates)) else {
+                continue;
+            };
+            let one = Listed {
+                id: e.result.id,
+                category: e.category,
+                item: e.result.item,
+                exalted,
+            };
+            match checks.last_mut() {
+                Some(c)
+                    if c[0].category == one.category
+                        && c.last().unwrap().exalted * 0.8 <= exalted =>
+                {
+                    c.push(one);
+                }
+                _ => checks.push(vec![one]),
+            }
+        }
+        for back in [3, 20] {
+            let mut misses: [Vec<f64>; 2] = Default::default();
+            for (i, check) in checks.iter().enumerate().filter(|(_, c)| c.len() >= 4) {
+                let kind = &check[0].category;
+                let before: Vec<&Vec<Listed>> = checks[..i]
+                    .iter()
+                    .rev()
+                    .filter(|c| c[0].category == *kind && c.len() >= 4)
+                    .take(back)
+                    .collect();
+                let middle = |c: &[Listed]| c[c.len() / 2].clone();
+                let of = |l: &Listed| {
+                    let text = crate::backtest::game_text(&l.category, &l.item)?;
+                    kit.open(&crate::parse(&text).ok()?).ok()
+                };
+                let Some((s, pool)) = of(&middle(check)) else {
+                    continue;
+                };
+                if before.is_empty() {
+                    continue;
+                }
+                let bench = Bench::new(&kit, &s, &pool);
+                // One number a search, as it was; and every listing.
+                let mut one = Market::default();
+                for c in &before {
+                    let m = middle(c);
+                    if let Some(item) = item(&m, &kit) {
+                        one.learn_item(&item, bench.look(&item), Some(m.exalted));
+                    }
+                }
+                let mut all = Market::default();
+                let listed: Vec<Listed> = before.into_iter().flatten().cloned().collect();
+                all.learn_listings(&listed, &bench, &bench.look(&s.item));
+                for (market, misses) in [&one, &all].into_iter().zip(&mut misses) {
+                    let curve = market.curve();
+                    for l in check {
+                        let Some(item) = item(l, &kit) else { continue };
+                        let says = curve.of(&bench.look(&item)).max(0.5);
+                        misses.push((says / l.exalted.max(0.5)).ln().abs());
+                    }
+                }
+            }
+            for (name, m) in ["one number a search", "every listing"].iter().zip(misses) {
+                let n = m.len() as f64;
+                println!(
+                    "{name}, the last {back}: {n} priced, {:.0}% within half to double, \
+                     {:.1} times off on average",
+                    m.iter().filter(|x| **x < 2f64.ln()).count() as f64 / n * 100.0,
+                    (m.iter().sum::<f64>() / n).exp()
+                );
+            }
+        }
+    }
+}

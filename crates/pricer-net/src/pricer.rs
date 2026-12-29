@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use pricer_core::bulk::{self, BulkBook};
@@ -324,6 +324,10 @@ pub struct Pricer {
     /// Where listings this pricer fetched for rares are kept for the
     /// backtest (`<cache>/backtest/observed`), or `None` (tests, stand-ins).
     observed: Option<std::path::PathBuf>,
+    /// The rares every check saw of late, for the crafting advisor's prices
+    /// ([`Self::listings_seen`]). `None` until they are first asked for: only
+    /// then is the kept file read.
+    seen: Mutex<Option<Vec<pricer_core::backtest::Entry>>>,
     /// The Kalguuran gems' kept prices. Only read here: the overlay, which
     /// decides when to look one up, is the one writer.
     gem_scan: std::path::PathBuf,
@@ -339,6 +343,30 @@ const ITEMS_RETRY: Duration = Duration::from_secs(6 * 3600);
 /// The most the observed listings file may grow to: past it, nothing more
 /// is added (a backtest needs thousands of listings, not an endless log).
 const OBSERVED_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+/// [`Pricer::seen`] once it is loaded.
+struct SeenRares<'a>(MutexGuard<'a, Option<Vec<pricer_core::backtest::Entry>>>);
+
+impl std::ops::Deref for SeenRares<'_> {
+    type Target = Vec<pricer_core::backtest::Entry>;
+    fn deref(&self) -> &Self::Target {
+        self.0.as_ref().expect("loaded")
+    }
+}
+
+impl std::ops::DerefMut for SeenRares<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0.as_mut().expect("loaded")
+    }
+}
+
+/// How long a rare seen on sale says something of prices. A judgement: they
+/// drift over days, but on ten days of real listings the older ones still
+/// helped (`pricer_core::craft::listings`).
+const SEEN_FOR: u64 = 7 * 24 * 3600;
+/// How much of the end of the observed listings' file is read for them: some
+/// 4,000 listings, more than a week of checks.
+const SEEN_BYTES: u64 = 8 * 1024 * 1024;
 
 impl Pricer {
     /// A pricer with the config's contact, league and search settings,
@@ -366,9 +394,16 @@ impl Pricer {
             // Only listings from the real site are worth a backtest.
             observed: is_real(&endpoints.trade)
                 .then(|| cache_dir.join("backtest").join("observed")),
+            seen: Mutex::new(None),
             gem_scan: cache_dir.join(kalguuran::FILE),
             items_refused: Mutex::new(None),
         })
+    }
+
+    /// Keeps the rares it sees in `dir`, against a stand-in too: for a test.
+    pub fn with_observed(mut self, dir: std::path::PathBuf) -> Self {
+        self.observed = Some(dir);
+        self
     }
 
     /// Keeps the background's pace against a stand-in too, for a test of it.
@@ -1158,6 +1193,82 @@ impl Pricer {
         self.trade.item_list().await
     }
 
+    /// [`Self::seen`], read from the kept file the first time.
+    fn seen_loaded(&self) -> SeenRares<'_> {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.is_none() {
+            let kept = self.observed.as_ref().and_then(|dir| {
+                use std::io::{Read as _, Seek as _, SeekFrom};
+                let path = dir.join(pricer_core::backtest::OBSERVED_FILE);
+                let mut file = std::fs::File::open(path).ok()?;
+                let from = file.metadata().ok()?.len().saturating_sub(SEEN_BYTES);
+                file.seek(SeekFrom::Start(from)).ok()?;
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).ok()?;
+                // The first line may be cut: it doesn't read, as any other
+                // that doesn't.
+                Some(
+                    String::from_utf8_lossy(&bytes)
+                        .lines()
+                        .filter_map(|l| serde_json::from_str(l).ok())
+                        .collect(),
+                )
+            });
+            *seen = Some(kept.unwrap_or_default());
+        }
+        SeenRares(seen)
+    }
+
+    /// Every rare the app's own searches saw on sale in the last days, each
+    /// at its latest price: the ordinary price checks' too. It asks the trade
+    /// site for nothing.
+    pub async fn listings_seen(&self) -> Vec<pricer_core::craft::listings::Listed> {
+        let (Ok(league), Some(rates)) = (self.league().await, self.current_rates().await) else {
+            return Vec::new();
+        };
+        let now = unix_now();
+        let mut seen = self.seen_loaded();
+        let fresh = |e: &pricer_core::backtest::Entry| match e.seen_at {
+            Some(at) => now.saturating_sub(at) < SEEN_FOR,
+            // Kept before the time was noted: when it was listed is the
+            // nearest thing known.
+            None => {
+                let listed = e.result.listing.indexed.as_deref();
+                price::listing_age(listed, SystemTime::now())
+                    .is_some_and(|age| age.as_secs() < SEEN_FOR)
+            }
+        };
+        seen.retain(fresh);
+        let mut latest = HashMap::new();
+        for e in seen.iter() {
+            if e.league.as_ref().is_some_and(|l| *l != league) {
+                continue;
+            }
+            let price = e.result.listing.price.as_ref();
+            if let Some(exalted) = price.and_then(|p| shop::asked(p, &rates)) {
+                latest.insert(
+                    e.result.id.as_str(),
+                    pricer_core::craft::listings::Listed {
+                        id: e.result.id.clone(),
+                        category: e.category.clone(),
+                        item: e.result.item.clone(),
+                        exalted,
+                    },
+                );
+            }
+        }
+        let mut out: Vec<_> = latest.into_values().collect();
+        // The same order every time, for the same advice every time.
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
+    }
+
+    /// Whether the trade site had few enough requests lately for the next to
+    /// follow at once ([`trade::BACKGROUND_REQUESTS`], everyone's counted).
+    pub fn quiet(&self) -> bool {
+        self.watch_room().is_ok()
+    }
+
     /// Keeps the rare listings a check fetched, for the backtest
     /// (`poe2-pricer backtest run --sample <cache>/backtest/observed`): a
     /// sample that grows from the user's own checks and costs the trade
@@ -1172,17 +1283,25 @@ impl Pricer {
         results: &[FetchResult],
         rates: Option<&Rates>,
     ) {
-        let Some(dir) = &self.observed else { return };
         let Some(category) = plan.category.as_deref() else {
             return;
         };
-        let rares: Vec<&FetchResult> = results
+        let rares: Vec<pricer_core::backtest::Entry> = results
             .iter()
             .filter(|r| r.item.rarity.as_deref() == Some("Rare") && r.listing.price.is_some())
+            .map(|r| pricer_core::backtest::Entry {
+                category: category.to_owned(),
+                result: r.clone(),
+                seen_at: Some(unix_now()),
+                league: Some(league.to_owned()),
+            })
             .collect();
         if rares.is_empty() {
             return;
         }
+        // The file is read first where there is one, or it would never be.
+        self.seen_loaded().extend(rares.iter().cloned());
+        let Some(dir) = &self.observed else { return };
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(dir)?;
             let path = dir.join(pricer_core::backtest::OBSERVED_FILE);
@@ -1190,12 +1309,8 @@ impl Pricer {
                 return Ok(());
             }
             let mut text = String::new();
-            for r in rares {
-                let entry = pricer_core::backtest::Entry {
-                    category: category.to_owned(),
-                    result: (*r).clone(),
-                };
-                text.push_str(&serde_json::to_string(&entry)?);
+            for entry in &rares {
+                text.push_str(&serde_json::to_string(entry)?);
                 text.push('\n');
             }
             use std::io::Write as _;
@@ -1208,9 +1323,7 @@ impl Pricer {
             // them (rates move slowly against a sample's spread of prices).
             let meta = pricer_core::backtest::Sample {
                 league: league.to_owned(),
-                taken_at: SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs()),
+                taken_at: unix_now(),
                 rates: rates.cloned(),
                 entries: Vec::new(),
                 done: Vec::new(),

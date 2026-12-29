@@ -170,6 +170,8 @@ pub fn collect(
                             sample.entries.push(Entry {
                                 category: category.clone(),
                                 result,
+                                seen_at: None,
+                                league: None,
                             });
                         }
                     }

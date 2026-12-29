@@ -284,16 +284,36 @@ pub fn again_step(
         1 => ", with a new omen each time",
         _ => ", with new omens each time",
     };
-    let sells_at = |score: f64| say(market.curve().of(&advice.own.at(score)));
+    // What such an item sells for: with listings to go by it hangs on which
+    // modifiers those are, so it is read off the rolls that ended there.
+    let sells_at = |score: f64, up: bool| {
+        let curve = market.curve();
+        let ended = advice.runs.iter().map(|r| &r.look);
+        let mut there: Vec<f64> = ended
+            .filter(|l| {
+                if up {
+                    l.score >= score
+                } else {
+                    l.score < score
+                }
+            })
+            .map(|l| curve.of(l))
+            .collect();
+        there.sort_by(f64::total_cmp);
+        say(match there.get(there.len() / 2) {
+            Some(price) if market.has_listings() => *price,
+            _ => curve.of(&advice.own.at(score)),
+        })
+    };
     let below = stop
         .below
-        .map(|b| format!(", or if {it} {falls} under {}", sells_at(b)))
+        .map(|b| format!(", or if {it} {falls} under {}", sells_at(b, false)))
         .unwrap_or_default();
     Some(Step {
         picture: Picture::Again,
         title: format!(
             "Do it again until {it} {sells} for about {}",
-            sells_at(stop.at)
+            sells_at(stop.at, true)
         ),
         note: format!(
             "It takes about {:.0} on average{omens}. Stop after {} at the latest \
@@ -314,6 +334,22 @@ fn omen_step(omen: OmenKind, data: &CraftData, costs: &Costs) -> Option<Step> {
         cost: costs.get(&name).copied(),
         picture: Picture::Item(name),
     })
+}
+
+/// What the prices rest on: real searches, and listings of other items.
+pub fn priced_from(searches: usize, listings: usize) -> String {
+    let of = |n: usize, one: &str, many: &str| match n {
+        1 => format!("1 {one}"),
+        _ => format!("{n} {many}"),
+    };
+    let searches = (searches > 0).then(|| of(searches, "real trade search", "real trade searches"));
+    let listings = (listings > 0).then(|| of(listings, "listing", "listings"));
+    match (searches, listings) {
+        (Some(a), Some(b)) => format!("Priced from {a} and {b}."),
+        (Some(a), None) => format!("Priced from {a}."),
+        (None, Some(b)) => format!("Priced from {b}, no search for this item yet."),
+        (None, None) => "No real trade search yet: prices are typical ones.".into(),
+    }
 }
 
 /// The one step left when what was used on the item so far leaves too little
@@ -723,6 +759,22 @@ fn bone_does(session: &Session, tier: BoneTier, omens: &[OmenKind]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_prices_rest_on_is_said() {
+        for (searches, listings, is) in [
+            (0, 0, "No real trade search yet: prices are typical ones."),
+            (1, 0, "Priced from 1 real trade search."),
+            (3, 84, "Priced from 3 real trade searches and 84 listings."),
+            (
+                0,
+                40,
+                "Priced from 40 listings, no search for this item yet.",
+            ),
+        ] {
+            assert_eq!(priced_from(searches, listings), is);
+        }
+    }
 
     #[test]
     fn a_class_and_a_share_are_said_as_people_say_them() {

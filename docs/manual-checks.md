@@ -980,6 +980,11 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       a step that can take a good modifier waits for that price and warns in
       red, and after a step that ruined it the window says what it sold for
       before. Not automated: needs live prices and a person crafting.
+- [ ] In the overlay: price check a few rares of one kind, then one with
+      "What should I do?" open: it says how many listings it goes by beside
+      the trade searches, the first searches follow each other within
+      seconds, and the steps are headed "First guess" until the spinner goes.
+      Not automated: needs live prices.
 - [ ] (Harness, `craft_making`, needs the game's files) "Make an item": an
       item price checked with the tab on screen is the one to make; the
       cheapest way shows as steps beside what buying one costs; copied again

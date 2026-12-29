@@ -91,13 +91,13 @@ pub fn contents(
                     ui.add_space(12.0);
                     ui.vertical(|ui| {
                         ui.set_width(ui.available_width());
-                        right(ui, a, answer.as_ref(), icons, &mut act);
+                        right(ui, a, answer.as_ref(), pricing, icons, &mut act);
                     });
                 });
             } else {
                 left(ui, a, &kit, answer.as_ref(), pricing, icons, &mut act);
                 ui.add_space(10.0);
-                right(ui, a, answer.as_ref(), icons, &mut act);
+                right(ui, a, answer.as_ref(), pricing, icons, &mut act);
             }
             a.answer = answer;
             if let Some(craft) = act.show {
@@ -183,7 +183,7 @@ fn left(
     });
     // The advice stands on this price: whether it is a real one, and whether
     // the last step made it fall, goes right under it.
-    if let Some(before) = a.lost_from() {
+    if let Some(before) = answer.and_then(|answer| a.lost_from(answer)) {
         ui.label(
             RichText::new(format!(
                 "It sold for about {} before it changed: that step made it worth less.",
@@ -249,27 +249,25 @@ fn left(
         act.another = true;
     }
     ui.add_space(8.0);
-    let checks = match a.checks() {
-        0 => "No real trade search yet: prices are typical ones.".to_owned(),
-        1 => "Priced from 1 real trade search.".to_owned(),
-        n => format!("Priced from {n} real trade searches."),
-    };
+    let checks = words::priced_from(a.checks(), answer.map_or(0, |a| a.listings));
     ui.label(RichText::new(checks).color(PRICE)).on_hover_text(
-        "Only what the item sells for is searched for. Orbs, essences and omens use the currency \
+        "The listings are other items of this kind that your price checks and these searches \
+         found in the last week: they show which modifiers people pay for. \
+         Only what the item sells for is searched for. Orbs, essences and omens use the currency \
          exchange's prices from poe.ninja, updated every hour, and take no trade searches.",
     );
     if pricing {
         ui.horizontal_wrapped(|ui| {
             ui.spinner();
             ui.label(
-                RichText::new("Looking up more, one each half minute. The steps may still change.")
+                RichText::new("Looking up more. The steps are a first guess and may still change.")
                     .small()
                     .color(MUTED),
             );
         });
     } else if a.checks() > 0 {
         ui.label(
-            RichText::new("Prices of other results are estimates between those.")
+            RichText::new("Prices of other results are estimates from those, and can be well off.")
                 .small()
                 .color(MUTED),
         );
@@ -370,7 +368,14 @@ fn mods(
 }
 
 /// The steps, what they might give, and the other ways.
-fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, act: &mut Act) {
+fn right(
+    ui: &mut Ui,
+    a: &Advisor,
+    answer: Option<&Answer>,
+    pricing: bool,
+    icons: &mut Icons,
+    act: &mut Act,
+) {
     let Some(answer) = answer else {
         boxed(ui, |ui| {
             if !a.has_budget() {
@@ -395,7 +400,10 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
     let craft = doing.and_then(|i| answer.crafts.get(i));
     boxed(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(caps(ui, "Do this", 22.0).color(HEADING));
+            // Until the searches that decide it are in, it is a guess, and
+            // says so where the steps are read.
+            let title = if pricing { "First guess" } else { "Do this" };
+            ui.label(caps(ui, title, 22.0).color(HEADING));
             ui.with_layout(right_side(), |ui| {
                 let Some(c) = craft.filter(|_| selling.is_none()) else {
                     return;
@@ -432,7 +440,7 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
             ui.label(RichText::new(risk).color(BAD));
             ui.add_space(4.0);
         }
-        if a.holds_back(c) {
+        if answer.holds_back(c) {
             ui.horizontal_wrapped(|ui| {
                 ui.spinner();
                 ui.label("Wait: what it sells for is being looked up first. The steps come after.");
