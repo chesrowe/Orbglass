@@ -2825,6 +2825,14 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     // What an installed update would wait for before it restarts the app.
     // Put in afterwards: `json!` takes only so many lines in one go.
     state["skill_flash"] = app.skill_flash.state();
+    let c = app.config();
+    for (key, value) in [
+        ("skill_flash_seconds", i64::from(c.skill_flash_seconds)),
+        ("skill_flash_x", c.skill_flash_x.into()),
+        ("skill_flash_y", c.skill_flash_y.into()),
+    ] {
+        state["config"][key] = value.into();
+    }
     state["update_waits_for"] = app.update_waits_for().into();
     // The app's real windows that are up (after a `window` step).
     state["windows"] = app.windows_up().into();

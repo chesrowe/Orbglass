@@ -491,6 +491,13 @@ impl Light {
             && self.parts[uncovered..].iter().all(|v| !open(v))
     }
 
+    /// Darker all over than a skill that merely can't be used for the moment
+    /// (0.56): 0.27 and 0.11 were seen as a cooldown began, with the hand not
+    /// yet on its way.
+    fn dark(&self) -> bool {
+        self.parts.iter().sum::<f32>() / (PARTS as f32) < 0.45
+    }
+
     fn steady(&self) -> bool {
         let near = |v: &f32| (v - 1.0).abs() <= SAME;
         self.parts.iter().all(near) && near(&self.last)
@@ -574,8 +581,11 @@ struct Slot {
 pub enum Seen {
     /// Nothing, or nothing known yet.
     Nothing,
-    /// A skill on cooldown, or one that can't be used.
+    /// A skill that can't be used, for whatever reason.
     Waiting,
+    /// A skill on cooldown for sure: the hand is going round, or it is as
+    /// dark as only a cooldown makes it.
+    Cooling,
     /// A skill that can be used.
     Ready,
     /// A skill whose cooldown ended with this look: the one to flash.
@@ -693,6 +703,10 @@ impl Slot {
         }
         if light.sweeping() {
             cooldown.sweeps += 1;
+            return Seen::Cooling;
+        }
+        if light.dark() {
+            return Seen::Cooling;
         }
         // Dark all over keeps the sweeps: with several uses gone that's how
         // the rest of the cooldown looks, and without the mana for it the
@@ -700,6 +714,60 @@ impl Slot {
         Seen::Waiting
     }
 }
+
+/// What becomes of a slot's popup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Popup {
+    Up,
+    Down,
+}
+
+/// Which skills' popups may be up: from the end of a cooldown until the
+/// skill is used (Ches, 2026-12-28). They fade after a few seconds anyway,
+/// which is up to whoever draws them.
+#[derive(Debug, Default)]
+pub struct Popups {
+    up: [Option<Doubts>; SLOTS],
+}
+
+/// How many looks in a row said that a popup's skill isn't ready any more.
+#[derive(Debug, Default)]
+struct Doubts {
+    cooling: u32,
+    missing: u32,
+}
+
+impl Popups {
+    /// A look at the bar at `LOOKS_A_SECOND`; what changes with it.
+    pub fn look(&mut self, seen: &[Seen; SLOTS]) -> [Option<Popup>; SLOTS] {
+        std::array::from_fn(|i| {
+            let up = &mut self.up[i];
+            if seen[i] == Seen::JustReady {
+                *up = Some(Doubts::default());
+                return Some(Popup::Up);
+            }
+            let doubts = up.as_mut()?;
+            match seen[i] {
+                Seen::Cooling => doubts.cooling += 1,
+                Seen::Nothing => doubts.missing += 1,
+                // Dimmed (out of mana, or in the middle of another skill)
+                // isn't used.
+                Seen::Ready | Seen::Waiting | Seen::JustReady => *doubts = Doubts::default(),
+            }
+            // Twice, as one look can fall on a spell's shadow. Out of sight
+            // for two seconds: other weapons, or a loading screen.
+            let gone = doubts.cooling >= 2 || doubts.missing >= 2 * LOOKS_A_SECOND;
+            gone.then(|| {
+                *up = None;
+                Popup::Down
+            })
+        })
+    }
+}
+
+/// How often the bar is to be looked at. A tenth of a second late is hardly
+/// noticed; more often would only cost the game more.
+pub const LOOKS_A_SECOND: u32 = 10;
 
 /// Follows the whole bar from look to look.
 #[derive(Debug, Default)]
@@ -1024,6 +1092,54 @@ mod tests {
         );
         assert!(game.slot4(8, |_, _| 0.56).is_empty());
         assert_eq!(game.ready(10), [0]);
+    }
+
+    #[test]
+    fn a_popup_is_taken_down_when_its_skill_is_used() {
+        let mut popups = Popups::default();
+        let mut look = |now: Seen| {
+            let mut seen = [Seen::Ready; SLOTS];
+            seen[4] = now;
+            let changes = popups.look(&seen);
+            assert!((0..SLOTS).all(|i| i == 4 || changes[i].is_none()));
+            changes[4]
+        };
+        // Nothing to take down yet.
+        assert_eq!([look(Seen::Cooling), look(Seen::Cooling)], [None; 2]);
+        assert_eq!(look(Seen::JustReady), Some(Popup::Up));
+        // Ready for a minute, dimmed at times, hidden for a moment, and once
+        // in a spell's shadow.
+        for i in 0..600 {
+            let seen = match i % 100 {
+                10..40 => Seen::Waiting,
+                50..60 => Seen::Nothing,
+                70 => Seen::Cooling,
+                _ => Seen::Ready,
+            };
+            assert_eq!(look(seen), None, "{i}");
+        }
+        assert_eq!(look(Seen::Cooling), None);
+        assert_eq!(look(Seen::Cooling), Some(Popup::Down));
+        assert_eq!(look(Seen::Cooling), None);
+        // The next one goes when its skill is out of sight for good.
+        assert_eq!(look(Seen::JustReady), Some(Popup::Up));
+        let down = (1..=30).find(|_| look(Seen::Nothing) == Some(Popup::Down));
+        assert_eq!(down, Some(20));
+    }
+
+    /// The two ways a used skill was seen to look at once: covered but for
+    /// the start, and dark all over (its cooldown held still by stealth).
+    #[test]
+    fn a_used_skill_is_told_from_a_dimmed_one() {
+        let mut game = Game::new(H);
+        game.ready(15);
+        let mut seen = |light: &dyn Fn(f64) -> f64| {
+            let light = |i, turn| (i == 4).then(|| (4, light(turn)));
+            game.look(light)[4]
+        };
+        assert_eq!(seen(&|_| 0.56), Seen::Waiting);
+        assert_eq!(seen(&|_| 0.27), Seen::Cooling);
+        assert_eq!(seen(&|turn| hand(turn, 0.15, 0.76)), Seen::Cooling);
     }
 
     #[test]

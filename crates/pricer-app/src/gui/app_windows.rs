@@ -1443,10 +1443,10 @@ impl App {
         let config = self.config();
         self.skill_flash.watch_for(&config);
         // A preview or harness run has no game under it to flash over.
-        let over_game = self.preview.is_none()
-            && self.harness.is_none()
-            && self.shared.game_in_front.load(Ordering::Relaxed);
-        self.skill_flash.show(ctx, over_game);
+        if self.preview.is_none() && self.harness.is_none() {
+            let over_game = self.shared.game_in_front.load(Ordering::Relaxed);
+            self.skill_flash.show(ctx, over_game, &config);
+        }
     }
 
     /// Progress's screens from the game's log, while open, and the omen's reminders on screen,

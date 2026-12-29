@@ -1,13 +1,13 @@
-//! A skill flashes beside the cursor when its cooldown ends (Ches,
-//! 2026-12-28), so the player needn't look down at the skill bar in a fight.
+//! A skill pops up beside the cursor when its cooldown ends (Ches,
+//! 2026-12-28), so the player needn't look down at the skill bar in a fight,
+//! and fades after a few seconds, or goes at once when it is used.
 //!
 //! [`watch`] looks at that bar on the screen, `pricer_core::skill_flash`
-//! says what a look means, and [`SkillFlash::show`] draws the flash. It goes
-//! up once and fades: an icon that stayed would cover the fight. What it
-//! draws is the skill's own icon from the game's files, found by comparing
-//! the bar's picture with all of them. The bar's picture
-//! itself is washed out with HDR on (Ches, 2026-12-28), and only stands in
-//! for a skill not known by its icon.
+//! says what a look means, and [`SkillFlash::show`] draws the popups. What
+//! it draws is the skill's own icon from the game's files, found by comparing
+//! the bar's picture with all of them. The bar's picture itself is washed out
+//! with HDR on (Ches, 2026-12-28), and only stands in for a skill not known by
+//! its icon.
 //!
 //! Only ordinary pictures of that corner of the screen are taken, with the
 //! game in front, and none is kept but the last look of each icon (in
@@ -19,15 +19,17 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 use pricer_core::Config;
-use pricer_core::skill_flash::{self, Files, LOWER, NAMES, SLOTS, Seen, TOP, Watch};
+use pricer_core::config::{SKILL_FLASH_AT, SKILL_FLASH_FAR, SKILL_FLASH_SECONDS};
+use pricer_core::skill_flash::{
+    self, Files, LOOKS_A_SECOND, LOWER, NAMES, Popup, Popups, SLOTS, Seen, TOP, Watch,
+};
 
 use super::gem_icons;
 use super::win::{self, Window};
 use crate::recap::Picture;
 
-/// How often the bar is looked at. A tenth of a second late is hardly
-/// noticed; more often would only cost the game more.
-const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// How often the bar is looked at.
+const LOOK_EVERY: Duration = Duration::from_millis(1000 / LOOKS_A_SECOND as u64);
 
 /// How often it's asked whether to look at all, while not.
 const ASK_EVERY: Duration = Duration::from_secs(1);
@@ -35,23 +37,33 @@ const ASK_EVERY: Duration = Duration::from_secs(1);
 /// How old an icon's kept picture gets before a new one replaces it.
 const PICTURE_EVERY: Duration = Duration::from_secs(10);
 
-/// How long a flash is up, and from when on it fades.
-const UP_FOR: f32 = 0.8;
-const FADES_FROM: f32 = 0.4;
+/// How long a popup takes to fade when its time is up, and when its skill was
+/// used: then it is in the way.
+const FADES_FOR: f32 = 1.0;
+const USED_FADES_FOR: f32 = 0.15;
 /// How long it takes to shrink to its size: the small jump is what catches
 /// the eye.
 const POPS_FOR: f32 = 0.12;
+/// How long its glow is bright. After that it is there to be looked at, not
+/// to call.
+const GLOWS_FOR: f32 = 0.8;
+/// News older than this is of a moment that is gone (no frame was drawn).
+const STALE: Duration = Duration::from_secs(1);
 
 /// The icon's side, in points: about what it is on the bar at 4K.
 const SIDE: f32 = 46.0;
 /// Room for each icon, its glow and the jump at the start included.
 const CELL: f32 = 70.0;
-/// The most flashes side by side. More than this at once say nothing that
-/// can be taken in at a glance.
-const MOST: usize = 4;
-/// Where the flash is from the cursor's tip, in points: clear of the cursor
-/// itself, and of what it points at.
-const BESIDE: f32 = 14.0;
+/// The popups are in rows of this many.
+const ROW: usize = 4;
+const ROWS: usize = SLOTS.div_ceil(ROW);
+
+/// How often the popups are put beside the cursor again, while there are any.
+const FOLLOW_EVERY: Duration = Duration::from_millis(8);
+
+/// How long the example beside the cursor stays after its place was last
+/// changed in the Settings.
+const EXAMPLE_FOR: Duration = Duration::from_secs(1);
 
 const TITLE: &str = "Orbglass skill ready";
 const GOLD: Color32 = Color32::from_rgb(233, 200, 119);
@@ -73,7 +85,11 @@ struct Known {
     game_dir: String,
     skip: [bool; SLOTS],
     /// Skills just ready, not yet on screen.
-    news: Vec<(Skill, Instant)>,
+    news: Vec<(usize, Skill, Instant)>,
+    /// Slots whose skill was used, still on screen.
+    used: Vec<usize>,
+    /// The popups' window, while it is to follow the cursor.
+    follow: Option<Follow>,
     /// Each slot's skill as last seen ready, not yet taken by the window.
     skills: [Option<Skill>; SLOTS],
 }
@@ -88,9 +104,11 @@ pub struct Teller {
 /// Starts the thread that looks at the skill bar, for as long as the program
 /// runs.
 pub fn watch(tell: Teller, cache_dir: std::path::PathBuf) {
+    follow(tell.clone());
     let looks = move || {
         // Begun with the first look, once the game's icons are read.
         let mut watch: Option<Watch> = None;
+        let mut popups = Popups::default();
         let mut kept: [Option<Instant>; SLOTS] = [None; SLOTS];
         // A slow picture would show in the game; said once, to be found.
         let mut slow = false;
@@ -127,7 +145,11 @@ pub fn watch(tell: Teller, cache_dir: std::path::PathBuf) {
             }
             let seen = watch.see(at, height, bar.width as usize, &bar.rgba);
             tracing::trace!(?seen, ?took, "the skill bar");
+            let changes = popups.look(&seen);
             for (i, seen) in seen.into_iter().enumerate() {
+                if changes[i] == Some(Popup::Down) {
+                    tell.used(i);
+                }
                 let old = kept[i].is_none_or(|then| at - then >= PICTURE_EVERY);
                 if !(seen == Seen::JustReady || seen == Seen::Ready && old) {
                     continue;
@@ -148,6 +170,97 @@ pub fn watch(tell: Teller, cache_dir: std::path::PathBuf) {
     {
         tracing::error!(error = %e, "skills can't flash when they are ready");
     }
+}
+
+/// Keeps the popups' window beside the cursor, on a thread of its own: it is
+/// up for much of a fight, and moving it with each frame of the whole app
+/// would have all of that drawn over and over, and lag behind.
+fn follow(tell: Teller) {
+    let steps = move || {
+        loop {
+            let to_follow = tell.known.lock().unwrap().follow;
+            let Some(to_follow) = to_follow else {
+                std::thread::sleep(FOLLOW_EVERY * 4);
+                continue;
+            };
+            let to = to_follow.beside_cursor();
+            if win::window_at(to_follow.window) != Some(to) {
+                win::move_soon(to_follow.window, to);
+            }
+            std::thread::sleep(FOLLOW_EVERY);
+        }
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("skill-follow".into())
+        .spawn(steps)
+    {
+        tracing::error!(error = %e, "the skills that are ready don't follow the cursor");
+    }
+}
+
+/// Where the popups are to be.
+#[derive(Clone, Copy)]
+struct Follow {
+    window: Window,
+    /// How many there are.
+    popups: usize,
+    /// Of the first one's middle, from the cursor, in points.
+    at: (i32, i32),
+    /// Pixels to a point.
+    scale: f32,
+}
+
+impl Follow {
+    fn beside_cursor(&self) -> (i32, i32) {
+        let cursor = win::cursor();
+        self.beside(cursor, win::work_area_at(cursor.0, cursor.1))
+    }
+
+    /// The window's top left corner with the cursor there, on a screen with
+    /// that much room.
+    fn beside(&self, cursor: (i32, i32), room: Option<win::Area>) -> (i32, i32) {
+        let cell = CELL * self.scale;
+        // The popups grow away from the cursor: to the left when left of it.
+        let start = |cursor: i32, at: i32, cells: usize| {
+            let middle = cursor as f32 + at as f32 * self.scale;
+            if at >= 0 {
+                middle - cell / 2.0
+            } else {
+                middle + cell / 2.0 - cell * cells as f32
+            }
+        };
+        let (across, down) = (self.popups.min(ROW), self.popups.div_ceil(ROW));
+        let mut to = (
+            start(cursor.0, self.at.0, across).round() as i32,
+            start(cursor.1, self.at.1, down).round() as i32,
+        );
+        // Only what is drawn on has to stay on the screen, not the whole
+        // window.
+        if let Some(room) = room {
+            let size = (cell * across as f32, cell * down as f32);
+            to = win::keep_inside(to, (size.0 as i32, size.1 as i32), room);
+        }
+        let empty = |at: i32, all: usize, cells: usize| {
+            if at >= 0 {
+                0
+            } else {
+                (cell * (all - cells) as f32).round() as i32
+            }
+        };
+        (
+            to.0 - empty(self.at.0, ROW, across),
+            to.1 - empty(self.at.1, ROWS, down),
+        )
+    }
+}
+
+/// The middle of popup `i` in the window, in points.
+fn cell(i: usize, at: (i32, i32)) -> egui::Pos2 {
+    let place = |n: usize, all: usize, at: i32| {
+        let n = if at >= 0 { n } else { all - 1 - n };
+        CELL * (n as f32 + 0.5)
+    };
+    pos2(place(i % ROW, ROW, at.0), place(i / ROW, ROWS, at.1))
 }
 
 /// The game's own icons, or none if they can't be read: the bar is watched
@@ -180,6 +293,7 @@ pub fn replay(
     let files_read = crate::icons::skill_faces(game_dir, cache_dir)?;
     let icons_known = files_read.len();
     let mut watch = Watch::new(files_read);
+    let (mut popups, mut shown) = (Popups::default(), Vec::new());
     let started = Instant::now();
     let (mut before, mut changes) = ([Seen::Nothing; SLOTS], Vec::new());
     let mut skills: Vec<std::collections::BTreeSet<Option<String>>> =
@@ -199,9 +313,14 @@ pub fn replay(
         };
         let at = started + LOOK_EVERY * n as u32;
         let seen = watch.see(at, height, bar.width as usize, &bar.rgba);
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        for (i, change) in popups.look(&seen).into_iter().enumerate() {
+            if let Some(change) = change {
+                shown.push(serde_json::json!([name, NAMES[i], format!("{change:?}")]));
+            }
+        }
         for (i, now) in seen.into_iter().enumerate() {
             if now != before[i] {
-                let name = file.file_stem().unwrap_or_default().to_string_lossy();
                 changes.push(serde_json::json!([name, NAMES[i], format!("{now:?}")]));
             }
             if matches!(now, Seen::Ready | Seen::JustReady) {
@@ -217,6 +336,7 @@ pub fn replay(
             "icons_known": icons_known,
             "skills": NAMES.iter().zip(&skills).collect::<Vec<_>>(),
             "changes": changes,
+            "popups": shown,
         })
     );
     Ok(())
@@ -231,23 +351,44 @@ impl Teller {
             && !k.skip[i]
         {
             tracing::debug!(slot = NAMES[i], "a skill is ready");
-            k.news.push((skill.clone(), at));
+            k.news.push((i, skill.clone(), at));
             self.ctx.request_repaint();
         }
         k.skills[i] = Some(skill);
     }
+
+    fn used(&self, i: usize) {
+        tracing::debug!(slot = NAMES[i], "a skill was used");
+        self.known.lock().unwrap().used.push(i);
+        self.ctx.request_repaint();
+    }
 }
 
-/// One flash on screen.
-struct Flash {
+/// One popup on screen.
+struct Up {
+    slot: usize,
     icon: Drawn,
     since: Instant,
+    /// Since when it is going, and how many seconds that takes.
+    going: Option<(Instant, f32)>,
+}
+
+impl Up {
+    /// How much of it is gone, 0 to 1.
+    fn gone(&self) -> f32 {
+        self.going.map_or(0.0, |(since, takes)| {
+            (since.elapsed().as_secs_f32() / takes).min(1.0)
+        })
+    }
 }
 
 pub struct SkillFlash {
     tell: Teller,
-    up: Vec<Flash>,
-    /// The flash's window, once found.
+    up: Vec<Up>,
+    /// Where the Settings are just putting the popups, and since when: shown
+    /// beside the real cursor, as only there it can be judged.
+    example: Mutex<Option<((i32, i32), Instant)>>,
+    /// The popups' window, once found.
     window: Option<Window>,
     /// Where it opened, in points: where it goes from there is set by hand
     /// each frame, and a builder that changed with it would have egui move
@@ -289,6 +430,7 @@ impl SkillFlash {
                 ctx: ctx.clone(),
             },
             up: Vec::new(),
+            example: Mutex::default(),
             window: None,
             opened: egui::Pos2::ZERO,
             icons: Mutex::default(),
@@ -320,43 +462,85 @@ impl SkillFlash {
         })
     }
 
-    /// Called every frame: draws the flashes that are up beside the cursor.
-    pub fn show(&mut self, ctx: &egui::Context, over_game: bool) {
+    /// Takes in what the watching thread told.
+    fn update(&mut self, ctx: &egui::Context, config: &Config) {
+        let (news, used) = {
+            let mut k = self.tell.known.lock().unwrap();
+            (std::mem::take(&mut k.news), std::mem::take(&mut k.used))
+        };
+        let now = Instant::now();
+        let stays = config.skill_flash_seconds;
+        let stays = stays.clamp(*SKILL_FLASH_SECONDS.start(), *SKILL_FLASH_SECONDS.end());
+        let stays = Duration::from_secs(stays.into());
+        // Before the news: a skill used and ready again since the last frame
+        // is up.
+        for up in &mut self.up {
+            if used.contains(&up.slot) {
+                up.going = Some((now, USED_FADES_FOR));
+            } else if up.going.is_none() && up.since.elapsed() >= stays {
+                up.going = Some((now, FADES_FOR));
+            }
+        }
+        for (slot, skill, at) in news {
+            if at.elapsed() < STALE {
+                self.up.retain(|u| u.slot != slot);
+                self.up.push(Up {
+                    slot,
+                    icon: Drawn::new(ctx, "skill-ready", skill),
+                    since: now,
+                    going: None,
+                });
+            }
+        }
+        let off = |u: &Up| config.skill_flash_skip.iter().any(|s| s == NAMES[u.slot]);
+        self.up
+            .retain(|u| config.skill_flash && u.gone() < 1.0 && !off(u));
+    }
+
+    /// Called every frame: draws the skills that are ready beside the cursor.
+    pub fn show(&mut self, ctx: &egui::Context, over_game: bool, config: &Config) {
         // Asked for as soon as a skill is seen, so that its icon is there by
-        // the time it flashes.
+        // the time it pops up.
         for i in 0..SLOTS {
             if let Some(drawn) = self.drawn(ctx, i) {
                 _ = drawn.icon(ctx);
             }
         }
-        let news = std::mem::take(&mut self.tell.known.lock().unwrap().news);
-        for (skill, at) in news {
-            // Not one that waited while no frame was drawn: it would tell of
-            // a moment that is gone.
-            if at.elapsed().as_secs_f32() < UP_FOR && self.up.len() < MOST {
-                self.up.push(Flash {
-                    icon: Drawn::new(ctx, "skill-ready", skill),
-                    since: Instant::now(),
-                });
-            }
-        }
-        self.up.retain(|f| f.since.elapsed().as_secs_f32() < UP_FOR);
-        if self.up.is_empty() || !over_game {
+        self.update(ctx, config);
+        let example = *self.example.lock().unwrap();
+        let example = example.filter(|(_, at)| at.elapsed() < EXAMPLE_FOR);
+        let at = example.map_or((config.skill_flash_x, config.skill_flash_y), |(at, _)| at);
+        let at = {
+            let near = |v: i32| v.clamp(-SKILL_FLASH_FAR, SKILL_FLASH_FAR);
+            (near(at.0), near(at.1))
+        };
+        // Each icon (none: a skill yet to be seen), how long it is up, and
+        // how much of it is gone.
+        let icons: Vec<(Option<egui::TextureHandle>, f32, f32)> = if example.is_some() {
+            let seen = (0..SLOTS).find_map(|i| self.drawn(ctx, i));
+            vec![(seen.map(|d| d.icon(ctx)), GLOWS_FOR, 0.0)]
+        } else if over_game {
+            let popup = |u: &Up| {
+                let up_for = u.since.elapsed().as_secs_f32();
+                (Some(u.icon.icon(ctx)), up_for, u.gone())
+            };
+            self.up.iter().map(popup).collect()
+        } else {
+            // Kept for when the game is back in front.
+            Vec::new()
+        };
+        if icons.is_empty() {
             // Not drawn this frame, so egui closes its window.
-            self.up.clear();
             self.window = None;
+            self.tell.known.lock().unwrap().follow = None;
             return;
         }
-        let cursor = win::cursor();
         if self.window.is_none() {
-            let ppp = ctx.pixels_per_point();
-            self.opened = pos2(
-                cursor.0 as f32 / ppp + BESIDE,
-                cursor.1 as f32 / ppp + BESIDE,
-            );
+            let (ppp, cursor) = (ctx.pixels_per_point(), win::cursor());
+            self.opened = pos2(cursor.0 as f32 / ppp, cursor.1 as f32 / ppp);
         }
-        // Always as wide as it ever gets, so it needn't change its size with
-        // each flash; what isn't drawn on is clear, and clicks go through.
+        // Always as big as it ever gets, so it needn't change its size with
+        // each popup; what isn't drawn on is clear, and clicks go through.
         let builder = egui::ViewportBuilder::default()
             .with_title(TITLE)
             .with_decorations(false)
@@ -368,21 +552,18 @@ impl SkillFlash {
             // The cursor runs into it all the time: a click there has to
             // reach the game.
             .with_mouse_passthrough(true)
-            .with_inner_size([CELL * MOST as f32, CELL])
+            .with_inner_size([CELL * ROW as f32, CELL * ROWS as f32])
             .with_position(self.opened);
-        let up = &self.up;
-        let ppp = ctx.show_viewport_immediate(
+        let scale = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(TITLE),
             builder,
             |ui, _class| {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new())
                     .show(ui, |ui| {
-                        for (i, flash) in up.iter().enumerate() {
-                            let left = ui.max_rect().left() + CELL * (i as f32 + 0.5);
-                            let middle = pos2(left, ui.max_rect().top() + CELL / 2.0);
-                            let icon = flash.icon.icon(ui.ctx());
-                            paint(ui, middle, &icon, flash.since.elapsed().as_secs_f32());
+                        for (i, (icon, t, gone)) in icons.iter().enumerate() {
+                            let middle = ui.max_rect().min + cell(i, at).to_vec2();
+                            paint(ui, middle, icon.as_ref(), *t, *gone);
                         }
                     });
                 ui.ctx().pixels_per_point()
@@ -393,19 +574,25 @@ impl SkillFlash {
         }
         if let Some(window) = self.window {
             win::set_styles(window, true);
-            let beside = (BESIDE * ppp).round() as i32;
-            let mut to = (cursor.0 + beside, cursor.1 + beside);
-            // Only what is drawn on has to stay on the screen.
-            let size = (CELL * ppp).round() as i32;
-            if let Some(area) = win::work_area_at(cursor.0, cursor.1) {
-                to = win::keep_inside(to, (size * up.len() as i32, size), area);
-            }
-            if win::window_at(window) != Some(to) {
-                win::move_to(window, to);
-            }
+            let follow = Follow {
+                window,
+                popups: icons.len(),
+                at,
+                scale,
+            };
+            win::move_to(window, follow.beside_cursor());
+            self.tell.known.lock().unwrap().follow = Some(follow);
         }
-        // It fades and follows the cursor.
-        ctx.request_repaint();
+        // Drawn over and over only while something moves in it; the cursor is
+        // followed without that.
+        let moving = icons
+            .iter()
+            .any(|(_, t, gone)| *t < GLOWS_FOR || *gone > 0.0);
+        if moving {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 
     /// Slot `i`'s skill as last seen, if one was.
@@ -425,21 +612,21 @@ fn texture(ctx: &egui::Context, name: &str, picture: &Picture) -> egui::TextureH
     ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
 }
 
-/// How big a flash is beside its size at rest, and how much of it shows,
-/// `t` seconds in.
-fn stage(t: f32) -> (f32, f32) {
+/// How big a popup is beside its size at rest, how bright its glow is and how
+/// much of it shows, `t` seconds in and with that much of it `gone`.
+fn stage(t: f32, gone: f32) -> (f32, f32, f32) {
     let jump = 1.0 - (t / POPS_FOR).clamp(0.0, 1.0);
-    let gone = ((t - FADES_FROM) / (UP_FOR - FADES_FROM)).clamp(0.0, 1.0);
-    (1.0 + 0.2 * jump, 1.0 - gone)
+    let glow = 1.0 - (t / GLOWS_FOR).clamp(0.0, 1.0);
+    (1.0 + 0.2 * jump, glow, 1.0 - gone)
 }
 
-/// One flash, `t` seconds in.
-fn paint(ui: &Ui, middle: egui::Pos2, icon: &egui::TextureHandle, t: f32) {
-    let (size, shows) = stage(t);
+/// One popup; without an icon, only its frame.
+fn paint(ui: &Ui, middle: egui::Pos2, icon: Option<&egui::TextureHandle>, t: f32, gone: f32) {
+    let (size, glow, shows) = stage(t, gone);
     let rect = Rect::from_center_size(middle, vec2(SIDE, SIDE) * size);
     // The glow, brightest at the start: rings that thin out.
     for ring in 1..=4 {
-        let faint = shows * 0.35 / ring as f32 * size;
+        let faint = glow * shows * 0.35 / ring as f32 * size;
         ui.painter().rect_stroke(
             rect.expand(ring as f32 * 1.2),
             4.0 + ring as f32,
@@ -447,7 +634,14 @@ fn paint(ui: &Ui, middle: egui::Pos2, icon: &egui::TextureHandle, t: f32) {
             egui::StrokeKind::Outside,
         );
     }
-    paint_icon(ui, rect, icon, Color32::WHITE.gamma_multiply(shows));
+    match icon {
+        Some(icon) => paint_icon(ui, rect, icon, Color32::WHITE.gamma_multiply(shows)),
+        None => {
+            _ = ui
+                .painter()
+                .rect_filled(rect, 3.0, Color32::from_rgb(12, 12, 14))
+        }
+    }
     ui.painter().rect_stroke(
         rect,
         3.0,
@@ -479,22 +673,46 @@ pub fn section(ui: &mut Ui, c: &mut Config, flash: &SkillFlash) {
     super::look::heading(ui, "Skill cooldowns");
     ui.checkbox(
         &mut c.skill_flash,
-        "Flash a skill at the cursor when its cooldown ends (new)",
+        "Show a skill at the cursor when its cooldown ends (new)",
     )
     .on_hover_text(
         "Still being tested. The app looks at the skill bar at the bottom right of the \
-         screen ten times a second, and shows a skill's icon beside the cursor for a \
-         moment when it can be used again. A skill with several uses flashes once all \
-         of them are back. Works with the mouse and keyboard skill bar, not a \
-         controller's.",
+         screen ten times a second, and shows a skill's icon beside the cursor when it can \
+         be used again. It fades after a few seconds, or goes as soon as you use the skill. A skill with several uses shows once all of \
+         them are back. Works with the mouse and keyboard skill bar, not a controller's.",
     );
     if !c.skill_flash {
         return;
     }
+    ui.horizontal(|ui| {
+        ui.label("It fades after");
+        ui.add(egui::Slider::new(&mut c.skill_flash_seconds, SKILL_FLASH_SECONDS).text("seconds"));
+        ui.label("or as soon as you use the skill.");
+    });
+    ui.label("Where it shows, from the tip of your cursor (move a slider to see it there):");
+    let far = -SKILL_FLASH_FAR..=SKILL_FLASH_FAR;
+    let across = egui::Slider::new(&mut c.skill_flash_x, far.clone()).text("to the right");
+    let across = ui.add(across).on_hover_text("Below 0, it is to the left.");
+    let down = egui::Slider::new(&mut c.skill_flash_y, far).text("down");
+    let down = ui
+        .add(down)
+        .on_hover_text("Below 0, it is above the cursor.");
+    let usual = (SKILL_FLASH_AT, SKILL_FLASH_AT);
+    let moved = (c.skill_flash_x, c.skill_flash_y) != usual;
+    let reset = ui.add_enabled(moved, egui::Button::new("Back to the usual place"));
+    if reset.clicked() {
+        (c.skill_flash_x, c.skill_flash_y) = usual;
+    }
+    if reset.clicked() || [&across, &down].iter().any(|r| r.dragged() || r.changed()) {
+        let at = (c.skill_flash_x, c.skill_flash_y);
+        *flash.example.lock().unwrap() = Some((at, Instant::now()));
+        ui.ctx().request_repaint_after(EXAMPLE_FOR);
+    }
+    ui.add_space(4.0);
     let icons: [_; SLOTS] =
         std::array::from_fn(|i| flash.drawn(ui.ctx(), i).map(|d| d.icon(ui.ctx())));
     ui.label(if icons.iter().any(Option::is_some) {
-        "Click a skill to turn its flash on or off. They are placed as on your skill bar."
+        "Click a skill to turn it on or off. They are placed as on your skill bar."
     } else {
         "Your skills show here once the app has seen your skill bar: save, then play for a \
          few seconds."
@@ -541,7 +759,7 @@ pub fn section(ui: &mut Ui, c: &mut Config, flash: &SkillFlash) {
                 c.skill_flash_skip.retain(|s| s != NAMES[i]);
             }
         }
-        let now = if on { "flashes" } else { "doesn't flash" };
+        let now = if on { "shows" } else { "doesn't show" };
         response.on_hover_text(format!("{}: {now}. Click to change it.", place(i)));
     }
 }
@@ -551,14 +769,110 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_flash_jumps_out_rests_and_fades_away() {
-        assert_eq!(stage(0.0), (1.2, 1.0));
-        assert_eq!(stage(0.3), (1.0, 1.0));
-        let (size, shows) = stage(0.6);
-        assert!(size == 1.0 && (0.4..0.6).contains(&shows), "{shows}");
-        assert_eq!(stage(UP_FOR), (1.0, 0.0));
+    fn a_popup_jumps_out_stays_and_fades_when_it_goes() {
+        assert_eq!(stage(0.0, 0.0), (1.2, 1.0, 1.0));
+        assert_eq!(stage(1.0, 0.0), (1.0, 0.0, 1.0));
+        assert_eq!(stage(5.0, 0.25), (1.0, 0.0, 0.75));
+        assert_eq!(stage(5.0, 1.0), (1.0, 0.0, 0.0));
         // Even at its biggest it stays in its own room, glow and all.
         const { assert!(SIDE * 1.2 / 2.0 + 4.0 * 1.2 + 1.5 <= CELL / 2.0) };
+    }
+
+    #[test]
+    fn popups_are_where_they_were_put_on_every_side_of_the_cursor() {
+        let room = win::Area {
+            left: 0,
+            top: 0,
+            right: 3840,
+            bottom: 2160,
+        };
+        for scale in [1.0, 1.5] {
+            for at in [(49, 49), (-120, 60), (200, -80), (-49, -49)] {
+                for popups in 1..=SLOTS {
+                    let window = Window(0);
+                    let follow = Follow {
+                        window,
+                        popups,
+                        at,
+                        scale,
+                    };
+                    // Where popup `i`'s middle comes to be on the screen.
+                    let middle = |i, cursor| {
+                        let corner = follow.beside(cursor, Some(room));
+                        let cell = cell(i, at);
+                        (
+                            corner.0 as f32 + cell.x * scale,
+                            corner.1 as f32 + cell.y * scale,
+                        )
+                    };
+                    let (x, y) = middle(0, (1900, 1000));
+                    let wanted = (1900.0 + at.0 as f32 * scale, 1000.0 + at.1 as f32 * scale);
+                    assert!(
+                        (x - wanted.0).abs() <= 1.0 && (y - wanted.1).abs() <= 1.0,
+                        "{at:?}, {popups} at {scale}: {x} {y}"
+                    );
+                    // And all of them on the screen, in every corner of it.
+                    for cursor in [(0, 0), (3839, 0), (0, 2159), (3839, 2159)] {
+                        for i in 0..popups {
+                            let (x, y) = middle(i, cursor);
+                            let half = CELL * scale / 2.0 - 1.0;
+                            assert!(x >= half && x <= 3840.0 - half, "{at:?} {cursor:?}: {x}");
+                            assert!(y >= half && y <= 2160.0 - half, "{at:?} {cursor:?}: {y}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_popup_goes_when_its_skill_is_used_or_its_time_is_up() {
+        let ctx = egui::Context::default();
+        let mut flash = SkillFlash::new(&ctx);
+        let mut config = Config {
+            skill_flash: true,
+            ..Config::default()
+        };
+        let skill = Skill {
+            art: None,
+            picture: Picture {
+                width: 1,
+                height: 1,
+                rgba: vec![255; 4],
+            },
+        };
+        let ready = |f: &SkillFlash, i| f.tell.tell(i, skill.clone(), Some(Instant::now()));
+        let going = |f: &SkillFlash| -> Vec<(usize, bool)> {
+            f.up.iter().map(|u| (u.slot, u.going.is_some())).collect()
+        };
+        ready(&flash, 1);
+        ready(&flash, 4);
+        flash.update(&ctx, &config);
+        flash.up[0].since -= Duration::from_secs(3);
+        flash.update(&ctx, &config);
+        assert_eq!(going(&flash), [(1, false), (4, false)]);
+        flash.tell.used(4);
+        flash.update(&ctx, &config);
+        assert_eq!(going(&flash), [(1, false), (4, true)]);
+        // Ready again before it was gone.
+        ready(&flash, 4);
+        flash.update(&ctx, &config);
+        assert_eq!(going(&flash), [(1, false), (4, false)]);
+        // Four seconds, until the player says otherwise.
+        flash.up[0].since -= Duration::from_secs(1);
+        flash.update(&ctx, &config);
+        assert_eq!(going(&flash), [(1, true), (4, false)]);
+        assert_eq!(flash.up[0].going.unwrap().1, FADES_FOR);
+        // Used while it fades: gone at once.
+        flash.tell.used(1);
+        flash.update(&ctx, &config);
+        assert_eq!(flash.up[0].going.unwrap().1, USED_FADES_FOR);
+        config.skill_flash_skip = vec![NAMES[4].into()];
+        flash.update(&ctx, &config);
+        assert_eq!(going(&flash), [(1, true)]);
+        config.skill_flash = false;
+        flash.update(&ctx, &config);
+        assert!(flash.up.is_empty());
     }
 
     #[test]
