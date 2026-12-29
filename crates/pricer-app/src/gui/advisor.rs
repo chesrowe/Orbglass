@@ -626,17 +626,17 @@ fn way_row(ui: &mut Ui, name: &str, tall: f32, add: impl FnOnce(&mut Ui)) -> egu
         v.widgets.noninteractive.bg_stroke,
         egui::StrokeKind::Inside,
     );
-    ui.scope_builder(
+    // Not a scope: that would put the next row under what is drawn in this
+    // one, which ends above the row's own edge, and the rows would overlap.
+    let mut inside = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(rect.shrink2(vec2(8.0, 4.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            // Text that can be selected takes the click meant for the row:
-            // clicking "costs" did nothing.
-            ui.style_mut().interaction.selectable_labels = false;
-            add(ui);
-        },
     );
+    // Text that can be selected takes the click meant for the row: clicking
+    // "costs" did nothing.
+    inside.style_mut().interaction.selectable_labels = false;
+    add(&mut inside);
     response
 }
 
