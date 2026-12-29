@@ -39,7 +39,9 @@
 //! - the panel and the Settings window draw (not a blank window);
 //! - a first start with no config opens the Settings;
 //! - a skill whose cooldown ends on the stand-in's skill bar flashes at the
-//!   cursor, once, without taking the foreground or a click, and goes.
+//!   cursor, once, without taking the foreground or a click, and goes;
+//! - the Runeshape Combinations page in the stand-in (Ches's screenshot) gets
+//!   its prices beside it by themselves, and they go when it closes.
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
@@ -70,10 +72,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
     FindWindowW, GWLP_USERDATA, GetClientRect, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MSG, RegisterClassW,
-    SW_SHOW, SWP_NOZORDER, SetCursorPos, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_KEYDOWN, WM_SYSKEYDOWN, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW, WindowFromPoint,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MINMAXINFO, MSG,
+    RegisterClassW, SW_SHOW, SWP_NOZORDER, SetCursorPos, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WM_GETMINMAXINFO, WM_KEYDOWN,
+    WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW, WindowFromPoint,
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
@@ -106,6 +108,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             {
                 set_clipboard(Some(hwnd), &text, None);
             }
+            return LRESULT(0);
+        }
+        // Windows keeps a window to the screen's size, and GitHub's is
+        // smaller than any game's: the last check needs a taller one.
+        if msg == WM_GETMINMAXINFO {
+            DefWindowProcW(hwnd, msg, wp, lp);
+            (*(lp.0 as *mut MINMAXINFO)).ptMaxTrackSize = POINT { x: 4000, y: 4000 };
             return LRESULT(0);
         }
         DefWindowProcW(hwnd, msg, wp, lp)
@@ -470,35 +479,82 @@ fn draw_bar(hwnd: HWND, turn: f64) {
                 (v << 16) | ((v * 3 / 4) << 8) | (v / 2)
             })
             .collect();
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: icon.width,
-                biHeight: -icon.width,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
+        draw(hwnd, (bar.x + icon.x, bar.y + icon.y), icon.width, &pixels);
+    }
+}
+
+/// Draws `pixels`, rows of `width`, in the window from `at`.
+fn draw(hwnd: HWND, at: (i32, i32), width: i32, pixels: &[u32]) {
+    let height = pixels.len() as i32 / width;
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
             ..Default::default()
-        };
+        },
+        ..Default::default()
+    };
+    // SAFETY: a window of this test's; the pixels outlive the call that
+    // reads them, and are as many as `info` says.
+    unsafe {
         let dc = GetDC(Some(hwnd));
         SetDIBitsToDevice(
             dc,
-            bar.x + icon.x,
-            bar.y + icon.y,
-            icon.width as u32,
-            icon.width as u32,
+            at.0,
+            at.1,
+            width as u32,
+            height as u32,
             0,
             0,
             0,
-            icon.width as u32,
+            height as u32,
             pixels.as_ptr().cast(),
             &info,
             DIB_RGB_COLORS,
         );
         ReleaseDC(Some(hwnd), dc);
     }
+}
+
+/// The Runeshape page of a 4K screenshot (`fixtures/rune_page`), at half its
+/// size, as a 1080p screen shows it: its width, and its pixels.
+fn rune_page() -> (i32, Vec<u32>) {
+    let png = include_bytes!("../../../fixtures/rune_page/ten-4k.png");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&png[..]))
+        .read_info()
+        .unwrap();
+    let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut rgb).unwrap();
+    let (width, height) = (info.width as usize, info.height as usize);
+    let at = |x: usize, y: usize, c: usize| u32::from(rgb[(y * width + x) * 3 + c]);
+    let mut half = Vec::new();
+    for y in (0..height).step_by(2) {
+        for x in (0..width).step_by(2) {
+            let mix =
+                |c| (at(x, y, c) + at(x + 1, y, c) + at(x, y + 1, c) + at(x + 1, y + 1, c)) / 4;
+            half.push((mix(0) << 16) | (mix(1) << 8) | mix(2));
+        }
+    }
+    (width as i32 / 2, half)
+}
+
+/// Keeps a picture of the screen in `r`, to be looked at: CI hands it out.
+fn keep_picture(r: RECT, name: &str) {
+    let pixels = screen_in(r);
+    let rgb: Vec<u8> = pixels
+        .iter()
+        .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
+        .collect();
+    let dir = repo().join("target/standin-pictures");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::File::create(dir.join(name)).unwrap();
+    let mut png = png::Encoder::new(file, (r.right - r.left) as u32, (r.bottom - r.top) as u32);
+    png.set_color(png::ColorType::Rgb);
+    png.write_header().unwrap().write_image_data(&rgb).unwrap();
 }
 
 /// A monitor's work area other than the main one's, if there is one; else the main one's.
@@ -1251,6 +1307,111 @@ fn the_overlay_against_a_stand_in_game() {
         gone && used.elapsed() < Duration::from_millis(1500),
         format!("it goes when the skill is used ({:?})", used.elapsed()),
     );
+    drop(app);
+
+    // 12. The Runeshape Combinations page opens (Ches, 2026-12-29), in a game
+    // as tall as a 1080p screen: its lower part is off this one.
+    let runes = tempfile::tempdir().unwrap();
+    let r = runes.path();
+    std::fs::write(
+        r.join("config.toml"),
+        format!(
+            "contact_email = \"tester@example.com\"\nleague = \"Standard\"\n\
+             window_title = \"{GAME_TITLE}\"\nmenu_button = false\nboss_timer_button = false\n\
+             game_look = false\ngame_dir = {:?}\nrune_page = true\n",
+            r.join("no-game").display().to_string(),
+        ),
+    )
+    .unwrap();
+    std::fs::write(client_log(r), "").unwrap();
+    let app = overlay(r, &url);
+    let pid = app.0.id();
+    check(
+        wait_log(r, "Orbglass is running", 1, Duration::from_secs(30)),
+        "the overlay for the Runeshape page started".into(),
+    );
+    let [left, top, right, bottom] = frame_of(game);
+    // SAFETY: this test's own window.
+    unsafe {
+        SetWindowPos(
+            game,
+            None,
+            area.left,
+            area.top,
+            900 + left + right,
+            1080 + top + bottom,
+            SWP_NOZORDER,
+        )
+        .unwrap();
+    }
+    let inside = {
+        let mut inside = RECT::default();
+        // SAFETY: a valid out-pointer.
+        unsafe { GetClientRect(game, &mut inside).unwrap() };
+        inside.bottom
+    };
+    check(inside == 1080, format!("the game is 1080 high: {inside}"));
+    check(bring(game), "the game in front for the page".into());
+    let prices = || {
+        windows_of(pid)
+            .into_iter()
+            .find(|(_, t, v)| t == "Orbglass reward prices" && *v)
+            .map(|(h, ..)| h)
+    };
+    std::thread::sleep(Duration::from_secs(2));
+    check(prices().is_none(), "no page, no prices".into());
+    let (width, page) = rune_page();
+    draw(game, (0, 0), width, &page);
+    let opened = Instant::now();
+    check(
+        wait_for(Duration::from_secs(10), || prices().is_some()),
+        format!("the page's prices come up ({:?})", opened.elapsed()),
+    );
+    check(
+        wait_log(r, "Some(\"Rain of Blades\")", 1, Duration::from_secs(1)),
+        "its rewards were read".into(),
+    );
+    // The gems are looked up one by one, at once from the stand-in.
+    std::thread::sleep(Duration::from_secs(8));
+    if let Some(up) = prices() {
+        let mut at = RECT::default();
+        // SAFETY: a valid out-pointer and plain queries.
+        let (front, under) = unsafe {
+            let _ = GetWindowRect(up, &mut at);
+            let on = POINT {
+                x: (at.left + at.right) / 2,
+                y: at.top + 40,
+            };
+            (GetForegroundWindow(), WindowFromPoint(on))
+        };
+        // Right of the rows, which end at 543 there.
+        let x = at.left - area.left - left;
+        check(
+            (543..560).contains(&x) && at.top > area.top + top,
+            format!("the prices are beside the rows: {at:?}"),
+        );
+        let n = colours(up);
+        check(n > 20, format!("the prices draw ({n} colours)"));
+        check(front == game, "the game keeps the foreground".into());
+        check(under != up, "a click there goes through the prices".into());
+        let shown = RECT {
+            left: area.left + left,
+            top: area.top + top,
+            right: area.left + left + 700,
+            bottom: area.top + top + 640,
+        };
+        keep_picture(shown, "rune-page.png");
+    }
+    // Closed.
+    let blank = vec![0; page.len()];
+    draw(game, (0, 0), width, &blank);
+    let closed = Instant::now();
+    let gone = wait_for(Duration::from_secs(3), || prices().is_none());
+    check(
+        gone && closed.elapsed() < Duration::from_millis(1500),
+        format!("they go with the page ({:?})", closed.elapsed()),
+    );
+    println!("{}", log(r));
     drop(app);
 
     assert!(

@@ -540,6 +540,8 @@ fn in_game(ui: &mut egui::Ui, c: &mut Config, flash: &SkillFlash) {
 
     super::skill_flash::section(ui, c, flash);
 
+    super::rune_page::section(ui, &mut c.rune_page);
+
     super::look::heading(ui, "Death journal");
     ui.checkbox(
         &mut c.death_pictures,

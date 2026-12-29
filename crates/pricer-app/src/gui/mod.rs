@@ -54,6 +54,7 @@ mod pob_config;
 mod preview;
 mod road;
 mod rotation;
+mod rune_page;
 pub(crate) mod session;
 mod settings;
 mod sheet;
@@ -488,6 +489,7 @@ struct App {
     boss_timer: boss_timer::BossTimer,
     boss_button: Floating,
     skill_flash: skill_flash::SkillFlash,
+    rune_page: rune_page::RunePage,
     timer_key: Option<HotKey>,
     timer_key_for: Option<String>,
     /// The menu's list is open.
@@ -771,6 +773,7 @@ impl App {
             boss_timer: boss_timer::BossTimer::new(&ctx, &cache_dir, !read_only),
             boss_button: Floating::default(),
             skill_flash: skill_flash::SkillFlash::new(&ctx),
+            rune_page: rune_page::RunePage::new(&ctx),
             timer_key: None,
             timer_key_for: None,
             menu_open: false,
@@ -863,6 +866,7 @@ impl App {
         // Not in a scripted run: there is no game there to look at.
         boss_timer::watch(app.boss_timer.teller());
         skill_flash::watch(app.skill_flash.teller(), cache_dir);
+        rune_page::watch(app.rune_page.teller());
         app.register_hotkey(&config.hotkey);
         // Get Path of Building started and the build loaded now, so the
         // first price check doesn't wait for it.
@@ -3254,6 +3258,7 @@ impl eframe::App for App {
         self.show_deaths(&ctx);
         self.show_boss_timer(&ctx);
         self.show_skill_flash(&ctx);
+        self.show_rune_page(&ctx);
         self.show_road(&ctx);
         self.show_loot_filter(&ctx);
         self.show_trader(&ctx);

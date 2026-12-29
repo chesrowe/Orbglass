@@ -1,0 +1,16 @@
+# The Runeshape Combinations page
+
+All three are **recorded**: the game's own page (1.0.1), cut from screenshots
+of a 3840x2160 screen that Ches shared, each put back where the page is on
+that screen. Everything else is black, so the pictures are smaller.
+
+- `two-4k.png` (2026-12-29): two tall rows, "1x Vorana's Saga" and "3x Greater
+  Exalted Orb".
+- `ten-4k.png` (2026-12-22): ten short rows, a Verisium Pile and nine
+  Kalguuran gems.
+- `sagas-4k.png` (2026-12-24): four Sagas. The screenshot had the page's title
+  cut off, so the title is `two-4k.png`'s.
+
+`recap.rs` reads them with Windows' text reading, whole and shrunk to what
+1440p and 1080p screens show, and `tests/standin_game.rs` shows one to the
+real overlay.

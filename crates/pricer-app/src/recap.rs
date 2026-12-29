@@ -213,6 +213,32 @@ pub fn list_boss_dead(picture: &Picture) -> bool {
     pricer_core::boss_watch::boss_dead(&objectives(picture))
 }
 
+/// The rewards of the game's Runeshape Combinations page in `list`, the part
+/// of a screen `height` pixels high that `pricer_core::rune_page::list_spot`
+/// is.
+#[cfg(windows)]
+pub fn page_rewards(list: &Picture, height: i32) -> Vec<pricer_core::rune_page::Reward> {
+    let Some(reader) = reader() else {
+        return Vec::new();
+    };
+    let by = if height < SMALL as i32 { 2.0 } else { 1.0 };
+    let lines = text(&reader, list, by);
+    tracing::debug!(?lines, "the Runeshape page's list");
+    pricer_core::rune_page::rewards(&lines, height)
+}
+
+/// What the overlay makes of the Runeshape page in a picture of a screen
+/// `height` pixels high, or of its top left: `None` when it isn't open.
+#[cfg(windows)]
+pub fn rune_page(screen: &Picture, height: i32) -> Option<Vec<pricer_core::rune_page::Reward>> {
+    use pricer_core::rune_page::{is_open, list_spot, title_spot};
+    let title = cut_spot(screen, title_spot(height))?;
+    if !is_open(title.width as usize, &title.rgba) {
+        return None;
+    }
+    Some(page_rewards(&cut_spot(screen, list_spot(height))?, height))
+}
+
 /// The name on a boss's bar, as text; empty when it can't be read.
 #[cfg(windows)]
 pub fn bar_name(name: &pricer_core::boss_watch::Name) -> String {
@@ -627,6 +653,79 @@ mod tests {
             assert_eq!(seen.2, Who::Other, "{seen:?} at {by}");
             let seen = read(done, by);
             assert_eq!((seen.1.as_deref(), seen.2), (None, Who::Unknown), "at {by}");
+        }
+    }
+
+    /// The Runeshape page in Ches's own screenshots, at the sizes a 4K, a
+    /// 1440p and a 1080p screen show it.
+    #[cfg(windows)]
+    #[test]
+    fn the_runeshape_pages_rewards_are_read_at_every_size() {
+        let two: &[u8] = include_bytes!("../../../fixtures/rune_page/two-4k.png");
+        let ten: &[u8] = include_bytes!("../../../fixtures/rune_page/ten-4k.png");
+        let sagas: &[u8] = include_bytes!("../../../fixtures/rune_page/sagas-4k.png");
+        let pages: [(&[u8], &[Option<&str>]); 3] = [
+            (
+                two,
+                &[Some("Vorana's Saga"), Some("3x Greater Exalted Orb")],
+            ),
+            (
+                ten,
+                &[
+                    None, // Verisium Pile
+                    Some("Rain of Blades"),
+                    Some("Runic Infusion"),
+                    Some("Runic Extraction"),
+                    Some("Fist Of Kalguur"),
+                    Some("Wardbound Minions"),
+                    Some("Voltaic Barrier"),
+                    Some("Hollow Shell"),
+                    Some("Explosive Transmutation"),
+                    Some("Animus Splinters"),
+                ],
+            ),
+            (
+                sagas,
+                &[
+                    Some("Olroth's Saga"),
+                    Some("Vorana's Saga"),
+                    Some("Uhtred's Saga"),
+                    Some("Medved's Saga"),
+                ],
+            ),
+        ];
+        for (png, names) in pages {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let whole = Picture {
+                width,
+                height,
+                rgba,
+            };
+            for by in [1.0, 0.6667, 0.5] {
+                let high = (2160.0_f32 * by).round() as i32;
+                let found = rune_page(&whole.scaled(by), high)
+                    .unwrap_or_else(|| panic!("the page isn't seen at {by}"));
+                let read: Vec<_> = found.iter().map(|r| r.name.as_deref()).collect();
+                assert_eq!(read, names, "at {by}");
+            }
+        }
+    }
+
+    /// Another panel at the left of the screen isn't it.
+    #[cfg(windows)]
+    #[test]
+    fn no_other_picture_is_taken_for_the_runeshape_page() {
+        for png in [
+            &include_bytes!("../../../fixtures/recap/summary-4k.png")[..],
+            &include_bytes!("../../../fixtures/boss_watch/drawn-1440p.png")[..],
+        ] {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let picture = Picture {
+                width,
+                height,
+                rgba,
+            };
+            assert_eq!(rune_page(&picture, height as i32), None);
         }
     }
 

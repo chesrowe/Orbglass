@@ -2825,7 +2825,9 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     // What an installed update would wait for before it restarts the app.
     // Put in afterwards: `json!` takes only so many lines in one go.
     state["skill_flash"] = app.skill_flash.state();
+    state["rune_page"] = app.rune_page.state();
     let c = app.config();
+    state["config"]["rune_page"] = c.rune_page.into();
     for (key, value) in [
         ("skill_flash_seconds", i64::from(c.skill_flash_seconds)),
         ("skill_flash_x", c.skill_flash_x.into()),

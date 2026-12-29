@@ -178,6 +178,8 @@ crates/
                                        many were traded, by day (poe.ninja's page of it)
     runeshape.rs                       the Market's Runeshape Rewards: every reward of the game's
                                        page, its poe.ninja category, stacks priced whole
+    rune_page.rs                       that page on the screen: whether it is open (its title's art), and
+                                       its rewards from the words read off it
     kalguuran.rs                       the Market's Kalguuran gems: the search, the price, which is
                                        due, the kept scan (gui/gem_scan.rs looks one up a minute)
     alerts.rs                          price-move alerts on favourites
@@ -372,7 +374,8 @@ crates/
                                        `boss-times --picture`
     recap.rs                           a picture of the screen (GDI) and Windows' own text reading
                                        (Windows.Media.Ocr) of the game's Death Summary in it,
-                                       and of a boss's bar and "Map Completed"
+                                       and of a boss's bar and "Map Completed", and of the
+                                       Runeshape page's rewards; `rune-page --picture`
     pob.rs                             the PoB build in use: found, read again when saved; `pob`,
                                        `pob-edit` (edits, undo, save: Calc::edit/undo/save)
     pob_copy.rs                        the app's own PoB copy (cache pob/<version>): fetched,
@@ -498,6 +501,7 @@ crates/
                                        with the hourglass over the game), story.rs: Story (the
                                        season on one page); skill_flash.rs: skills flashing at
                                        the cursor when ready, and their part of the Settings;
+                                       rune_page.rs: prices beside the game's Runeshape page;
                                        campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
                                        filter, a tab of the Settings (loot_looks.rs: its Looks and
@@ -521,6 +525,7 @@ fixtures/items/   item texts copied from the game (EE2's, plus a few hand-writte
 fixtures/http/    poe.ninja answers (recorded), trade and GitHub answers (hand-written)
 fixtures/http/lists/ the trade site's own mod and currency lists (recorded, whole), for the harness
 fixtures/neversink/ NeverSink's Strict filter (recorded, MIT, its LICENSE beside it)
+fixtures/rune_page/ the game's Runeshape page, from Ches's screenshots (recorded)
 fixtures/boss_watch/ a boss's bar and the "Map Completed" notice (drawn)
 fixtures/recap/   the game's Death Summary, cut from Ches's screenshot (recorded)
 fixtures/pob/     a Path of Building build and a GGG character answer (hand-written),

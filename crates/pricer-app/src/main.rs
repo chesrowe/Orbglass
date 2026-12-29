@@ -1314,6 +1314,18 @@ enum Command {
         #[arg(long, value_name = "PIXELS")]
         height: i32,
     },
+    /// What the overlay reads off the game's Runeshape Combinations page in a
+    /// screenshot, as JSON: each reward by its name in the Market's
+    /// Runeshape Rewards tab (null: it has no price there) and how far down
+    /// it is; null if the page isn't open (Windows only).
+    RunePage {
+        /// A picture (PNG) of the whole screen, or of its top left.
+        #[arg(long, value_name = "PNG")]
+        picture: PathBuf,
+        /// The whole screen's height, if the picture is a part of it.
+        #[arg(long, value_name = "PIXELS")]
+        height: Option<i32>,
+    },
     /// The map tracker as JSON: a character's maps, newest first (time,
     /// deaths, experience, the waystone's mods where known), and the
     /// averages by map and by waystone mod. Reads the game's log and what
@@ -2549,6 +2561,24 @@ fn run(cli: Cli) -> Result<ExitCode> {
         #[cfg(not(windows))]
         Some(Command::SkillFlash { pictures, height }) => {
             anyhow::bail!("{} ({height}): only on Windows", pictures.display())
+        }
+        #[cfg(windows)]
+        Some(Command::RunePage { picture, height }) => {
+            let png = std::fs::read(&picture)
+                .with_context(|| format!("reading {}", picture.display()))?;
+            let ([width, high], rgba) = gui::png_rgba(&png).map_err(anyhow::Error::msg)?;
+            let screen = recap::Picture {
+                width,
+                height: high,
+                rgba,
+            };
+            let rewards = recap::rune_page(&screen, height.unwrap_or(high as i32));
+            println!("{}", serde_json::to_string_pretty(&rewards)?);
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(not(windows))]
+        Some(Command::RunePage { picture, .. }) => {
+            anyhow::bail!("{}: only on Windows", picture.display())
         }
         Some(Command::Maps { file, character }) => {
             let config = load_config(&config_path)?.config;

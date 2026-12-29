@@ -586,6 +586,18 @@ says how old it is ("17h old"). A price is the cheapest instant buyout's, at any
 is greyed when few are on sale or the next one asks far more, so it may be
 off. Prices are kept between runs.
 
+**On the game's own page:** with Settings > In game, "Show prices on the
+Runeshape Combinations page (new)" on (`rune_page`, off to start with; new,
+and still being tested), you needn't open the Market for these. Open the page
+in the game and each reward's price shows beside it within a second, the most
+valuable marked "best". A grey price may be off, as in the Market, and "no
+price" is a random unique, a Verisium Pile or anything else the tab has no
+price for. The prices go when you close the page, and clicks go through them.
+The first time, a gem may say "no price" until its turn to be looked up comes
+(above). The app looks for the page at the left of the screen five times a
+second while the game is in front, and keeps no picture. The game has to be in
+English.
+
 **Search:** the box under the tabs searches every tab at once: type part of
 a name ("omen", "rune") and the rows of every tab that hold it are listed,
 each with the tab it is on, then any recent checks that match. Tabs not
@@ -2819,6 +2831,7 @@ key (`alert_move_pct: invalid type …`).
 | `skill_flash_skip` | `[]` | Skills that don't flash, by their place on the bar (`top 1` to `top 3`, `lower 1` to `lower 5`); click them in Settings > In game |
 | `skill_flash_seconds` | `4` | How long a skill shows before it fades, 1 to 15 seconds; using it takes it away sooner |
 | `skill_flash_x`, `skill_flash_y` | `49` | Where it shows, from the cursor's tip: to the right and down; negative: to the left and up |
+| `rune_page` | `false` | Show each reward's price beside the game's Runeshape Combinations page, by looking for the page on the screen |
 | `menu_button` | `true` | Show the menu button, which opens the app's windows |
 | `game_look` | `true` | Draw the panel with the game's fonts and tooltip frames (read from its files) |
 | `ui_scale_pct` | `100` | How big the panel, the Settings, the Market (and its button) and the crafting window are drawn, 50 to 300 percent; "Size on screen" in Settings |

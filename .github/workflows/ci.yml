@@ -196,6 +196,15 @@ jobs:
            7z x -omesa "$file" x64/opengl32.dll x64/libgallium_wgl.dll > /dev/null)
           cp "$RUNNER_TEMP"/mesa/x64/*.dll target/debug/
           cargo test -p pricer-app --test standin_game -- --ignored --nocapture
+      # How the prices beside the game's page look, for a person to see.
+      - name: Hand out the overlay's pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: standin-pictures
+          path: target/standin-pictures
+          if-no-files-found: ignore
+          retention-days: 7
       # It puts its own process in a job, so it can't share one with other
       # tests.
       - name: A long search outlives what started it

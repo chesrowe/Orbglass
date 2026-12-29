@@ -1464,6 +1464,15 @@ Its list is a tab of Progress, beside the Road to 100.
       in the Settings shows an example beside the cursor. Clicks go through
       the flash, and the game's frame rate is as before. The log has no "a
       look at the skill bar is slow".
+- [ ] Prices on the Runeshape page (2026-12-29): with "Show prices on the
+      Runeshape Combinations page (new)" on, open the page at a remnant in a
+      map: a price stands beside each reward, level with its name, and they
+      are the Market's (Runeshape Rewards). Scrolling a long list moves them
+      along, another remnant's page gets its own, and they go with the page.
+      A reward's tooltip can still be read, and the game's frame rate is as
+      before. Partly automated: the reading (three real screenshots) and the
+      overlay over a stand-in game (`tests/standin_game.rs`). Not: HDR, a
+      screen that isn't 16:9, a scrolled list.
 - [ ] The boss timer by itself (2026-12-26): with "Boss timer runs
       by itself (new)" on, a map boss's fight starts at the first hit (not
       while it talks) and stops at the kill, and is listed once "Map

@@ -1,0 +1,17 @@
+{
+  "about": "Prices on the game's Runeshape Combinations page (Ches, 2026-12-29): off at first, with nothing looked for; ticked in Settings > In game and saved, the page is looked for. (What it reads and draws is checked by recap.rs's tests and tests/standin_game.rs.)",
+  "steps": [
+    "settings",
+    {"wait": "ready"},
+    {"click": "In game"},
+    {"expect_state": {"path": "/rune_page/watching", "equals": false}},
+    {"click": "Show prices on the Runeshape Combinations page (new)"},
+    {"shot": "rune-page-on.png"},
+    {"expect_state": {"path": "/rune_page/watching", "equals": false}},
+    {"click": "Save"},
+    {"expect_state": {"path": "/settings/status", "contains": "Saved."}},
+    {"expect_state": {"path": "/config/rune_page", "equals": true}},
+    {"expect_state": {"path": "/rune_page/watching", "equals": true}},
+    {"expect_state": {"path": "/rune_page/rewards", "equals": null}}
+  ]
+}

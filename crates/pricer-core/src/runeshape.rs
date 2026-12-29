@@ -220,6 +220,43 @@ const GROUPS: &[Group] = &[
     },
 ];
 
+/// A reward as the page can list it, for reading the page itself
+/// ([`crate::rune_page`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    pub name: String,
+    /// How many of it the page's combinations give.
+    pub amounts: &'static [u32],
+    /// For a Kalguuran gem: whether it is a support, which the page says.
+    pub support: Option<bool>,
+}
+
+/// Every reward the page can list that has a name to price it by.
+pub fn listed() -> Vec<Listed> {
+    let items = GROUPS.iter().flat_map(|g| {
+        g.names.iter().map(|name| Listed {
+            name: (*name).to_owned(),
+            amounts: g.amounts,
+            support: None,
+        })
+    });
+    let gems = kalguuran::names().into_iter().map(|name| Listed {
+        support: Some(kalguuran::is_support(&name)),
+        name,
+        amounts: &[1],
+    });
+    items.chain(gems).collect()
+}
+
+/// What the tab's row for `amount` of `name` is called.
+pub fn row_name(name: &str, amount: u32) -> String {
+    if amount > 1 {
+        format!("{amount}x {name}")
+    } else {
+        name.to_owned()
+    }
+}
+
 /// The poe.ninja categories the tab needs, once each (the gems' own,
 /// [`kalguuran::NINJA_KIND`], aside).
 pub fn ninja_kinds() -> Vec<&'static str> {
@@ -320,7 +357,7 @@ fn reward(line: &Row, amount: u32, rates: &Rates, display: &str) -> Option<Row> 
         let value = rates.to_primary(divines, "divine")?;
         // An id of its own: three Chaos Orbs are starred apart from ten.
         row.id = format!("{}-x{amount}", line.id);
-        row.name = format!("{amount}x {}", line.name);
+        row.name = row_name(&line.name, amount);
         row.price = rates.show(value, display)?;
         row.divines = Some(divines);
         row.value = rates.from_primary(value, display);
