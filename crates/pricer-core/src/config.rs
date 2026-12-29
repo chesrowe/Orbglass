@@ -321,6 +321,9 @@ pub struct Config {
     /// Install newer releases from GitHub by itself: looked for at start
     /// and every 30 minutes, and the app restarts into one when idle.
     pub auto_update: bool,
+    /// Say over the game, in town, that a newer version is out: ready to
+    /// restart into with `auto_update` on, to install with it off.
+    pub update_alert: bool,
 }
 
 impl Default for Config {
@@ -492,6 +495,7 @@ impl Default for Config {
             // Of no well-known program's.
             phone_port: 8471,
             auto_update: true,
+            update_alert: true,
         }
     }
 }
@@ -984,6 +988,10 @@ const KEYS: &[(&str, &str)] = &[
     ),
     ("phone_port", "the phone page's port"),
     ("auto_update", "install new releases from GitHub by itself"),
+    (
+        "update_alert",
+        "a note in town when a new version is out (once each version)",
+    ),
     (
         "waystone_avoid",
         "waystone mods marked red (click a mark in the panel)",
@@ -1535,6 +1543,7 @@ mod tests {
             phone_page: true,
             phone_port: 9000,
             auto_update: false,
+            update_alert: false,
         };
         assert_eq!(Config::from_toml(&config.to_toml()).unwrap().config, config);
     }

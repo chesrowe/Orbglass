@@ -174,8 +174,14 @@ pub enum ToUi {
     /// A newer release was installed over the program; it runs from the
     /// next start. `asked`: the user pressed "Update now".
     Installed {
-        version: String,
+        release: pricer_core::update::Release,
         asked: bool,
+    },
+    /// A newer release is out and wasn't installed: nobody asked for that,
+    /// or it `failed` (why).
+    NewVersion {
+        release: pricer_core::update::Release,
+        failed: Option<String>,
     },
     /// "Update now" failed: why.
     InstallFailed(String),
@@ -1034,7 +1040,7 @@ impl Worker {
                 match crate::self_update::download_and_install(&contact_email, &release, exe).await
                 {
                     Ok(()) => ToUi::Installed {
-                        version: release.tag_name,
+                        release,
                         asked: true,
                     },
                     Err(e) => ToUi::InstallFailed(e.to_string()),
@@ -1108,46 +1114,59 @@ impl Worker {
     }
 
     /// Looks for a newer release a minute after start and then every
-    /// [`CHECK_EVERY`](crate::self_update::CHECK_EVERY), and installs it
-    /// over `exe`, while `settings()` (the contact email, and whether
-    /// `auto_update` is on) allow. Ends once one is installed, or one
-    /// couldn't be (it would only be downloaded again).
-    pub fn auto_update(
+    /// [`CHECK_EVERY`](crate::self_update::CHECK_EVERY), while `settings()`
+    /// (the contact email, and what is wanted of one) allow; what is done
+    /// with it is [`what_next`](crate::self_update::what_next)'s. `exe`: the
+    /// program to replace, none for a developer's build. Ends once one is
+    /// installed, or one couldn't be (it would only be downloaded again).
+    pub fn watch_releases(
         self: &Arc<Self>,
-        settings: impl Fn() -> (String, bool) + Send + 'static,
-        exe: PathBuf,
+        settings: impl Fn() -> (String, crate::self_update::Wanted) + Send + Sync + 'static,
+        exe: Option<PathBuf>,
     ) {
+        use crate::self_update::Next;
         let worker = Arc::clone(self);
+        let settings = Arc::new(settings);
+        let asked = Arc::clone(&settings);
+        let can_install = exe.is_some();
         // The schedule (and why it can't spin) is `every_while_allowed`'s.
         self.runtime.spawn(crate::self_update::every_while_allowed(
             std::time::Duration::from_secs(60),
             crate::self_update::CHECK_EVERY,
-            settings,
+            move || {
+                let (contact, wanted) = asked();
+                (contact, wanted.anything(can_install))
+            },
             move |contact| {
                 let worker = Arc::clone(&worker);
                 let exe = exe.clone();
+                let (_, wanted) = settings();
                 async move {
-                    let release = match pricer_net::update::latest(
-                        &contact,
-                        pricer_net::update::API_URL,
-                    )
-                    .await
-                    {
-                        Ok(Some(r))
-                            if pricer_core::update::is_newer(&r.tag_name, pricer_net::VERSION) =>
-                        {
-                            r
-                        }
-                        Ok(_) => return true,
+                    let url = crate::self_update::github_url();
+                    let latest = match pricer_net::update::latest(&contact, &url).await {
+                        Ok(latest) => latest,
                         Err(e) => {
                             tracing::warn!(error = %e, "update check failed");
                             return true;
                         }
                     };
-                    if pricer_core::update::exe_asset(&release).is_none() {
-                        tracing::info!(version = %release.tag_name, "a newer release has no program to install");
-                        return true;
-                    }
+                    let next = crate::self_update::what_next(
+                        latest,
+                        pricer_net::VERSION,
+                        wanted,
+                        exe,
+                    );
+                    let (release, exe) = match next {
+                        Next::Nothing => return true,
+                        Next::Tell(release) => {
+                            worker.send(ToUi::NewVersion {
+                                release,
+                                failed: None,
+                            });
+                            return true;
+                        }
+                        Next::Install(release, exe) => (release, exe),
+                    };
                     let tried =
                         crate::self_update::download_and_install(&contact, &release, exe).await;
                     let go_on = crate::self_update::looks_on(&tried);
@@ -1155,11 +1174,22 @@ impl Worker {
                         Ok(()) => {
                             tracing::info!(version = %release.tag_name, "update installed; restarting when idle");
                             worker.send(ToUi::Installed {
-                                version: release.tag_name,
+                                release,
                                 asked: false,
                             });
                         }
-                        Err(e) => tracing::warn!(error = %e, version = %release.tag_name, "update not installed"),
+                        Err(e) => {
+                            tracing::warn!(error = %e, version = %release.tag_name, "update not installed");
+                            // A download that broke off is tried again by
+                            // itself. This one isn't, and without a word the
+                            // player would stay on the old version for good.
+                            if !go_on {
+                                worker.send(ToUi::NewVersion {
+                                    release,
+                                    failed: Some(e.to_string()),
+                                });
+                            }
+                        }
                     }
                     go_on
                 }

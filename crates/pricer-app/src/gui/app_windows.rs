@@ -189,8 +189,8 @@ impl App {
     }
 
     /// The upgrade watch: its settings kept, a look started when one is due
-    /// and taken in when it ends, and its note over the game. Its strip is
-    /// drawn by the Trader's window.
+    /// and taken in when it ends. Its strip is drawn by the Trader's window,
+    /// its alert by [`Self::show_alerts`].
     pub(super) fn show_upgrades(&mut self, ctx: &egui::Context) {
         if let Some(settings) = self.upgrades.take_changed() {
             self.change_config("the upgrade watch", |c| settings.put_in(c));
@@ -226,54 +226,11 @@ impl App {
         if let Some(wake) = self.upgrades.wake() {
             ctx.request_repaint_after(wake);
         }
-        self.show_upgrade_note(ctx, &config, scripted);
-    }
-
-    /// The upgrade watch's note, in town or a hideout. (With no log to tell
-    /// where the player is, at once: better than never.)
-    fn show_upgrade_note(&mut self, ctx: &egui::Context, config: &Config, scripted: bool) {
-        let mut press = self.upgrades.take_press();
-        let in_front = scripted || self.shared.game_in_front.load(Ordering::Relaxed);
-        let free = in_front
-            && self.open.is_none()
-            && !self.deaths.noting()
-            && !self.market.flips.has_note()
-            && !self.build_win.history.patch.has_note()
-            && !self.trader.open
-            && self.road.resting() != Some(false);
-        let noting = self.upgrades.noting(free);
-        let in_panel = matches!(&self.open, Some(o) if matches!(o.content, Content::UpgradeNote));
-        if !noting {
-            if in_panel {
-                self.open = None;
-            }
-            return;
-        }
-        if scripted {
-            if self.open.is_none() {
-                let anchor = Anchor {
-                    area: win::work_area_at(0, 0),
-                };
-                self.open = Some(Open::new(0, None, Content::UpgradeNote, anchor));
-            }
-        } else if in_front {
-            press =
-                upgrade_watch::note_window(ctx, &mut self.upgrades, &config.window_title).or(press);
-        }
-        let Some(press) = press else { return };
-        self.upgrades.close_note();
-        if press == upgrade_watch::Press::Open {
-            // As from the menu: a harness run shows the window in the
-            // panel the note was in, which so mustn't close first.
-            self.show_entry(menu::Entry::Trader);
-        } else if in_panel {
-            self.open = None;
-        }
     }
 
     /// The flip finder: its settings kept, a look sent when one is due, the
-    /// currency list while it is on screen, and its note over the game. Its
-    /// tab is drawn by the Market's window.
+    /// currency list while it is on screen. Its tab is drawn by the Market's
+    /// window, its alert by [`Self::show_alerts`].
     pub(super) fn show_flips(&mut self, ctx: &egui::Context) {
         if let Some(settings) = self.market.flips.take_changed() {
             self.change_config("the flip finder", |c| settings.put_in(c));
@@ -304,15 +261,13 @@ impl App {
         if let Some(wake) = self.market.flips.wake() {
             ctx.request_repaint_after(wake);
         }
-        self.show_flip_note(ctx, &config, scripted);
     }
 
-    /// The patch day report: started when it is asked for, its answer taken,
-    /// and its note over the game ([`patch_report`]). The report itself is
-    /// in My character's History tab.
+    /// The patch day report: started when it is asked for, and its answer
+    /// taken ([`patch_report`]). The report itself is in My character's
+    /// History tab, its alert [`Self::show_alerts`]'s.
     pub(super) fn show_patch_day(&mut self, ctx: &egui::Context) {
         let config = self.config();
-        let scripted = self.preview.is_some() || self.harness.is_some();
         self.pob.current(&crate::pob::place());
         let build = self.pob.path().map(std::path::Path::to_owned);
         let cache_dir = &self.paths.cache_dir;
@@ -327,42 +282,6 @@ impl App {
                 versions,
             })
         });
-        let mut press = patch.take_press();
-        let in_front = scripted || self.shared.game_in_front.load(Ordering::Relaxed);
-        let free = in_front
-            && self.open.is_none()
-            && !self.deaths.noting()
-            && !self.upgrades.has_note()
-            && !self.market.flips.has_note()
-            && !self.on_screen(menu::Entry::History)
-            && self.road.resting() != Some(false);
-        let patch = &mut self.build_win.history.patch;
-        let noting = patch.noting(free, build.is_some());
-        let in_panel = matches!(&self.open, Some(o) if matches!(o.content, Content::PatchNote));
-        if !noting {
-            if in_panel {
-                self.open = None;
-            }
-            return;
-        }
-        if scripted {
-            if self.open.is_none() {
-                let anchor = Anchor {
-                    area: win::work_area_at(0, 0),
-                };
-                self.open = Some(Open::new(0, None, Content::PatchNote, anchor));
-            }
-        } else if in_front {
-            press = patch_report::note_window(ctx, patch, &config.window_title).or(press);
-        }
-        let Some(press) = press else { return };
-        if patch.act(press) {
-            // As from the menu: a harness run shows the window in the
-            // panel the note was in, which so mustn't close first.
-            self.show_entry(menu::Entry::History);
-        } else if in_panel {
-            self.open = None;
-        }
     }
 
     /// The Price charts tab's item, asked for while the tab is on screen.
@@ -371,57 +290,6 @@ impl App {
             && let Some(ask) = self.market.charts.next_ask(std::time::Instant::now())
         {
             self.worker.price_history(ask);
-        }
-    }
-
-    /// The flip finder's note, where and when the upgrade watch's would
-    /// come up ([`Self::show_upgrade_note`]), and not over that one.
-    fn show_flip_note(&mut self, ctx: &egui::Context, config: &Config, scripted: bool) {
-        let mut press = self.market.flips.take_press();
-        let in_front = scripted || self.shared.game_in_front.load(Ordering::Relaxed);
-        let free = in_front
-            && self.open.is_none()
-            && !self.deaths.noting()
-            && !self.upgrades.has_note()
-            && !self.build_win.history.patch.has_note()
-            && !self.market.shows_flips()
-            && self.road.resting() != Some(false);
-        let noting = self.market.flips.noting(free);
-        let in_panel = matches!(&self.open, Some(o) if matches!(o.content, Content::FlipNote));
-        if !noting {
-            if in_panel {
-                self.open = None;
-            }
-            return;
-        }
-        if scripted {
-            if self.open.is_none() {
-                let anchor = Anchor {
-                    area: win::work_area_at(0, 0),
-                };
-                self.open = Some(Open::new(0, None, Content::FlipNote, anchor));
-            }
-        } else if in_front {
-            press = flips::note_window(
-                ctx,
-                &mut self.market.flips,
-                &mut self.icons,
-                &config.window_title,
-            )
-            .or(press);
-        }
-        let Some(press) = press else { return };
-        self.market.flips.close_note();
-        if press == flips::Press::Open {
-            self.market.flips.show_items();
-            // As from the menu: a harness run shows the window in the
-            // panel the note was in, which so mustn't close first.
-            self.market.open = false;
-            self.menu_pick(menu::Entry::Market);
-            self.market
-                .bring_up(market::FLIPS, &mut self.market_window.fold);
-        } else if in_panel {
-            self.open = None;
         }
     }
 

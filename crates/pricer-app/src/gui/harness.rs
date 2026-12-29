@@ -125,6 +125,8 @@
 //!   {"updated": {"from": "0.1.14", "to": "0.1.16"}},
 //!                                     // the "Updated to" notice, as after an update
 //!                                     // ("from" left out: not known)
+//!   {"new_version": {"version": "v99.0.1", "changes": ["..."]}},
+//!                                     // the look for releases found this one out
 //! ]
 //! ```
 //!
@@ -315,6 +317,9 @@ pub enum Step {
     /// The "Updated to" notice, as the first start after an update from
     /// `from` to `to` shows it (its release notes from the stand-in).
     Updated(Updated),
+    /// The look for releases (which no scripted run makes) found this one,
+    /// newer than the running app.
+    NewVersion(NewVersion),
     Wait(String),
     WaitFor(Target),
     WaitMs(u64),
@@ -446,6 +451,16 @@ pub struct Updated {
     #[serde(default)]
     from: Option<String>,
     to: String,
+}
+
+/// A release the `new_version` step has the app find: its tag, and what its
+/// notes say changed.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewVersion {
+    version: String,
+    #[serde(default)]
+    changes: Vec<String>,
 }
 
 /// A check on what the app sent the stand-in sites: the requests of a
@@ -1620,6 +1635,22 @@ impl Harness {
                 self.stale = AFTER_INPUT_FRAMES;
                 self.next("");
             }
+            Step::NewVersion(NewVersion { version, changes }) => {
+                // As GitHub words a release: the note reads its bullets.
+                let bullets: String = changes.iter().map(|c| format!("- {c}\n")).collect();
+                let release = pricer_core::update::Release {
+                    html_url: format!("https://example.com/releases/{version}"),
+                    tag_name: version,
+                    assets: Vec::new(),
+                    body: Some(format!("## What's changed\n\n{bullets}")),
+                };
+                app.handle(super::worker::ToUi::NewVersion {
+                    release,
+                    failed: None,
+                });
+                self.stale = AFTER_INPUT_FRAMES;
+                self.next("");
+            }
             Step::Wait(what) => {
                 if what != "ready" {
                     return self.fail(
@@ -2509,7 +2540,7 @@ fn ready(app: &App) -> bool {
             app.road.settled() && app.deaths.settled() && app.maps.settled() && app.story.settled()
         }
         Content::DeathNote => app.deaths.settled(),
-        Content::UpgradeNote | Content::FlipNote | Content::PatchNote => true,
+        Content::Alert(_) => true,
         Content::LootFilter => app.loot_filter.settled(),
         Content::Trader => app.trader.settled(),
         Content::Menu => true,
@@ -2593,9 +2624,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             Content::Campaign => json!({ "kind": "campaign" }),
             Content::Road => json!({ "kind": "road" }),
             Content::DeathNote => json!({ "kind": "death_note" }),
-            Content::UpgradeNote => json!({ "kind": "upgrade_note" }),
-            Content::FlipNote => json!({ "kind": "flip_note" }),
-            Content::PatchNote => json!({ "kind": "patch_note" }),
+            Content::Alert(alert) => json!({ "kind": alert.state_name() }),
             Content::LootFilter => json!({ "kind": "loot_filter" }),
             Content::Trader => json!({ "kind": "trader" }),
             Content::Menu => json!({ "kind": "menu" }),
@@ -2849,6 +2878,9 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     ] {
         state["config"][key] = value.into();
     }
+    // The alert that a newer version is out.
+    state["new_version"] = app.new_version.state();
+    state["config"]["update_alert"] = c.update_alert.into();
     state["update_waits_for"] = app.update_waits_for().into();
     // The app's real windows that are up (after a `window` step).
     state["windows"] = app.windows_up().into();
