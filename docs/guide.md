@@ -526,10 +526,12 @@ bar. Clicks go through them. There are two ways (`skill_flash_life_bar`):
 
 - **On your character's life bar** (the usual one): a small icon for each skill,
   sitting on the small life and mana bar over your character for as long as the
-  skill is ready. It goes when you use the skill, and comes back with a short
-  glow. Each skill keeps its own place. The icons go along with the bar, and
-  hide while a menu or a tooltip covers it. They need that bar turned on in the
-  game's own options.
+  skill can be used. It goes when you use the skill or the game greys it out (a
+  warcry that wants you to walk first), and comes back with a short glow. Each skill keeps its own place. The icons go along with the bar, and
+  hide while a menu or a tooltip covers it, on the atlas, and once your
+  character has had no mana at all for five seconds. With the inventory open
+  they follow the bar to the left. They need that bar turned on in the game's
+  own options.
 - **At the cursor:** a skill's icon pops up beside your cursor when its cooldown
   ends, and fades after four seconds (`skill_flash_seconds`), or goes at once
   when you use the skill. Two sliders put it farther to the right, down, to the

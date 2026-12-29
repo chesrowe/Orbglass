@@ -725,7 +725,7 @@ pub enum Popup {
 /// What a row of looks makes of each skill: whether its popup may be up, from
 /// the end of a cooldown until the skill is used (Ches, 2026-12-28; it fades
 /// after a few seconds anyway, which is up to whoever draws it), and whether
-/// it is ready at all, for the life bar.
+/// it can be used right now, for the life bar.
 #[derive(Debug, Default)]
 pub struct Popups {
     up: [Option<Doubts>; SLOTS],
@@ -737,7 +737,15 @@ pub struct Popups {
 struct Doubts {
     cooling: u32,
     missing: u32,
+    dimmed: u32,
 }
+
+/// For how many looks in a row a skill has to be dimmed not to be ready: 0.3
+/// seconds, as a spell's shadow can fall on one. The game dims a skill for as
+/// long as its condition isn't met (Ches's warcry until ten metres are
+/// walked, which sat on the life bar as ready, 2026-12-29), and for three
+/// looks before a cooldown began in recorded play.
+const DIMMED: u32 = 3;
 
 impl Doubts {
     /// Whether the skill was used, or is out of sight, by one more look.
@@ -747,7 +755,13 @@ impl Doubts {
             Seen::Nothing => self.missing += 1,
             // Dimmed (out of mana, or in the middle of another skill)
             // isn't used.
-            Seen::Ready | Seen::Waiting | Seen::JustReady => *self = Doubts::default(),
+            Seen::Waiting => {
+                *self = Doubts {
+                    dimmed: self.dimmed + 1,
+                    ..Doubts::default()
+                }
+            }
+            Seen::Ready | Seen::JustReady => *self = Doubts::default(),
         }
         // Twice, as one look can fall on a spell's shadow. Out of sight
         // for two seconds: other weapons, or a loading screen.
@@ -762,7 +776,10 @@ impl Popups {
             let ready = &mut self.ready[i];
             if matches!(seen[i], Seen::Ready | Seen::JustReady) {
                 *ready = Some(Doubts::default());
-            } else if ready.as_mut().is_some_and(|r| r.gone(seen[i])) {
+            } else if ready
+                .as_mut()
+                .is_some_and(|r| r.gone(seen[i]) || r.dimmed >= DIMMED)
+            {
                 *ready = None;
             }
             let up = &mut self.up[i];
@@ -1127,6 +1144,24 @@ mod tests {
         // Dimmed for want of mana doesn't make it ready.
         assert!(!look(Seen::Waiting));
         assert!(look(Seen::JustReady));
+    }
+
+    /// Ches's warcry: greyed out until ten metres are walked.
+    #[test]
+    fn a_skill_greyed_out_is_ready_again_once_it_can_be_used() {
+        let mut popups = Popups::default();
+        let mut look = |now: Seen, times: usize| {
+            (0..times).for_each(|_| _ = popups.look(&[now; SLOTS]));
+            popups.ready()[2]
+        };
+        assert!(look(Seen::Ready, 1));
+        // Dimmed for a moment, over and over: no flicker.
+        for _ in 0..10 {
+            assert!(look(Seen::Waiting, 2) && look(Seen::Ready, 1));
+        }
+        assert!(!look(Seen::Waiting, 3));
+        assert!(!look(Seen::Waiting, 100));
+        assert!(look(Seen::Ready, 1));
     }
 
     #[test]

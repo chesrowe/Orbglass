@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 use pricer_core::Config;
 use pricer_core::config::{SKILL_FLASH_AT, SKILL_FLASH_FAR, SKILL_FLASH_SECONDS};
-use pricer_core::life_bar::{self, Rest, Row};
+use pricer_core::life_bar::{self, Camera, Rest, Row};
 use pricer_core::skill_flash::{
     self, Files, LOOKS_A_SECOND, LOWER, NAMES, Popup, Popups, SLOTS, Seen, TOP, Watch,
 };
@@ -246,7 +246,7 @@ fn follow(tell: Teller) {
 /// drawing the app must not hold it up.
 fn ride(tell: Teller) {
     let looks = move || {
-        let mut rest = Rest::default();
+        let (mut rest, mut camera) = (Rest::default(), Camera::default());
         // Said once, to be found when the icons don't come up.
         let mut said = false;
         loop {
@@ -266,21 +266,24 @@ fn ride(tell: Teller) {
                 continue;
             };
             let (width, height) = (inside.right - inside.left, inside.bottom - inside.top);
-            let spot = life_bar::search_spot(width, height);
             let usual = life_bar::usual(width, height);
             let at = Instant::now();
-            let corner = (inside.left + spot.x, inside.top + spot.y);
-            let Some(picture) = crate::recap::screen(corner.0, corner.1, spot.width, spot.height)
-            else {
-                std::thread::sleep(RIDE_EVERY * 4);
-                continue;
-            };
+            // The bar and its last place, in the game's window.
             let last = tell.known.lock().unwrap().bar;
-            let near = last.map_or((usual.x - spot.x, usual.y - spot.y), |b| {
-                (b.x - corner.0, b.y - corner.1)
+            let last = last.map(|b| (b.x - inside.left, b.y - inside.top));
+            let found = camera.look(at, (width, height), last, |spot, near, known| {
+                let (x, y) = (inside.left + spot.x, inside.top + spot.y);
+                let picture = crate::recap::screen(x, y, spot.width, spot.height)?;
+                let near = (near.0 - spot.x, near.1 - spot.y);
+                let (wide, rgba) = (picture.width as usize, &picture.rgba);
+                let (bar, mana) = if known {
+                    life_bar::find_known(height, wide, rgba, near)?
+                } else {
+                    (life_bar::find(height, wide, rgba, near)?, true)
+                };
+                Some(((spot.x + bar.x, spot.y + bar.y), mana))
             });
-            let found = life_bar::find(height, picture.width as usize, &picture.rgba, near);
-            let place = found.map(|b| (corner.0 + b.x, corner.1 + b.y));
+            let place = found.map(|(x, y)| (inside.left + x, inside.top + y));
             let bar = rest.look(at, height, place).map(|(x, y)| Bar {
                 x,
                 y,
@@ -389,8 +392,10 @@ pub fn replay_life_bar(folder: &std::path::Path, height: i32) -> anyhow::Result<
         let ([width, high], rgba) =
             super::textures::png_rgba(&std::fs::read(&file)?).map_err(anyhow::Error::msg)?;
         let started = Instant::now();
-        let middle = (width as i32 / 2, high as i32 / 2);
-        let bar = life_bar::find(height, width as usize, &rgba, near.unwrap_or(middle));
+        // They are of the part searched, so the bar's home is in the middle.
+        let bar = life_bar::usual(width as i32, height);
+        let home = (bar.x, (high as i32 - bar.height) / 2);
+        let bar = life_bar::find(height, width as usize, &rgba, near.unwrap_or(home));
         took.push(started.elapsed().as_secs_f64() * 1000.0);
         near = bar.map(|b| (b.x, b.y)).or(near);
         let name = file.file_stem().unwrap_or_default().to_string_lossy();
@@ -839,6 +844,7 @@ impl SkillFlash {
         if !placed {
             let at = (last.x + by.0, last.y + by.1);
             self.bar_opened = pos2(at.0 as f32, at.1 as f32) / scale;
+            win::next_opens_at(at, (wide, high));
         }
         let builder = egui::ViewportBuilder::default()
             .with_title(BAR_TITLE)
@@ -876,6 +882,7 @@ impl SkillFlash {
                 scale
             },
         );
+        win::opened();
         self.bar_scale = Some(scale);
         if self.bar_window.is_none() {
             self.bar_window = win::find(BAR_TITLE);
