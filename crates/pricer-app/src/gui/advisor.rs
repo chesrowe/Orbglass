@@ -199,11 +199,17 @@ fn left(
             });
         });
     });
-    ui.label(
-        RichText::new("Nothing suggested ever costs more than this.")
-            .small()
-            .color(MUTED),
-    );
+    let spent = a.spent();
+    let words = if spent > 0.0 {
+        format!("About {} of it used so far.", a.money(spent))
+    } else {
+        "Nothing suggested ever costs more than this.".to_owned()
+    };
+    ui.label(RichText::new(words).small().color(MUTED))
+        .on_hover_text(
+            "Each time the item comes back changed, the cost of the step shown is counted. \
+             \"Bring another item\" starts again from nothing.",
+        );
     ui.add_space(10.0);
     let wide = vec2(ui.available_width(), 34.0);
     if button(ui, "button-green", wide, "Try it in the simulator")
@@ -585,6 +591,10 @@ fn others(
                 );
                 signed(ui, icons, a, c.profit, 15.0);
                 ui.add_space(10.0);
+                // Filled from the right: "costs 3 each" for one done again.
+                if c.repeats {
+                    ui.label(caps(ui, "each", 13.0).color(MUTED));
+                }
                 money(ui, icons, &a.money(c.cost), WHITE, Some(14.0));
                 ui.label(caps(ui, "costs", 13.0).color(MUTED));
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use super::abyss::BoneTier;
-use super::advisor::{Advice, Bench, Costs, Market, Move, Run, Use};
+use super::advisor::{Advice, Bench, Costs, Market, Move, Run, Then, Use};
 use super::forge::Mark;
 use super::kit::Kit;
 use super::omens::OmenKind;
@@ -259,6 +259,52 @@ pub fn craft_steps(
     out
 }
 
+/// The last step of a craft done again and again: until when. `None` for one
+/// that is done once. `say` writes a sum of Exalted Orbs as prices are shown.
+///
+/// All of it is said before the first orb is used: where to stop is part of
+/// deciding to begin. The player needn't work out what the item sells for, as
+/// the price check key tells them after each orb.
+pub fn again_step(
+    advice: &Advice,
+    session: &Session,
+    market: &Market,
+    say: &dyn Fn(f64) -> String,
+) -> Option<Step> {
+    let Then::Again(stop) = advice.then else {
+        return None;
+    };
+    let item = noun(&session.base.class);
+    let (it, sells, falls) = match this_is(&item).1 {
+        "are" => ("they", "sell", "fall"),
+        _ => ("it", "sells", "falls"),
+    };
+    let omens = match advice.first.omens.len() {
+        0 => "",
+        1 => ", with a new omen each time",
+        _ => ", with new omens each time",
+    };
+    let below = stop
+        .below
+        .map(|b| format!(", or if {it} {falls} under {}", say(market.price(b))))
+        .unwrap_or_default();
+    Some(Step {
+        picture: Picture::Again,
+        title: format!(
+            "Do it again until {it} {sells} for about {}",
+            say(market.price(stop.at))
+        ),
+        note: format!(
+            "It takes about {:.0} on average{omens}. Stop after {} at the latest \
+             ({} altogether){below}.",
+            advice.times().max(1.0),
+            stop.most,
+            say(advice.cost * stop.most as f64),
+        ),
+        cost: None,
+    })
+}
+
 fn omen_step(omen: OmenKind, data: &CraftData, costs: &Costs) -> Option<Step> {
     let name = omen_name(omen, data)?;
     Some(Step {
@@ -267,6 +313,17 @@ fn omen_step(omen: OmenKind, data: &CraftData, costs: &Costs) -> Option<Step> {
         cost: costs.get(&name).copied(),
         picture: Picture::Item(name),
     })
+}
+
+/// The one step left when what was used on the item so far leaves too little
+/// of the budget for anything more. Not [`sell_step`]: more orbs might still
+/// pay, and the player is told that it is their own limit that ends it.
+pub fn spent_step(session: &Session, now: f64) -> Step {
+    Step {
+        note: "You've used what you wanted to spend on it. To go on, raise \"Spend at most\"."
+            .into(),
+        ..sell_step(session, now)
+    }
 }
 
 /// The one step left when no craft makes money.
@@ -665,6 +722,48 @@ mod tests {
             omens: Vec::new(),
         };
         assert_eq!(short_name(&orb, &kit.data), "Greater Chaos Orb");
+    }
+
+    /// Where to stop is said before the first orb, in things the player can
+    /// see: what it sells for, how many orbs, and what they cost.
+    #[test]
+    fn a_row_of_chaos_orbs_says_when_to_stop() {
+        let kit = with::kit(&[("Kill1", 300), ("Light1", 100), ("Chaos1", 100)]);
+        let s = with::session(&kit, Rarity::Rare, &["Life1", "Regen1"]);
+        let costs = with::costs(&[("Chaos Orb", 2.0)]);
+        let market = with::market();
+        let got = with::ask(&kit, &s, &costs, &market, 20.0);
+        let mut a = got.crafts[0].clone();
+        let say = |x: f64| format!("{x:.0} ex");
+        let stop = super::super::advisor::Stop {
+            at: 12.5,
+            below: None,
+            most: 10,
+        };
+        a.then = Then::Again(stop);
+        let times = format!("{:.0}", a.times());
+        let told = again_step(&a, &s, &market, &say).unwrap();
+        let sum = say(market.price(12.5));
+        assert_eq!(
+            told.title,
+            format!("Do it again until it sells for about {sum}")
+        );
+        assert_eq!(
+            told.note,
+            format!(
+                "It takes about {times} on average. Stop after 10 at the latest (20 ex altogether)."
+            )
+        );
+        a.first.omens = vec![OmenKind::Whittling];
+        a.then = Then::Again(super::super::advisor::Stop {
+            below: Some(6.5),
+            ..stop
+        });
+        let note = again_step(&a, &s, &market, &say).unwrap().note;
+        assert!(note.contains("with a new omen each time"), "{note}");
+        assert!(note.ends_with("or if it falls under 1 ex."), "{note}");
+        a.then = Then::Sell;
+        assert_eq!(again_step(&a, &s, &market, &say), None);
     }
 
     /// What a bone takes off is said as the bone does it: only when the

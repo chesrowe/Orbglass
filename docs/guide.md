@@ -867,6 +867,13 @@ app shows
 
 When nothing pays, it says to sell the item as it is.
 
+To be rid of a bad modifier it also tries Chaos Orbs in a row (every tier,
+alone or with Omens of Whittling and Erasure), up to 30. When that beats a
+single one, the last step says when to stop: once the item sells for about
+so much, after so many orbs at the latest, or if it falls under a price
+because a good modifier went. Press the price check key after each orb, and
+the app tells you whether to go on.
+
 Do the steps in the game, then press the price check key on the item. The
 app knows the item it is crafting by its base and item level, so it opens no
 price check: it reads the new modifiers and shows the next step. (Or click
@@ -874,7 +881,8 @@ what you got in the list.) Any other item is price checked as usual. "Bring
 another item" puts this one away.
 
 "Spend at most" is the most one item's crafting may cost altogether, never
-passed. It tries orbs of every tier, essences and alloys, bones and their
+passed: each time the item comes back changed, the cost of the step shown
+comes off it ("used so far"). It tries orbs of every tier, essences and alloys, bones and their
 reveal, reforging materials, and the omens that go with them, from
 poe.ninja's prices. Not tried: Vaal, Divine and Fracturing Orbs, Orbs of
 Chance, and the omens the simulator doesn't have (the Blessed,

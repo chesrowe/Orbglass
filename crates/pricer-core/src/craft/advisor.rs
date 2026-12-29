@@ -13,6 +13,10 @@
 //! at the end, less what was spent, less what it sells for now: what
 //! crafting adds over selling it as it is.
 //!
+//! Chaos Orbs are tried in a row too, with the point to stop at picked from
+//! rows rolled for it ([`when_to_stop`]): a good enough item, a good modifier
+//! lost, or the budget spent.
+//!
 //! What an item sells for is the hard part. Nobody can price the hundreds of
 //! different items a craft can end in: that would be hundreds of trade
 //! searches, against a limit of a few in a minute. So an item is given a
@@ -49,6 +53,14 @@ const FIRST_LOOK: usize = 60;
 const CLOSER: usize = 700;
 /// How many crafts get the closer look.
 const PROMISING: usize = 10;
+/// The most Chaos Orbs in a row that are thought through. With cheap orbs a
+/// budget pays for hundreds; what comes after this many hardly changes which
+/// craft is best, and each one is played out.
+const IN_A_ROW: usize = 30;
+/// How many rows of Chaos Orbs a stopping point is picked from.
+const ROWS: usize = 80;
+/// How many scores are tried as the one to stop at.
+const STOPS: usize = 8;
 /// The most a run goes on for: no craft of an item takes this many steps.
 const LONGEST: usize = 12;
 
@@ -109,6 +121,32 @@ pub enum Then {
     /// more than it costs. A Magic item scoring under `go_on` isn't worth
     /// that, and is sold as it is.
     Finish { go_on: f64 },
+    /// The first step again and again (a Chaos Orb, with the omens it was
+    /// used with), until [`Stop`] says so; then as [`Then::Finish`].
+    Again(Stop),
+}
+
+/// When to stop doing the same step again: the first of the three that comes
+/// true. All of them can be checked by a player with the item in hand, who
+/// has to know beforehand where the gamble ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stop {
+    /// The item's score is this good.
+    pub at: f64,
+    /// It fell under this score: what it was worth keeping for is gone, and
+    /// more orbs would cost more than they bring back. `None`: going on pays
+    /// however bad it gets.
+    pub below: Option<f64>,
+    /// It was done this many times, the first one counted: what the budget
+    /// pays for.
+    pub most: usize,
+}
+
+impl Stop {
+    /// Whether to go on with an item of `score` after `done` times.
+    fn goes_on(&self, score: f64, done: usize) -> bool {
+        done < self.most && score < self.at && self.below.is_none_or(|b| score >= b)
+    }
 }
 
 /// A mod's score at which a Magic item is worth going on with; each is
@@ -642,6 +680,8 @@ pub(super) struct Run {
     pub after: CraftItem,
     /// Whether more was used on it after that.
     pub went_on: bool,
+    /// How many times the first step was done ([`Then::Again`]).
+    pub times: usize,
     pub item: CraftItem,
     pub score: f64,
     pub spent: f64,
@@ -667,6 +707,14 @@ pub struct Advice {
     pub bad: f64,
     pub good: f64,
     pub(super) runs: Vec<Run>,
+}
+
+impl Advice {
+    /// How many times the first step is done, on average.
+    pub fn times(&self) -> f64 {
+        let all: usize = self.runs.iter().map(|r| r.times).sum();
+        all as f64 / self.runs.len().max(1) as f64
+    }
 }
 
 /// The advisor's answer.
@@ -794,6 +842,14 @@ pub fn currencies(kit: &Kit, session: &Session) -> Vec<String> {
     out
 }
 
+/// The session without its history. Every run clones the one it starts from,
+/// and every orb keeps the item before it, so a long history is slow.
+fn fresh(session: &Session) -> Session {
+    let mut s = Session::new(session.item.clone(), session.base.clone());
+    s.item.sockets = session.item.sockets.clone();
+    s
+}
+
 /// Judges every craft of the session's item that never costs more than
 /// `budget` Exalted Orbs. `seed`: the same one gives the same answer.
 /// `stop` is asked between crafts: `true` gives up (`None`).
@@ -811,9 +867,7 @@ pub fn advise(
     let mut unpriced = Vec::new();
     let mut over_budget = 0;
     let mut plans: Vec<(Move, Then, Vec<String>, f64)> = Vec::new();
-    // Orbs worn on from a session with its history: every run clones it.
-    let mut start = Session::new(session.item.clone(), session.base.clone());
-    start.item.sockets = session.item.sockets.clone();
+    let start = fresh(session);
     if !session.item.corrupted && !session.item.destroyed {
         for m in bench.moves(&start) {
             let uses = m.uses(&bench.data);
@@ -843,6 +897,20 @@ pub fn advise(
                     .into_iter()
                     .map(|t| (m.clone(), t, uses.clone(), cost)),
             );
+            // Chaos Orbs to be rid of a bad modifier (Ches, 2026-12-29): one
+            // by itself says too little of them, for the first often misses.
+            // Only these: they leave the item as full as it was, so the same
+            // step can be done again.
+            if matches!(&m.what, Use::Orb(o) if o.kind == OrbKind::Chaos) {
+                if stop() {
+                    return None;
+                }
+                // Rolls of its own: a stopping point picked on the rolls it
+                // is judged by would look better than it is.
+                let mut dice = Dice::new(!seed);
+                let when = when_to_stop(bench, &start, &m, cost, budget, &price, &mut dice);
+                plans.extend(when.map(|w| (m.clone(), Then::Again(w), uses.clone(), cost)));
+            }
         }
     }
     let judge = |(first, then, uses, cost): &(Move, Then, Vec<String>, f64), runs: usize| {
@@ -897,6 +965,78 @@ pub fn advise(
     })
 }
 
+/// When to stop doing `m` again and again: the [`Stop`] that makes the most
+/// on average. `None`: once is all the budget pays for, or no row of them
+/// made the item sell for more.
+///
+/// The orbs are rolled once, in rows as long as the budget allows, and every
+/// stopping point is tried on the same rows: what a row comes to under one is
+/// read off where it would have ended. Rolling anew for each would take many
+/// times as long, and tell them apart by luck.
+fn when_to_stop(
+    bench: &Bench,
+    start: &Session,
+    m: &Move,
+    cost: f64,
+    budget: f64,
+    price: &impl Fn(f64) -> f64,
+    dice: &mut Dice,
+) -> Option<Stop> {
+    // (A cost of 0 gives infinity, which is cut to the most there is.)
+    let most = ((budget / cost) as usize).min(IN_A_ROW);
+    if most < 2 {
+        return None;
+    }
+    let now = bench.score(&start.item);
+    let rows: Vec<Vec<f64>> = (0..ROWS)
+        .map(|_| {
+            let mut s = start.clone();
+            let mut row = Vec::with_capacity(most);
+            while row.len() < most && bench.play(&mut s, m, dice).is_ok() {
+                s = fresh(&s);
+                row.push(bench.score(&s.item));
+            }
+            row
+        })
+        .filter(|row| !row.is_empty())
+        .collect();
+    // Scores that came up, evenly spread over how often they did: a score
+    // nothing reached can't be told from never stopping.
+    let mut better: Vec<f64> = rows
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|&s| s > now && price(s) > price(now))
+        .collect();
+    better.sort_by(f64::total_cmp);
+    let mut stops: Vec<f64> = (0..STOPS)
+        .filter_map(|i| better.get(better.len() * i / STOPS).copied())
+        .collect();
+    stops.dedup();
+    // Giving up once a modifier worth having is gone, or only once more than
+    // one good one is. An item that sells for nothing has nothing to lose.
+    let belows = [now, now - GOOD]
+        .into_iter()
+        .filter(|&b| price(b) > 0.0)
+        .map(Some)
+        .chain([None]);
+    let tries = belows.flat_map(|below| stops.iter().map(move |&at| Stop { at, below, most }));
+    let makes = |stop: &Stop| -> f64 {
+        rows.iter()
+            .map(|row| {
+                let done = (1..row.len())
+                    .find(|&n| !stop.goes_on(row[n - 1], n))
+                    .unwrap_or(row.len());
+                price(row[done - 1]) - done as f64 * cost
+            })
+            .sum()
+    };
+    tries
+        .map(|s| (makes(&s), s))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, s)| s)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run(
     bench: &Bench,
@@ -913,8 +1053,26 @@ fn run(
     bench.play(&mut s, first, dice).ok()?;
     let after = s.item.clone();
     let mut spent = cost;
-    let mut went_on = false;
-    if let Then::Finish { go_on } = then {
+    let mut times = 1;
+    if let Then::Again(stop) = then {
+        // The budget is watched here too: `most` was worked out by dividing,
+        // and a sum may round the other way.
+        while stop.goes_on(bench.score(&s.item), times) && spent + cost <= budget {
+            s = fresh(&s);
+            if bench.play(&mut s, first, dice).is_err() {
+                break;
+            }
+            spent += cost;
+            times += 1;
+        }
+    }
+    let mut went_on = times > 1;
+    let go_on = match then {
+        Then::Sell => None,
+        Then::Finish { go_on } => Some(go_on),
+        Then::Again(_) => Some(0.0),
+    };
+    if let Some(go_on) = go_on {
         for _ in 0..LONGEST {
             let Some((orb, cost)) = next(bench, &s, go_on, costs, budget - spent, price) else {
                 break;
@@ -930,6 +1088,7 @@ fn run(
     Some(Run {
         after,
         went_on,
+        times,
         score: bench.score(&s.item),
         item: s.item,
         spent,
@@ -1162,6 +1321,95 @@ pub(super) mod tests {
             100.0,
         );
         assert!(dear.sell() && dear.crafts[0].profit < 0.0);
+    }
+
+    /// A full ring with one suffix that could be better, and only prefixes
+    /// nobody can lose: the omen keeps the Chaos Orb to the suffixes.
+    fn one_bad_suffix() -> (Kit, Session) {
+        // Every prefix that rolls is on the ring, so a Chaos Orb that takes
+        // one puts the same back; the suffix comes up good 1 time in 5.
+        let mut kit = kit(&[("Kill1", 300), ("Light1", 100), ("Chaos1", 100)]);
+        kit.data.omens.push(CurrencyDef {
+            id: OmenKind::DextralErasure.id().into(),
+            name: "Omen of Dextral Erasure".into(),
+            text: String::new(),
+        });
+        let s = session(&kit, Rarity::Rare, &["Life1", "Mana1", "Thorns1", "Regen1"]);
+        (kit, s)
+    }
+
+    fn chaos_with_omen(got: &Advised) -> &Advice {
+        let omen = [OmenKind::DextralErasure];
+        got.crafts.iter().find(|a| a.first.omens == omen).unwrap()
+    }
+
+    /// Ches (2026-12-29): one Chaos Orb often misses the bad modifier or
+    /// brings another, and that told him nothing of using several.
+    #[test]
+    fn chaos_orbs_go_on_until_the_bad_modifier_is_a_good_one() {
+        let (kit, s) = one_bad_suffix();
+        let costs = costs(&[("Chaos Orb", 3.0), ("Omen of Dextral Erasure", 1.0)]);
+        let market = market();
+        let got = ask(&kit, &s, &costs, &market, 100.0);
+        let a = chaos_with_omen(&got);
+        let Then::Again(stop) = a.then else {
+            panic!("one orb only: {:?}", a.then);
+        };
+        assert_eq!(stop.most, 25);
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let mods = ["Life1", "Mana1", "Thorns1", "Chaos1"];
+        let good = bench.score(&session(&kit, Rarity::Rare, &mods).item);
+        assert_eq!(stop.at, good, "the good suffix ends it");
+        // Every run ended with it, or used all the budget pays for.
+        assert!(a.runs.iter().all(|r| r.score >= stop.at || r.times == 25));
+        assert!(a.runs.iter().all(|r| r.spent <= 100.0));
+        // What it makes: the good suffix, less the orbs it takes. The suffix
+        // it has can't come up again while it is there, but the other one
+        // can: the odds are the same each time but the first.
+        let each = a.spend / a.times();
+        assert!((each - 4.0).abs() < 1e-9, "{each}");
+        assert!((3.0..6.5).contains(&a.times()), "{}", a.times());
+        let adds = market.price(good) - got.now;
+        assert!((a.profit - (adds - a.spend)).abs() < adds * 0.03);
+    }
+
+    /// Dear orbs, or a budget for one: no row of them is advised.
+    #[test]
+    fn a_row_of_chaos_orbs_stays_within_the_budget() {
+        let (kit, s) = one_bad_suffix();
+        let costs = costs(&[("Chaos Orb", 3.0), ("Omen of Dextral Erasure", 1.0)]);
+        let once = ask(&kit, &s, &costs, &market(), 7.9);
+        assert!(!matches!(chaos_with_omen(&once).then, Then::Again(_)));
+        assert!(once.crafts.iter().all(|a| a.spend_most <= 7.9));
+        let thrice = ask(&kit, &s, &costs, &market(), 12.0);
+        let a = chaos_with_omen(&thrice);
+        assert!(matches!(a.then, Then::Again(Stop { most: 3, .. })));
+        assert_eq!(a.spend_most, 12.0);
+    }
+
+    /// The good modifier can be the one a Chaos Orb takes. Once it is gone
+    /// the item isn't worth more orbs, and the row ends there.
+    #[test]
+    fn a_row_ends_when_the_good_modifier_is_lost() {
+        let kit = kit(&[("Kill1", 900), ("Light1", 900), ("Life1", 100)]);
+        let s = session(&kit, Rarity::Rare, &["Chaos1", "Kill1"]);
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let now = bench.score(&s.item);
+        // Life would make it better still; the good suffix never comes back.
+        let best = bench.score(&session(&kit, Rarity::Rare, &["Chaos1", "Life1"]).item);
+        assert!(best > now, "{best} {now}");
+        let price = |score: f64| match score {
+            s if s >= best => 400.0,
+            s if s >= now => 100.0,
+            _ => 0.0,
+        };
+        let m = Move::orb(OrbKind::Chaos, Tier::Normal, &[]);
+        let got = when_to_stop(&bench, &s, &m, 5.0, 100.0, &price, &mut Dice::new(3)).unwrap();
+        assert_eq!((got.at, got.below), (best, Some(now)));
+        assert!(!got.goes_on(now - 1.0, 1), "lost");
+        assert!(got.goes_on(now, 1) && !got.goes_on(now, 20) && !got.goes_on(best, 1));
     }
 
     #[test]
