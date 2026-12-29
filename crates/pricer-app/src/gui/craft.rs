@@ -652,7 +652,7 @@ impl Craft {
                     .filter_map(|d| {
                         let why = if let Some(bone) = Bone::from_id(&d.id) {
                             (l.kit.coe.bone_slot(&s.base.id) == Some(bone.slot))
-                                .then(|| s.bone_refuses(bone, &l.kit.coe))?
+                                .then(|| s.bone_refuses_now(bone, &l.kit.data, &l.kit.coe))?
                         } else if let Some(Corrupting::Sacrifice(slot)) = Corrupting::from_id(&d.id)
                         {
                             (l.kit.coe.bone_slot(&s.base.id) == Some(slot))
@@ -2746,7 +2746,7 @@ fn abyss_buttons(
     let mut used = None;
     ui.horizontal_wrapped(|ui| {
         for (def, bone) in &bones {
-            let refused = s.bone_refuses(*bone, &kit.coe);
+            let refused = s.bone_refuses_now(*bone, &kit.data, &kit.coe);
             if currency_button(ui, def, refused.as_deref(), icons) {
                 used = Some(s.use_bone(def, *bone, &kit.data, &kit.coe, entries));
             }

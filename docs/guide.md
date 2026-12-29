@@ -913,6 +913,15 @@ app shows
 
 When nothing pays, it says to sell the item as it is.
 
+A step that can take away a modifier worth having says so in red: how often,
+which ones, and what the item then sells for. Such a step is shown only once
+the item's own price has been looked up. An item that sells for more than you
+want to spend on it is worked on only when a real search found something it can
+become selling for more; without one the advice is to sell. When a step has
+made the item worth clearly less, the window says what it sold for before.
+Each piece of advice, the modifiers before and after and the prices behind it
+are written to the app's log.
+
 To be rid of a bad modifier it also tries Chaos Orbs in a row (every tier,
 alone or with Omens of Whittling and Erasure), up to 30. When that beats a
 single one, the last step says when to stop: once the item sells for about
@@ -941,8 +950,9 @@ What items sell for is estimated: about three real trade searches an hour
 for each kind of base, one each half minute, for the results that matter the
 most, and a curve between them. An item with no modifiers yet is worth its own
 search's price, as a base to craft on; that says nothing of what a crafted
-one sells for, so it isn't on the curve. An item much like one priced already takes
-no search. Orbs, essences and omens never do: their prices are the currency
+one sells for, so it isn't on the curve. The item in hand always goes by a search
+of its own, a new one each time its good modifiers change. Of the others, one
+much like an item priced already takes no search. Orbs, essences and omens never do: their prices are the currency
 exchange's, from poe.ninja, updated every hour. The steps show at once and may change as those come in. The chances
 are Craft of Exile's estimates: the game keeps the real ones secret.
 
@@ -1054,7 +1064,9 @@ stays marked Desecrated. The desecration omens work too: Sovereign,
 Liege and Blackblooded (that lich's modifier offered), Abyssal Echoes
 (roll the options once more), Light (Annulment takes only a desecrated
 modifier), Putrefaction (all modifiers Unrevealed, item corrupted), and
-Sinistral and Dextral Necromancy (the side).
+Sinistral and Dextral Necromancy (the side). A lord's omen (Sovereign, Liege,
+Blackblooded) can't be used with an Altered Collarbone or with Ribs, as in the
+game: the app never suggests it, and refuses it here.
 
 **Reforging.** The materials for the item's slot (Iron and Resin for
 weapons and quivers, Hide and Thread for armour and belts, Gold and Oil for

@@ -284,15 +284,16 @@ pub fn again_step(
         1 => ", with a new omen each time",
         _ => ", with new omens each time",
     };
+    let sells_at = |score: f64| say(market.curve().of(&advice.own.at(score)));
     let below = stop
         .below
-        .map(|b| format!(", or if {it} {falls} under {}", say(market.price(b))))
+        .map(|b| format!(", or if {it} {falls} under {}", sells_at(b)))
         .unwrap_or_default();
     Some(Step {
         picture: Picture::Again,
         title: format!(
             "Do it again until {it} {sells} for about {}",
-            say(market.price(stop.at))
+            sells_at(stop.at)
         ),
         note: format!(
             "It takes about {:.0} on average{omens}. Stop after {} at the latest \
@@ -415,6 +416,102 @@ fn new_mods<'a>(before: &CraftItem, after: &'a CraftItem) -> Vec<&'a ItemMod> {
         .collect()
 }
 
+/// What a craft can take away from the item: modifiers worth having.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Risk {
+    /// How often one of them is gone after the first step, 0 to 1.
+    pub share: f64,
+    /// The ones it can take, the worthiest first, as the item shows them.
+    pub mods: Vec<String>,
+    /// What the item sells for on average when that happens.
+    pub then: f64,
+}
+
+/// Which of the item's good modifiers the first step of `advice` can take,
+/// and what that costs. `None`: they are all safe.
+///
+/// The average profit has the bad runs in it, but an average hides them: a
+/// Swift Alloy ("removes a random modifier") was the advice for Ches's ring of
+/// about 131 divines (2026-12-29), took the modifier that sold it, and the
+/// steps had not said that it could.
+pub fn risk(advice: &Advice, session: &Session, bench: &Bench, market: &Market) -> Option<Risk> {
+    let good: Vec<(&ItemMod, f64)> = session
+        .item
+        .mods
+        .iter()
+        .map(|m| (m, bench.worth(m)))
+        .filter(|(_, worth)| *worth >= quick::FLOOR)
+        .collect();
+    let mut taken = vec![false; good.len()];
+    let (mut lost, mut sells) = (0usize, 0.0);
+    let prices = market.curve();
+    for r in &advice.runs {
+        let mut any = false;
+        for (gone, (m, worth)) in taken.iter_mut().zip(&good) {
+            // A better tier of the same modifier in its place isn't a loss.
+            let kept = r.after.mods.iter().any(|n| {
+                (n.id == m.id && (m.id.is_some() || n.lines == m.lines))
+                    || (n.families.iter().any(|f| m.families.contains(f))
+                        && bench.worth(n) >= *worth)
+            });
+            *gone |= !kept;
+            any |= !kept;
+        }
+        if any {
+            lost += 1;
+            sells += prices.of(&bench.look(&r.after));
+        }
+    }
+    if lost == 0 {
+        return None;
+    }
+    let mut mods: Vec<(&ItemMod, f64)> = good
+        .into_iter()
+        .zip(taken)
+        .filter_map(|(m, gone)| gone.then_some(m))
+        .collect();
+    mods.sort_by(|a, b| b.1.total_cmp(&a.1));
+    Some(Risk {
+        share: lost as f64 / advice.runs.len() as f64,
+        mods: mods.iter().map(|(m, _)| m.lines.join(", ")).collect(),
+        then: sells / lost as f64,
+    })
+}
+
+/// [`Risk`] in the player's words. `say` writes a sum as prices are shown.
+pub fn risk_line(risk: &Risk, session: &Session, now: f64, say: &dyn Fn(f64) -> String) -> String {
+    let item = noun(&session.base.class);
+    let sells = if this_is(&item).1 == "are" {
+        "sell"
+    } else {
+        "sells"
+    };
+    let often = match in_times(risk.share).as_str() {
+        "always" => "This always takes away".to_owned(),
+        share => format!("{share} this takes away"),
+    };
+    let what = match risk.mods.as_slice() {
+        [one] => format!("\"{one}\""),
+        many => format!("one of the modifiers worth having ({})", many.join("; ")),
+    };
+    // Worth next to nothing either way: the modifier is all there is to say.
+    let then = if now <= 0.0 {
+        String::new()
+    } else if risk.then <= 0.0 {
+        format!(
+            " The {item} then {sells} for next to nothing, not {}.",
+            say(now)
+        )
+    } else {
+        format!(
+            " The {item} then {sells} for about {}, not {}.",
+            say(risk.then),
+            say(now)
+        )
+    };
+    format!("{often} {what}.{then}")
+}
+
 /// What the first step of `advice` might give, the results that mean the
 /// same together: the ones to go on with first, then those that sell for
 /// more than before, then the ones that lose.
@@ -427,6 +524,7 @@ pub fn outcomes(
     now: f64,
 ) -> Vec<Outcome> {
     let runs = &advice.runs;
+    let prices = market.curve();
     let all = runs.len().max(1) as f64;
     // The runs by what the first step left: the modifiers' ids say it (a
     // roll within a tier is the same result).
@@ -451,7 +549,7 @@ pub fn outcomes(
     let mut groups: HashMap<(bool, bool), Group> = HashMap::new();
     for same in by_result.values() {
         let n = same.len() as f64;
-        let sells: f64 = same.iter().map(|r| market.price(r.score)).sum::<f64>();
+        let sells: f64 = same.iter().map(|r| prices.of(&r.look)).sum::<f64>();
         let spent: f64 = same.iter().map(|r| r.spent).sum::<f64>();
         // The same item is always gone on with or not, but for the budget
         // running out: the greater part says it.
@@ -516,7 +614,7 @@ pub fn outcomes(
 }
 
 /// What a step changed, for the list the player picks from.
-fn what_changed(before: &CraftItem, after: &CraftItem) -> String {
+pub fn what_changed(before: &CraftItem, after: &CraftItem) -> String {
     let named = |mods: Vec<&ItemMod>| {
         mods.iter()
             .map(|m| m.lines.join(", "))
@@ -543,6 +641,17 @@ fn wanted(results: &[Outcome]) -> Option<String> {
         .take(NAMED)
         .collect();
     (!kinds.is_empty()).then(|| kinds.join(", "))
+}
+
+/// A share as a number of times: "2 times in 10", "1 time in 100".
+pub fn in_times(share: f64) -> String {
+    let said = in_ten(share);
+    let times = if said.starts_with("1 ") {
+        " time in "
+    } else {
+        " times in "
+    };
+    said.replace(" in ", times)
 }
 
 /// A share as people say it: "2 in 10".
@@ -664,6 +773,51 @@ mod tests {
         ] {
             assert_eq!(kind(line), is);
         }
+    }
+
+    /// The two halves of the warning: which modifiers a step can take, and
+    /// what is left. A step that only adds takes none.
+    #[test]
+    fn a_step_that_can_take_a_good_modifier_says_so() {
+        let kit = with::kit(&[("Kill1", 300), ("Light1", 100)]);
+        let s = with::session(&kit, Rarity::Rare, &["Life1", "Regen1", "Chaos1"]);
+        let market = with::market();
+        let costs = with::costs(&[("Chaos Orb", 2.0), ("Exalted Orb", 1.0)]);
+        let got = with::ask(&kit, &s, &costs, &market, 20.0);
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let of = |uses: &str| {
+            let a = got.crafts.iter().find(|a| a.uses == [uses]).unwrap();
+            risk(a, &s, &bench, &market)
+        };
+        assert_eq!(of("Exalted Orb"), None, "it only adds");
+        let chaos = of("Chaos Orb").expect("it takes a random modifier");
+        assert!(chaos.share > 0.2 && chaos.share < 0.9, "{chaos:?}");
+        assert!(
+            chaos.mods.iter().any(|m| m.contains("Chaos Resistance")),
+            "{chaos:?}"
+        );
+        let say = |x: f64| format!("{x:.0} ex");
+        let one = Risk {
+            share: 0.34,
+            mods: vec!["+12 to Chaos Resistance".into()],
+            then: 4.0,
+        };
+        assert_eq!(
+            risk_line(&one, &s, 131.0, &say),
+            "3 times in 10 this takes away \"+12 to Chaos Resistance\". \
+             The ring then sells for about 4 ex, not 131 ex."
+        );
+        let two = Risk {
+            share: 1.0,
+            mods: vec!["A".into(), "B".into()],
+            then: 0.0,
+        };
+        assert_eq!(
+            risk_line(&two, &s, 131.0, &say),
+            "This always takes away one of the modifiers worth having (A; B). \
+             The ring then sells for next to nothing, not 131 ex."
+        );
     }
 
     use super::super::CurrencyDef;

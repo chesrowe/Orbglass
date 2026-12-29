@@ -643,8 +643,14 @@ impl Open<'_> {
                 let bones = data.currencies.iter().filter_map(|d| Bone::from_id(&d.id));
                 let of_slot =
                     bones.filter(|b| coe.bone_slot(&self.session.base.id) == Some(b.slot));
-                let refused: Vec<Option<String>> =
-                    of_slot.map(|b| self.session.bone_refuses(b, coe)).collect();
+                // By the bone that goes with it: a lord's omen has its own say.
+                let refused: Vec<Option<String>> = of_slot
+                    .map(|b| {
+                        self.session
+                            .bone_refuses(b, coe)
+                            .or_else(|| self.session.omens_refuse(b, &[omen], data, coe))
+                    })
+                    .collect();
                 match refused.iter().any(Option::is_none) {
                     true => None,
                     false => Some(

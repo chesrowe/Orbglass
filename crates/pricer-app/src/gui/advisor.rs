@@ -19,7 +19,7 @@ use super::craft::{self, Craft, item_art};
 use super::look;
 use super::panel::{BAD, MUTED, PRICE, money};
 use super::textures::Icons;
-use crate::craft_advisor::{Advisor, Answer};
+use crate::craft_advisor::{Advisor, Answer, Own};
 
 /// What was pressed, for the app to do.
 #[derive(Debug, Clone, PartialEq)]
@@ -181,6 +181,28 @@ fn left(
             }
         });
     });
+    // The advice stands on this price: whether it is a real one, and whether
+    // the last step made it fall, goes right under it.
+    if let Some(before) = a.lost_from() {
+        ui.label(
+            RichText::new(format!(
+                "It sold for about {} before it changed: that step made it worth less.",
+                a.money(before)
+            ))
+            .color(BAD),
+        );
+    }
+    let sure = answer.and_then(|answer| match answer.own {
+        Own::Searched => None,
+        Own::NotYet => Some("An estimate until its own price is in."),
+        Own::NobodySells => Some(
+            "A guess: nobody sells one like it now, so it may be worth more. Look for similar ones \
+             yourself before you risk it.",
+        ),
+    });
+    if let Some(words) = sure {
+        ui.label(RichText::new(words).small().color(MUTED));
+    }
     row(ui, |ui| {
         ui.label(caps(ui, "Spend at most", 15.0).color(PRICE));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -405,6 +427,18 @@ fn right(ui: &mut Ui, a: &Advisor, answer: Option<&Answer>, icons: &mut Icons, a
             ui.label("Nothing can be used on this item within what you want to spend.");
             return;
         };
+        // Before the first step: after it is too late.
+        if let Some(risk) = &c.risk {
+            ui.label(RichText::new(risk).color(BAD));
+            ui.add_space(4.0);
+        }
+        if a.holds_back(c) {
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                ui.label("Wait: what it sells for is being looked up first. The steps come after.");
+            });
+            return;
+        }
         for (i, s) in c.steps.iter().enumerate() {
             step(ui, i + 1, s, s.cost.map(|c| a.money(c)), icons);
         }
@@ -589,7 +623,11 @@ fn others(
             money(ui, icons, &a.money(c.cost), WHITE, Some(14.0));
             ui.label(caps(ui, "costs", 13.0).color(MUTED));
         });
-        if response.on_hover_text(c.uses.join("\n")).clicked() {
+        let mut hover = c.uses.join("\n");
+        if let Some(risk) = &c.risk {
+            hover += &format!("\n\n{risk}");
+        }
+        if response.on_hover_text(hover).clicked() {
             act.show = Some(Some(i));
         }
     }
@@ -686,20 +724,10 @@ pub(super) fn craft_row(
 
 /// "loses money 4 times in 10".
 fn losing(share: f64) -> String {
-    match words::in_ten(share).as_str() {
+    match words::in_times(share).as_str() {
         "never" => "never loses money".into(),
         "always" => "always loses money".into(),
-        said => {
-            let times = if said.starts_with("1 ") {
-                "time"
-            } else {
-                "times"
-            };
-            format!(
-                "loses money {}",
-                said.replace(" in ", &format!(" {times} in "))
-            )
-        }
+        said => format!("loses money {said}"),
     }
 }
 
