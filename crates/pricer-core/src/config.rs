@@ -85,6 +85,11 @@ pub struct Config {
     /// and down, in points (Ches, 2026-12-28: a huge cursor covers more).
     pub skill_flash_x: i32,
     pub skill_flash_y: i32,
+    /// Whether the rewards of the game's Runeshape Combinations page get
+    /// their prices beside them, by looking for the page on the screen
+    /// (`rune_page`). Off until asked for, as `boss_timer_auto` and for its
+    /// reason.
+    pub rune_page: bool,
     /// Where the price panel opens (its top left, in screen pixels); drag
     /// its title row to change it.
     pub panel_x: i32,
@@ -359,6 +364,7 @@ impl Default for Config {
             skill_flash_seconds: 4,
             skill_flash_x: SKILL_FLASH_AT,
             skill_flash_y: SKILL_FLASH_AT,
+            rune_page: false,
             panel_x: 1300,
             panel_y: 120,
             market_window_x: 400,
@@ -638,6 +644,10 @@ const KEYS: &[(&str, &str)] = &[
         "how far from the cursor a skill shows: to the right (negative: to the left)",
     ),
     ("skill_flash_y", "and down (negative: up)"),
+    (
+        "rune_page",
+        "shows each reward's price beside the game's Runeshape Combinations page (true/false)",
+    ),
     (
         "panel_x",
         "where the price panel opens (pixels); drag its title to move it",
@@ -1391,6 +1401,7 @@ mod tests {
             skill_flash_seconds: 5,
             skill_flash_x: -80,
             skill_flash_y: 120,
+            rune_page: true,
             menu_button: false,
             game_look: false,
             ui_scale_pct: 150,

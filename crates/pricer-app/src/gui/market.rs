@@ -264,6 +264,10 @@ pub struct Market {
     /// The Runeshape Rewards tab: only this kind of reward
     /// (`runeshape::SECTIONS`), or all of them, dearest first.
     pub reward_kind: Option<&'static str>,
+    /// The game's Runeshape Combinations page is open, with the rewards'
+    /// prices beside it (`gui/rune_page.rs`): they are wanted as if their
+    /// tab were on screen. Kept in step by the app.
+    pub page_open: bool,
     /// Only rows whose name holds this.
     pub filter: String,
     pub boards: HashMap<&'static str, Loaded>,
@@ -311,6 +315,7 @@ impl Market {
             convert_to: "exalted".to_owned(),
             history: History::default(),
             reward_kind: None,
+            page_open: false,
             filter: String::new(),
             boards: HashMap::new(),
         }
@@ -549,7 +554,14 @@ impl Market {
         } else {
             TABS.get(self.tab).filter(|t| due(t))
         };
-        let tab = shown.or_else(|| (self.alert_pct > 0).then(favourite_due).flatten())?;
+        // The page before all else: the player stands there choosing.
+        let page = self
+            .page_open
+            .then(|| market::tab(kalguuran::KIND).filter(|t| due(t)))
+            .flatten();
+        let tab = page
+            .or(shown)
+            .or_else(|| (self.alert_pct > 0).then(favourite_due).flatten())?;
         match self.boards.get_mut(tab.kind) {
             Some(Loaded::Got { asking, .. }) => *asking = true,
             _ => {
@@ -567,7 +579,17 @@ impl Market {
         let starred = |key: &String| {
             market::favourite(key).is_some_and(|(tab, id)| gems(tab) && kalguuran::is_gem_id(id))
         };
-        self.shows_gems() || self.favourites.iter().any(starred)
+        self.shows_gems() || self.page_open || self.favourites.iter().any(starred)
+    }
+
+    /// The Runeshape Rewards tab's rows, whether it is shown or not: `None`
+    /// while they are on their way, an error when they can't be had.
+    pub fn rewards(&self) -> Result<Option<&market::Board>, ()> {
+        match self.boards.get(kalguuran::KIND) {
+            Some(Loaded::Got { quote, .. }) => Ok(Some(&quote.board)),
+            Some(Loaded::Failed { .. }) => Err(()),
+            Some(Loaded::Asking) | None => Ok(None),
+        }
     }
 
     /// Whether the Kalguuran gems' tab is on screen.

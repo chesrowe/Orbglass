@@ -72,6 +72,7 @@ pub mod quick;
 pub mod road;
 pub mod rotation;
 pub mod route;
+pub mod rune_page;
 pub mod runeshape;
 pub mod sale_signs;
 pub mod sheet;
