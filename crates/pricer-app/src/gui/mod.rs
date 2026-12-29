@@ -3275,6 +3275,8 @@ impl eframe::App for App {
 
         self.show_settings(&ctx);
         self.drop_closed_windows();
+        // Every window there is this frame has been made by now.
+        win::take_frames_away();
         // Gems' pictures the windows showed and the cache lacks.
         let wanted = gem_icons::take_wanted();
         if !wanted.is_empty() {
