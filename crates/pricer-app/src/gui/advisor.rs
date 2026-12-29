@@ -37,7 +37,7 @@ pub(super) const WHITE: Color32 = Color32::from_rgb(226, 220, 206);
 /// it; narrower, they go under it.
 pub(super) const LEFT: f32 = 300.0;
 pub(super) const SIDE_BY_SIDE: f32 = 740.0;
-/// Under this width a row of "Other ways" has room for a name in two lines.
+/// Under this width a row of "Other ways" gives its name a line of its own.
 const TWO_LINES: f32 = 560.0;
 /// How many other ways are listed.
 const OTHERS: usize = 5;
@@ -563,11 +563,11 @@ fn others(
         });
     });
     if let Some(sell) = sell {
-        let row = way_row(ui, &sell.title, |ui| {
+        let row = way_row(ui, &sell.title, 40.0, |ui| {
             let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
             look::paint_slot(ui, at);
             picture(ui, &sell.picture, at.shrink(3.0), icons);
-            ui.add(egui::Label::new(caps(ui, &sell.title, 15.0).color(WHITE)).selectable(false));
+            ui.label(caps(ui, &sell.title, 15.0).color(WHITE));
         });
         if row.clicked() {
             act.show = Some(None);
@@ -575,33 +575,21 @@ fn others(
     }
     for i in rest {
         let c = &answer.crafts[i];
-        let response = way_row(ui, &c.name, |ui| {
-            for name in &c.uses {
-                let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
-                look::paint_slot(ui, at);
-                picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
+        let response = craft_row(ui, &c.name, &c.uses, icons, |ui, icons| {
+            ui.add_sized(
+                vec2(92.0, 20.0),
+                egui::Label::new(
+                    caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0).color(MUTED),
+                ),
+            );
+            signed(ui, icons, a, c.profit, 15.0);
+            ui.add_space(10.0);
+            // Filled from the right: "costs 3 each" for one done again.
+            if c.repeats {
+                ui.label(caps(ui, "each", 13.0).color(MUTED));
             }
-            ui.with_layout(right_side(), |ui| {
-                ui.add_sized(
-                    vec2(92.0, 20.0),
-                    egui::Label::new(
-                        caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0).color(MUTED),
-                    )
-                    .selectable(false),
-                );
-                signed(ui, icons, a, c.profit, 15.0);
-                ui.add_space(10.0);
-                // Filled from the right: "costs 3 each" for one done again.
-                if c.repeats {
-                    ui.label(caps(ui, "each", 13.0).color(MUTED));
-                }
-                money(ui, icons, &a.money(c.cost), WHITE, Some(14.0));
-                ui.label(caps(ui, "costs", 13.0).color(MUTED));
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let name = egui::Label::new(caps(ui, &c.name, 15.0).color(WHITE));
-                    ui.add(name.wrap().selectable(false));
-                });
-            });
+            money(ui, icons, &a.money(c.cost), WHITE, Some(14.0));
+            ui.label(caps(ui, "costs", 13.0).color(MUTED));
         });
         if response.on_hover_text(c.uses.join("\n")).clicked() {
             act.show = Some(Some(i));
@@ -621,14 +609,7 @@ pub(super) fn secret_odds(ui: &mut Ui) {
 
 /// A row of "Other ways", all of it a button: drawn by `add`, read out as
 /// `name`.
-pub(super) fn way_row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) -> egui::Response {
-    // In the narrow panel a name takes two lines beside its costs, and a
-    // long one does anywhere.
-    let tall = if ui.available_width() < TWO_LINES || name.len() > 40 {
-        52.0
-    } else {
-        40.0
-    };
+fn way_row(ui: &mut Ui, name: &str, tall: f32, add: impl FnOnce(&mut Ui)) -> egui::Response {
     let (rect, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), tall), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
@@ -649,9 +630,60 @@ pub(super) fn way_row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) -> egu
         egui::UiBuilder::new()
             .max_rect(rect.shrink2(vec2(8.0, 4.0)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        add,
+        |ui| {
+            // Text that can be selected takes the click meant for the row:
+            // clicking "costs" did nothing.
+            ui.style_mut().interaction.selectable_labels = false;
+            add(ui);
+        },
     );
     response
+}
+
+/// A craft as a row of "Other ways", here and on "Make an item": its name,
+/// pictures of what it `uses`, and `numbers`, filled from the right.
+pub(super) fn craft_row(
+    ui: &mut Ui,
+    name: &str,
+    uses: &[String],
+    icons: &mut Icons,
+    numbers: impl FnOnce(&mut Ui, &mut Icons),
+) -> egui::Response {
+    let named = |ui: &Ui| egui::Label::new(caps(ui, name, 15.0).color(WHITE));
+    let pictures = |ui: &mut Ui, icons: &mut Icons, size: f32| {
+        for name in uses {
+            let (at, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+            look::paint_slot(ui, at);
+            picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
+        }
+    };
+    if ui.available_width() < TWO_LINES {
+        // The name has a line of its own: what the numbers leave of a narrow
+        // one is a word wide, and "Greater Chaos Orb with an omen, several
+        // times" ran nine lines down, out of its row.
+        way_row(ui, name, 62.0, |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.add(named(ui).truncate());
+                ui.horizontal(|ui| {
+                    pictures(ui, icons, 26.0);
+                    ui.with_layout(right_side(), |ui| numbers(ui, icons));
+                });
+            });
+        })
+    } else {
+        // Room for a long name in two lines beside the numbers.
+        let tall = if name.len() > 40 { 52.0 } else { 40.0 };
+        way_row(ui, name, tall, |ui| {
+            pictures(ui, icons, 30.0);
+            ui.with_layout(right_side(), |ui| {
+                numbers(ui, icons);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(named(ui).wrap());
+                });
+            });
+        })
+    }
 }
 
 /// "loses money 4 times in 10".
