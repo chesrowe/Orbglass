@@ -107,7 +107,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       an item and press the hotkey: the game comes to the front and the item
       is priced at the first press (since 2026-12-29).
       Automated over the stand-in game. Whether the real game knows
-      the item under the pointer that soon (100 ms, `SETTLE` in
+      the item under the pointer that soon (250 ms, `SETTLE` in
       `gui/capture.rs`) needs a person.
 - [ ] What was on the clipboard before is back afterwards. (Not confirmed.)
       Since 2026-12-14 every format held in memory is kept, not only text:

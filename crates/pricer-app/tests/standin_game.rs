@@ -940,6 +940,14 @@ fn the_overlay_against_a_stand_in_game() {
                 unsafe { GetForegroundWindow() } == game,
                 "the game is back in front".into(),
             );
+            check(
+                log(d)
+                    .lines()
+                    .filter(|l| l.contains("the game brought back to the front"))
+                    .nth(i)
+                    .is_some_and(|l| l.contains("keyboard=true")),
+                "the overlay saw the game take the keyboard before the copy".into(),
+            );
             let sent = COPIES[0].load(Ordering::SeqCst) - copies;
             check(
                 sent == i as u32 + 1,
