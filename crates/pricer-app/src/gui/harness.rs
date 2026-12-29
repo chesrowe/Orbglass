@@ -2842,6 +2842,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
     state["rune_page"] = app.rune_page.state();
     let c = app.config();
     state["config"]["rune_page"] = c.rune_page.into();
+    state["config"]["skill_flash_life_bar"] = c.skill_flash_life_bar.into();
     for (key, value) in [
         ("skill_flash_seconds", i64::from(c.skill_flash_seconds)),
         ("skill_flash_x", c.skill_flash_x.into()),

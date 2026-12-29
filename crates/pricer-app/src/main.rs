@@ -1313,6 +1313,10 @@ enum Command {
         /// The height of the whole screen they were cut from.
         #[arg(long, value_name = "PIXELS")]
         height: i32,
+        /// Instead: where the character's life bar is in each picture, of the
+        /// middle of the screen.
+        #[arg(long)]
+        life_bar: bool,
     },
     /// What the overlay reads off the game's Runeshape Combinations page in a
     /// screenshot, as JSON: each reward by its name in the Market's
@@ -2553,14 +2557,29 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(windows)]
-        Some(Command::SkillFlash { pictures, height }) => {
+        Some(Command::SkillFlash {
+            pictures,
+            height,
+            life_bar,
+        }) => {
+            if life_bar {
+                gui::replay_life_bar(&pictures, height)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             let config = load_config(&config_path)?.config;
             gui::skill_flash_replay(&pictures, height, &config.game_dir, &paths.cache_dir)?;
             Ok(ExitCode::SUCCESS)
         }
         #[cfg(not(windows))]
-        Some(Command::SkillFlash { pictures, height }) => {
-            anyhow::bail!("{} ({height}): only on Windows", pictures.display())
+        Some(Command::SkillFlash {
+            pictures,
+            height,
+            life_bar,
+        }) => {
+            anyhow::bail!(
+                "{} ({height}, {life_bar}): only on Windows",
+                pictures.display()
+            )
         }
         #[cfg(windows)]
         Some(Command::RunePage { picture, height }) => {

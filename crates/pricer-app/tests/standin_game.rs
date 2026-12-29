@@ -487,6 +487,37 @@ fn draw_bar(hwnd: HWND, turn: f64) {
     }
 }
 
+/// Draws the character's life and mana bar where the game has it, `aside`
+/// pixels to the right of that; `None`: the ground there instead.
+fn draw_life_bar(hwnd: HWND, aside: Option<i32>) {
+    use pricer_core::life_bar::{search_spot, usual};
+    let mut r = RECT::default();
+    // SAFETY: a window of this test's and a valid out-pointer.
+    unsafe { GetClientRect(hwnd, &mut r) }.unwrap();
+    let around = search_spot(r.right, r.bottom);
+    let bar = usual(r.right, r.bottom);
+    let left = bar.x - around.x + aside.unwrap_or(0);
+    let top = bar.y - around.y;
+    let pixels: Vec<u32> = (0..around.width * around.height)
+        .map(|i| {
+            let (x, y) = (i % around.width - left, i / around.width - top);
+            let on = (0..bar.width).contains(&x) && (0..bar.height).contains(&y);
+            if aside.is_none() || !on {
+                return 0x00a0_9684;
+            }
+            // Rows as the game shares them out, measured at 4K.
+            let row = f64::from(y) / f64::from(bar.height) * 31.0;
+            let inside = (1..bar.width - 1).contains(&x);
+            match row {
+                2.0..14.0 if inside => 0x0038_a144,
+                18.0..28.0 if inside => 0x0020_50b8,
+                _ => 0x0026_1f1d,
+            }
+        })
+        .collect();
+    draw(hwnd, (around.x, around.y), around.width, &pixels);
+}
+
 /// Draws `pixels`, rows of `width`, in the window from `at`.
 fn draw(hwnd: HWND, at: (i32, i32), width: i32, pixels: &[u32]) {
     let height = pixels.len() as i32 / width;
@@ -1215,7 +1246,8 @@ fn the_overlay_against_a_stand_in_game() {
         format!(
             "contact_email = \"tester@example.com\"\nleague = \"Standard\"\n\
              window_title = \"{GAME_TITLE}\"\nmenu_button = false\nboss_timer_button = false\n\
-             game_look = false\ngame_dir = {:?}\nskill_flash = true\n",
+             game_look = false\ngame_dir = {:?}\nskill_flash = true\n\
+             skill_flash_life_bar = false\n",
             f.join("no-game").display().to_string(),
         ),
     )
@@ -1376,6 +1408,84 @@ fn the_overlay_against_a_stand_in_game() {
     check(
         gone && used.elapsed() < Duration::from_millis(1500),
         format!("it goes when the skill is used ({:?})", used.elapsed()),
+    );
+    drop(app);
+
+    // 11b. The same on the character's life bar (Ches, 2026-12-29).
+    let riding = tempfile::tempdir().unwrap();
+    let b = riding.path();
+    std::fs::write(
+        b.join("config.toml"),
+        format!(
+            "contact_email = \"tester@example.com\"\nleague = \"Standard\"\n\
+             window_title = \"{GAME_TITLE}\"\nmenu_button = false\nboss_timer_button = false\n\
+             game_look = false\ngame_dir = {:?}\nskill_flash = true\n",
+            b.join("no-game").display().to_string(),
+        ),
+    )
+    .unwrap();
+    std::fs::write(client_log(b), "").unwrap();
+    let app = overlay(b, &url);
+    let pid = app.0.id();
+    check(
+        wait_log(b, "Orbglass is running", 1, Duration::from_secs(30)),
+        "the overlay for the life bar started".into(),
+    );
+    check(bring(game), "the game in front once more".into());
+    // The icons' window: its middle, from the bar's, and its bottom from the
+    // bar's top.
+    let on_bar = || {
+        let (h, ..) = windows_of(pid)
+            .into_iter()
+            .find(|(_, t, v)| t == "Orbglass ready skills" && *v)?;
+        let (mut w, mut inside) = (RECT::default(), RECT::default());
+        let mut corner = POINT::default();
+        // SAFETY: valid out-pointers and plain queries.
+        unsafe {
+            GetWindowRect(h, &mut w).ok()?;
+            GetClientRect(game, &mut inside).ok()?;
+            ClientToScreen(game, &mut corner).ok().ok()?;
+        }
+        let bar = pricer_core::life_bar::usual(inside.right, inside.bottom);
+        Some((
+            (w.left + w.right) / 2 - corner.x - bar.x - bar.width / 2,
+            w.bottom - corner.y - bar.y,
+        ))
+    };
+    let ready = wait_for(Duration::from_secs(8), || {
+        draw_bar(game, 1.0);
+        draw_life_bar(game, Some(0));
+        on_bar().is_some()
+    });
+    let at = on_bar();
+    check(
+        ready && at.is_some_and(|(x, y)| x.abs() <= 2 && (-3..=6).contains(&y)),
+        format!("a ready skill sits on the life bar: {at:?}"),
+    );
+    let mut at = None;
+    let followed = wait_for(Duration::from_secs(2), || {
+        draw_bar(game, 1.0);
+        draw_life_bar(game, Some(30));
+        at = on_bar();
+        at.is_some_and(|(x, _)| (28..=32).contains(&x))
+    });
+    check(followed, format!("it goes along with the bar: {at:?}"));
+    // The bar covered, or turned off in the game's options.
+    check(
+        wait_for(Duration::from_secs(5), || {
+            draw_bar(game, 1.0);
+            draw_life_bar(game, None);
+            on_bar().is_none()
+        }),
+        "without the bar there are no icons".into(),
+    );
+    check(
+        wait_for(Duration::from_secs(2), || {
+            draw_bar(game, 1.0);
+            draw_life_bar(game, Some(0));
+            on_bar().is_some()
+        }),
+        "they come back with it".into(),
     );
     drop(app);
 

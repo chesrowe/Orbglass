@@ -3855,6 +3855,7 @@ version = "0.1.340"
 dependencies = [
  "flate2",
  "insta",
+ "png",
  "proptest",
  "quick-xml",
  "regex",

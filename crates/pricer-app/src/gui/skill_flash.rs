@@ -1,15 +1,20 @@
-//! A skill pops up beside the cursor when its cooldown ends (Ches,
-//! 2026-12-28), so the player needn't look down at the skill bar in a fight,
-//! and fades after a few seconds, or goes at once when it is used.
+//! The skills that are ready, shown where the player looks in a fight anyway,
+//! rather than down at the skill bar. One of two ways, by the Settings:
+//!
+//! - On the character's own life bar, as small icons that are there for as
+//!   long as their skill is ready (Ches, 2026-12-29). [`ride`] finds that bar.
+//! - Beside the cursor: a skill pops up when its cooldown ends (Ches,
+//!   2026-12-28), and fades after a few seconds, or goes at once when it is
+//!   used.
 //!
 //! [`watch`] looks at that bar on the screen, `pricer_core::skill_flash`
-//! says what a look means, and [`SkillFlash::show`] draws the popups. What
+//! says what a look means, and [`SkillFlash::show`] draws the skills. What
 //! it draws is the skill's own icon from the game's files, found by comparing
 //! the bar's picture with all of them. The bar's picture itself is washed out
 //! with HDR on (Ches, 2026-12-28), and only stands in for a skill not known by
 //! its icon.
 //!
-//! Only ordinary pictures of that corner of the screen are taken, with the
+//! Only ordinary pictures of those two parts of the screen are taken, with the
 //! game in front, and none is kept but the last look of each icon (in
 //! memory, for the Settings). Nothing is read from the game or sent to it:
 //! using the skill stays the player's press.
@@ -20,6 +25,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 use pricer_core::Config;
 use pricer_core::config::{SKILL_FLASH_AT, SKILL_FLASH_FAR, SKILL_FLASH_SECONDS};
+use pricer_core::life_bar::{self, Rest, Row};
 use pricer_core::skill_flash::{
     self, Files, LOOKS_A_SECOND, LOWER, NAMES, Popup, Popups, SLOTS, Seen, TOP, Watch,
 };
@@ -65,7 +71,22 @@ const FOLLOW_EVERY: Duration = Duration::from_millis(8);
 /// changed in the Settings.
 const EXAMPLE_FOR: Duration = Duration::from_secs(1);
 
+/// How often the life bar is looked for: at rest, and while it moves. It was
+/// seen to move by up to 113 pixels between two looks at 24 a second, so
+/// more often then. Taking the picture takes some 16 ms of each.
+const RIDE_EVERY: Duration = Duration::from_millis(40);
+const RIDE_MOVING: Duration = Duration::from_millis(20);
+/// How long the icons' window stays open, clear, without the life bar: in a
+/// fight the bar is covered for moments all the time, and a new window each
+/// time would flicker.
+const KEPT_OPEN: Duration = Duration::from_secs(2);
+/// Room round the icons for their glow, in pixels at 4K.
+const GLOW: f32 = 9.0 / 172.0;
+
 const TITLE: &str = "Orbglass skill ready";
+/// The window on the life bar. A name of its own, as it can open in the same
+/// moment as the other closes.
+const BAR_TITLE: &str = "Orbglass ready skills";
 const GOLD: Color32 = Color32::from_rgb(233, 200, 119);
 
 /// A skill on the bar, to be drawn.
@@ -86,12 +107,29 @@ struct Known {
     skip: [bool; SLOTS],
     /// Skills just ready, not yet on screen.
     news: Vec<(usize, Skill, Instant)>,
+    /// Whether the skills go on the life bar rather than to the cursor.
+    on_bar: bool,
+    /// Since when each slot's skill is ready, if it is. Long ago for one not
+    /// seen on cooldown before: it is no news.
+    ready: [Option<Instant>; SLOTS],
+    /// The life bar as the icons take it, on the screen; none while it isn't
+    /// to be seen.
+    bar: Option<Bar>,
+    /// The icons' window, and where it is from the bar's top left corner.
+    riding: Option<(Window, (i32, i32))>,
     /// Slots whose skill was used, still on screen.
     used: Vec<usize>,
     /// The popups' window, while it is to follow the cursor.
     follow: Option<Follow>,
     /// Each slot's skill as last seen ready, not yet taken by the window.
     skills: [Option<Skill>; SLOTS],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Bar {
+    x: i32,
+    y: i32,
+    width: i32,
 }
 
 /// The watching thread's end.
@@ -105,11 +143,12 @@ pub struct Teller {
 /// runs.
 pub fn watch(tell: Teller, cache_dir: std::path::PathBuf) {
     follow(tell.clone());
+    ride(tell.clone());
     let looks = move || {
         // Begun with the first look, once the game's icons are read.
         let mut watch: Option<Watch> = None;
         let mut popups = Popups::default();
-        let mut kept: [Option<Instant>; SLOTS] = [None; SLOTS];
+        let mut kept: [Option<(Instant, Option<String>)>; SLOTS] = Default::default();
         // A slow picture would show in the game; said once, to be found.
         let mut slow = false;
         loop {
@@ -146,18 +185,22 @@ pub fn watch(tell: Teller, cache_dir: std::path::PathBuf) {
             let seen = watch.see(at, height, bar.width as usize, &bar.rgba);
             tracing::trace!(?seen, ?took, "the skill bar");
             let changes = popups.look(&seen);
+            tell.ready(at, popups.ready(), &seen);
             for (i, seen) in seen.into_iter().enumerate() {
                 if changes[i] == Some(Popup::Down) {
                     tell.used(i);
                 }
-                let old = kept[i].is_none_or(|then| at - then >= PICTURE_EVERY);
+                let art = watch.art(i).map(str::to_owned);
+                // Another skill in its place (other weapons in hand) at once.
+                let old = kept[i]
+                    .as_ref()
+                    .is_none_or(|(then, was)| at - *then >= PICTURE_EVERY || *was != art);
                 if !(seen == Seen::JustReady || seen == Seen::Ready && old) {
                     continue;
                 }
                 let spot = skill_flash::icon_spot(i, height);
-                let art = watch.art(i).map(str::to_owned);
                 if let Some(picture) = crate::recap::cut_spot(&bar, skill_flash::art_spot(spot)) {
-                    kept[i] = Some(at);
+                    kept[i] = Some((at, art.clone()));
                     let skill = Skill { art, picture };
                     tell.tell(i, skill, (seen == Seen::JustReady).then_some(at));
                 }
@@ -195,6 +238,79 @@ fn follow(tell: Teller) {
         .spawn(steps)
     {
         tracing::error!(error = %e, "the skills that are ready don't follow the cursor");
+    }
+}
+
+/// Finds the character's life bar, and keeps the icons' window on it, on a
+/// thread of its own: it looks far more often than the skill bar needs, and
+/// drawing the app must not hold it up.
+fn ride(tell: Teller) {
+    let looks = move || {
+        let mut rest = Rest::default();
+        // Said once, to be found when the icons don't come up.
+        let mut said = false;
+        loop {
+            let title = {
+                let mut k = tell.known.lock().unwrap();
+                let wanted = k.on_bar && k.ready.iter().any(Option::is_some);
+                if !wanted {
+                    k.bar = None;
+                }
+                k.watching.clone().filter(|_| wanted)
+            };
+            let game = title.and_then(|title| win::foreground().filter(|(_, t)| *t == title));
+            let Some(inside) = game.and_then(|(window, _)| win::inside_of(window)) else {
+                rest = Rest::default();
+                tell.bar(None);
+                std::thread::sleep(RIDE_EVERY * 4);
+                continue;
+            };
+            let (width, height) = (inside.right - inside.left, inside.bottom - inside.top);
+            let spot = life_bar::search_spot(width, height);
+            let usual = life_bar::usual(width, height);
+            let at = Instant::now();
+            let corner = (inside.left + spot.x, inside.top + spot.y);
+            let Some(picture) = crate::recap::screen(corner.0, corner.1, spot.width, spot.height)
+            else {
+                std::thread::sleep(RIDE_EVERY * 4);
+                continue;
+            };
+            let last = tell.known.lock().unwrap().bar;
+            let near = last.map_or((usual.x - spot.x, usual.y - spot.y), |b| {
+                (b.x - corner.0, b.y - corner.1)
+            });
+            let found = life_bar::find(height, picture.width as usize, &picture.rgba, near);
+            let place = found.map(|b| (corner.0 + b.x, corner.1 + b.y));
+            let bar = rest.look(at, height, place).map(|(x, y)| Bar {
+                x,
+                y,
+                width: usual.width,
+            });
+            tracing::trace!(?found, ?bar, took = ?at.elapsed(), "the life bar");
+            if let Some(bar) = bar
+                && !said
+            {
+                said = true;
+                tracing::info!(?bar, "the character's life bar is found");
+            }
+            tell.bar(bar);
+            let every = if rest.moving() {
+                RIDE_MOVING
+            } else {
+                RIDE_EVERY
+            };
+            std::thread::sleep(
+                every
+                    .saturating_sub(at.elapsed())
+                    .max(Duration::from_millis(2)),
+            );
+        }
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("skill-ride".into())
+        .spawn(looks)
+    {
+        tracing::error!(error = %e, "the skills that are ready can't sit on the life bar");
     }
 }
 
@@ -263,6 +379,45 @@ fn cell(i: usize, at: (i32, i32)) -> egui::Pos2 {
     pos2(place(i % ROW, ROW, at.0), place(i / ROW, ROWS, at.1))
 }
 
+/// `poe2-pricer skill-flash --life-bar --pictures FOLDER`: where the life bar
+/// is found in each picture (PNG, in order of their names) of the middle of a
+/// screen `height` pixels high, and how long a look takes, as JSON.
+pub fn replay_life_bar(folder: &std::path::Path, height: i32) -> anyhow::Result<()> {
+    let mut near = None;
+    let (mut found, mut took) = (Vec::new(), Vec::new());
+    for file in pictures(folder)? {
+        let ([width, high], rgba) =
+            super::textures::png_rgba(&std::fs::read(&file)?).map_err(anyhow::Error::msg)?;
+        let started = Instant::now();
+        let middle = (width as i32 / 2, high as i32 / 2);
+        let bar = life_bar::find(height, width as usize, &rgba, near.unwrap_or(middle));
+        took.push(started.elapsed().as_secs_f64() * 1000.0);
+        near = bar.map(|b| (b.x, b.y)).or(near);
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        found.push(serde_json::json!([name, bar.map(|b| [b.x, b.y])]));
+    }
+    took.sort_by(f64::total_cmp);
+    println!(
+        "{}",
+        serde_json::json!({
+            "found": found,
+            "middle_ms": took.get(took.len() / 2),
+            "most_ms": took.last(),
+        })
+    );
+    Ok(())
+}
+
+/// The PNGs of a folder, by name.
+fn pictures(folder: &std::path::Path) -> anyhow::Result<Vec<std::path::PathBuf>> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)?
+        .filter_map(|f| Some(f.ok()?.path()))
+        .filter(|f| f.extension().is_some_and(|e| e == "png"))
+        .collect();
+    files.sort();
+    Ok(files)
+}
+
 /// The game's own icons, or none if they can't be read: the bar is watched
 /// all the same, less surely.
 fn icons(game_dir: &str, cache_dir: &std::path::Path) -> Files {
@@ -285,11 +440,7 @@ pub fn replay(
     game_dir: &str,
     cache_dir: &std::path::Path,
 ) -> anyhow::Result<()> {
-    let mut files: Vec<_> = std::fs::read_dir(folder)?
-        .filter_map(|f| Some(f.ok()?.path()))
-        .filter(|f| f.extension().is_some_and(|e| e == "png"))
-        .collect();
-    files.sort();
+    let files = pictures(folder)?;
     let files_read = crate::icons::skill_faces(game_dir, cache_dir)?;
     let icons_known = files_read.len();
     let mut watch = Watch::new(files_read);
@@ -357,6 +508,43 @@ impl Teller {
         k.skills[i] = Some(skill);
     }
 
+    /// Which skills are ready, by a look `at`.
+    fn ready(&self, at: Instant, ready: [bool; SLOTS], seen: &[Seen; SLOTS]) {
+        let mut k = self.known.lock().unwrap();
+        let mut changed = false;
+        for i in 0..SLOTS {
+            let since = match (k.ready[i], ready[i]) {
+                (_, false) => None,
+                (_, true) if seen[i] == Seen::JustReady => Some(at),
+                (Some(since), true) => Some(since),
+                // Longer ago than a glow lasts.
+                (None, true) => Some(at.checked_sub(Duration::from_secs(60)).unwrap_or(at)),
+            };
+            changed |= since != k.ready[i];
+            k.ready[i] = since;
+        }
+        if changed && k.on_bar {
+            self.ctx.request_repaint();
+        }
+    }
+
+    /// Where the life bar is, or that it isn't to be seen.
+    fn bar(&self, bar: Option<Bar>) {
+        let mut k = self.known.lock().unwrap();
+        // Only its coming and going is drawn anew. Its window is moved here,
+        // at once.
+        if k.bar.is_some() != bar.is_some() || k.bar.map(|b| b.width) != bar.map(|b| b.width) {
+            self.ctx.request_repaint();
+        }
+        k.bar = bar;
+        if let (Some(bar), Some((window, by))) = (bar, k.riding) {
+            let to = (bar.x + by.0, bar.y + by.1);
+            if win::window_at(window) != Some(to) {
+                win::move_soon(window, to);
+            }
+        }
+    }
+
     fn used(&self, i: usize) {
         tracing::debug!(slot = NAMES[i], "a skill was used");
         self.known.lock().unwrap().used.push(i);
@@ -394,6 +582,11 @@ pub struct SkillFlash {
     /// each frame, and a builder that changed with it would have egui move
     /// it as well.
     opened: egui::Pos2,
+    /// The window on the life bar, once found; its pixels to a point, and
+    /// the bar it was last drawn for, and when.
+    bar_window: Option<Window>,
+    bar_scale: Option<f32>,
+    bar_seen: Option<(Bar, Instant)>,
     /// Each slot's icon, for the Settings.
     icons: Mutex<[Option<Drawn>; SLOTS]>,
 }
@@ -433,6 +626,9 @@ impl SkillFlash {
             example: Mutex::default(),
             window: None,
             opened: egui::Pos2::ZERO,
+            bar_window: None,
+            bar_scale: None,
+            bar_seen: None,
             icons: Mutex::default(),
         }
     }
@@ -451,6 +647,7 @@ impl SkillFlash {
         if k.game_dir != config.game_dir {
             k.game_dir.clone_from(&config.game_dir);
         }
+        k.on_bar = config.skill_flash_life_bar;
         k.skip = NAMES.map(|name| config.skill_flash_skip.iter().any(|s| s == name));
     }
 
@@ -458,6 +655,7 @@ impl SkillFlash {
         let k = self.tell.known.lock().unwrap();
         serde_json::json!({
             "watching": k.watching.is_some(),
+            "on_life_bar": k.on_bar,
             "skip": k.skip,
         })
     }
@@ -497,7 +695,8 @@ impl SkillFlash {
             .retain(|u| config.skill_flash && u.gone() < 1.0 && !off(u));
     }
 
-    /// Called every frame: draws the skills that are ready beside the cursor.
+    /// Called every frame: draws the skills that are ready, where the
+    /// Settings have them.
     pub fn show(&mut self, ctx: &egui::Context, over_game: bool, config: &Config) {
         // Asked for as soon as a skill is seen, so that its icon is there by
         // the time it pops up.
@@ -507,6 +706,12 @@ impl SkillFlash {
             }
         }
         self.update(ctx, config);
+        let on_bar = config.skill_flash && config.skill_flash_life_bar;
+        self.show_on_bar(ctx, on_bar && over_game, config);
+        if on_bar {
+            // For the bar, not to pop up if the cursor is chosen next.
+            self.up.clear();
+        }
         let example = *self.example.lock().unwrap();
         let example = example.filter(|(_, at)| at.elapsed() < EXAMPLE_FOR);
         let at = example.map_or((config.skill_flash_x, config.skill_flash_y), |(at, _)| at);
@@ -595,6 +800,87 @@ impl SkillFlash {
         }
     }
 
+    /// The skills on the character's life bar, each in a place of its own, so
+    /// that the player learns where to look.
+    fn show_on_bar(&mut self, ctx: &egui::Context, wanted: bool, config: &Config) {
+        let (bar, ready) = {
+            let k = self.tell.known.lock().unwrap();
+            (k.bar, k.ready)
+        };
+        if let Some(bar) = bar {
+            self.bar_seen = Some((bar, Instant::now()));
+        }
+        let last = self.bar_seen.filter(|(_, at)| at.elapsed() < KEPT_OPEN);
+        let skills: Vec<(Drawn, Option<Instant>)> = places(config)
+            .filter_map(|i| Some((self.drawn(ctx, i)?, ready[i])))
+            .collect();
+        let Some((last, _)) = last.filter(|_| wanted && !skills.is_empty()) else {
+            // Not drawn this frame, so egui closes its window.
+            self.bar_window = None;
+            self.tell.known.lock().unwrap().riding = None;
+            return;
+        };
+        let row = life_bar::row(skills.len(), last.width);
+        let glow = (GLOW * last.width as f32).ceil() as i32;
+        // As big as it ever gets, so that its size stays with other skills.
+        let most = life_bar::row(SLOTS, last.width);
+        let wide = SLOTS as i32 * (most.side + most.gap) + 2 * glow;
+        let high = life_bar::row(1, last.width).side + 2 * glow;
+        let by = ((last.width - wide) / 2, row.top - glow);
+        let scale = self.bar_scale.unwrap_or(ctx.pixels_per_point());
+        let builder = egui::ViewportBuilder::default()
+            .with_title(BAR_TITLE)
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top()
+            .with_taskbar(false)
+            .with_active(false)
+            .with_resizable(false)
+            // It is over the middle of the fight.
+            .with_mouse_passthrough(true)
+            .with_inner_size([wide as f32 / scale, high as f32 / scale]);
+        let mut glows = false;
+        let scale = ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of(BAR_TITLE),
+            builder,
+            |ui, _class| {
+                let scale = ui.ctx().pixels_per_point();
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new())
+                    .show(ui, |ui| {
+                        // Clear while the bar isn't to be seen.
+                        for (n, (drawn, since)) in skills.iter().enumerate() {
+                            let Some(since) = since.filter(|_| bar.is_some()) else {
+                                continue;
+                            };
+                            let t = since.elapsed().as_secs_f32();
+                            glows |= t < GLOWS_FOR;
+                            let rect = icon_rect(n, row, by.0, glow, scale);
+                            let rect = rect.translate(ui.max_rect().min.to_vec2());
+                            paint_ready(ui, rect, &drawn.icon(ui.ctx()), t);
+                        }
+                    });
+                scale
+            },
+        );
+        self.bar_scale = Some(scale);
+        if self.bar_window.is_none() {
+            self.bar_window = win::find(BAR_TITLE);
+        }
+        if let Some(window) = self.bar_window {
+            win::set_styles(window, true);
+            // Where it is by now, which may be past what was drawn for.
+            let at = self.tell.known.lock().unwrap().bar.unwrap_or(last);
+            win::move_to(window, (at.x + by.0, at.y + by.1));
+            self.tell.known.lock().unwrap().riding = Some((window, by));
+        }
+        if glows {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
     /// Slot `i`'s skill as last seen, if one was.
     fn drawn(&self, ctx: &egui::Context, i: usize) -> Option<Drawn> {
         let new = self.tell.known.lock().unwrap().skills[i].take();
@@ -610,6 +896,52 @@ fn texture(ctx: &egui::Context, name: &str, picture: &Picture) -> egui::TextureH
     let size = [picture.width as usize, picture.height as usize];
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &picture.rgba);
     ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
+}
+
+/// The slots that go on the life bar, in order: the skill bar's lower row and
+/// then its top one, less those turned off.
+fn places(config: &Config) -> impl Iterator<Item = usize> {
+    let off = |i: &usize| config.skill_flash_skip.iter().any(|s| s == NAMES[*i]);
+    (TOP..SLOTS).chain(0..TOP).filter(move |i| !off(i))
+}
+
+/// Where the `n`-th icon of a row is in its window, in points. The window
+/// begins `from` pixels from the bar's left, and has `glow` round the row.
+fn icon_rect(n: usize, row: Row, from: i32, glow: i32, scale: f32) -> Rect {
+    let left = row.left - from + n as i32 * (row.side + row.gap);
+    let side = row.side as f32;
+    Rect::from_min_size(
+        pos2(left as f32, glow as f32) / scale,
+        vec2(side, side) / scale,
+    )
+}
+
+/// A skill on the life bar, `t` seconds after it was ready: a glow at first,
+/// then only the icon in a thin dark frame, as the bar has.
+fn paint_ready(ui: &Ui, rect: Rect, icon: &egui::TextureHandle, t: f32) {
+    let (_, glow, _) = stage(t, 0.0);
+    let line = rect.width() / 24.0;
+    for ring in 1..=4 {
+        let ring = ring as f32;
+        ui.painter().rect_stroke(
+            rect.expand(ring * line),
+            2.0 + ring * line,
+            egui::Stroke::new(line * 1.2, GOLD.gamma_multiply(glow * 0.7 / ring)),
+            egui::StrokeKind::Outside,
+        );
+    }
+    paint_icon(ui, rect, icon, Color32::WHITE);
+    let edge = if glow > 0.0 {
+        GOLD
+    } else {
+        Color32::from_rgb(26, 21, 18)
+    };
+    ui.painter().rect_stroke(
+        rect,
+        line,
+        egui::Stroke::new(line * 1.2, edge),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// How big a popup is beside its size at rest, how bright its glow is and how
@@ -673,40 +1005,35 @@ pub fn section(ui: &mut Ui, c: &mut Config, flash: &SkillFlash) {
     super::look::heading(ui, "Skill cooldowns");
     ui.checkbox(
         &mut c.skill_flash,
-        "Show a skill at the cursor when its cooldown ends (new)",
+        "Show which skills are ready to use (new)",
     )
     .on_hover_text(
         "Still being tested. The app looks at the skill bar at the bottom right of the \
-         screen ten times a second, and shows a skill's icon beside the cursor when it can \
-         be used again. It fades after a few seconds, or goes as soon as you use the skill. A skill with several uses shows once all of \
-         them are back. Works with the mouse and keyboard skill bar, not a controller's.",
+         screen, and shows the icons of the skills you can use where you look in a fight \
+         anyway. A skill with several uses shows once all of them are back. Works with the \
+         mouse and keyboard skill bar, not a controller's.",
     );
     if !c.skill_flash {
         return;
     }
     ui.horizontal(|ui| {
-        ui.label("It fades after");
-        ui.add(egui::Slider::new(&mut c.skill_flash_seconds, SKILL_FLASH_SECONDS).text("seconds"));
-        ui.label("or as soon as you use the skill.");
+        ui.radio_value(
+            &mut c.skill_flash_life_bar,
+            true,
+            "On your character's life bar",
+        )
+        .on_hover_text("A small icon for each skill, there for as long as the skill is ready.");
+        ui.radio_value(&mut c.skill_flash_life_bar, false, "At the cursor")
+            .on_hover_text("A skill pops up when its cooldown ends, and fades.");
     });
-    ui.label("Where it shows, from the tip of your cursor (move a slider to see it there):");
-    let far = -SKILL_FLASH_FAR..=SKILL_FLASH_FAR;
-    let across = egui::Slider::new(&mut c.skill_flash_x, far.clone()).text("to the right");
-    let across = ui.add(across).on_hover_text("Below 0, it is to the left.");
-    let down = egui::Slider::new(&mut c.skill_flash_y, far).text("down");
-    let down = ui
-        .add(down)
-        .on_hover_text("Below 0, it is above the cursor.");
-    let usual = (SKILL_FLASH_AT, SKILL_FLASH_AT);
-    let moved = (c.skill_flash_x, c.skill_flash_y) != usual;
-    let reset = ui.add_enabled(moved, egui::Button::new("Back to the usual place"));
-    if reset.clicked() {
-        (c.skill_flash_x, c.skill_flash_y) = usual;
-    }
-    if reset.clicked() || [&across, &down].iter().any(|r| r.dragged() || r.changed()) {
-        let at = (c.skill_flash_x, c.skill_flash_y);
-        *flash.example.lock().unwrap() = Some((at, Instant::now()));
-        ui.ctx().request_repaint_after(EXAMPLE_FOR);
+    if c.skill_flash_life_bar {
+        ui.label(
+            "The icons sit on the small life and mana bar over your character. They need that \
+             bar turned on in the game's options, and hide while it is covered. Turn off the \
+             skills that have no cooldown below, as they are always ready.",
+        );
+    } else {
+        cursor_section(ui, c, flash);
     }
     ui.add_space(4.0);
     let icons: [_; SLOTS] =
@@ -761,6 +1088,34 @@ pub fn section(ui: &mut Ui, c: &mut Config, flash: &SkillFlash) {
         }
         let now = if on { "shows" } else { "doesn't show" };
         response.on_hover_text(format!("{}: {now}. Click to change it.", place(i)));
+    }
+}
+
+/// How long a popup at the cursor stays, and where it is.
+fn cursor_section(ui: &mut Ui, c: &mut Config, flash: &SkillFlash) {
+    ui.horizontal(|ui| {
+        ui.label("It fades after");
+        ui.add(egui::Slider::new(&mut c.skill_flash_seconds, SKILL_FLASH_SECONDS).text("seconds"));
+        ui.label("or as soon as you use the skill.");
+    });
+    ui.label("Where it shows, from the tip of your cursor (move a slider to see it there):");
+    let far = -SKILL_FLASH_FAR..=SKILL_FLASH_FAR;
+    let across = egui::Slider::new(&mut c.skill_flash_x, far.clone()).text("to the right");
+    let across = ui.add(across).on_hover_text("Below 0, it is to the left.");
+    let down = egui::Slider::new(&mut c.skill_flash_y, far).text("down");
+    let down = ui
+        .add(down)
+        .on_hover_text("Below 0, it is above the cursor.");
+    let usual = (SKILL_FLASH_AT, SKILL_FLASH_AT);
+    let moved = (c.skill_flash_x, c.skill_flash_y) != usual;
+    let reset = ui.add_enabled(moved, egui::Button::new("Back to the usual place"));
+    if reset.clicked() {
+        (c.skill_flash_x, c.skill_flash_y) = usual;
+    }
+    if reset.clicked() || [&across, &down].iter().any(|r| r.dragged() || r.changed()) {
+        let at = (c.skill_flash_x, c.skill_flash_y);
+        *flash.example.lock().unwrap() = Some((at, Instant::now()));
+        ui.ctx().request_repaint_after(EXAMPLE_FOR);
     }
 }
 
@@ -902,5 +1257,55 @@ mod tests {
         assert_eq!(told(TOP + 1), 0, "turned off");
         // Its picture is still kept, to be turned on by.
         assert!(flash.teller().known.lock().unwrap().skills[TOP + 1].is_some());
+    }
+
+    #[test]
+    fn the_icons_on_the_life_bar_keep_their_places() {
+        let config = Config {
+            skill_flash_skip: vec![NAMES[0].into(), NAMES[TOP + 2].into()],
+            ..Config::default()
+        };
+        let places: Vec<_> = places(&config).map(|i| NAMES[i]).collect();
+        assert_eq!(
+            places,
+            ["lower 1", "lower 2", "lower 4", "lower 5", "top 2", "top 3"]
+        );
+        // Whatever the scale, a row stays inside of its window, glow and all.
+        for (skills, scale) in [(1, 1.0), (5, 1.5), (SLOTS, 1.25)] {
+            let row = life_bar::row(skills, 172);
+            let most = life_bar::row(SLOTS, 172);
+            let glow = (GLOW * 172.0).ceil() as i32;
+            let wide = SLOTS as i32 * (most.side + most.gap) + 2 * glow;
+            let from = (172 - wide) / 2;
+            let first = icon_rect(0, row, from, glow, scale);
+            let last = icon_rect(skills - 1, row, from, glow, scale);
+            assert!(first.left() * scale >= glow as f32 - 1.0, "{first:?}");
+            assert!(
+                last.right() * scale <= (wide - glow) as f32 + 1.0,
+                "{last:?}"
+            );
+            // And over the bar's middle.
+            let middle = (first.left() + last.right()) / 2.0 * scale + from as f32;
+            assert!((middle - 86.0).abs() <= 1.0, "{middle}");
+        }
+    }
+
+    #[test]
+    fn a_skill_is_on_the_bar_while_it_is_ready_and_glows_only_as_news() {
+        let ctx = egui::Context::default();
+        let flash = SkillFlash::new(&ctx);
+        let since = |ready: bool, seen: Seen| {
+            let at = Instant::now();
+            flash.tell.ready(at, [ready; SLOTS], &[seen; SLOTS]);
+            let since = flash.tell.known.lock().unwrap().ready[3];
+            since.map(|s| at - s)
+        };
+        let long = Duration::from_secs_f32(GLOWS_FOR);
+        assert_eq!(since(false, Seen::Nothing), None);
+        assert!(since(true, Seen::Ready).unwrap() > long);
+        assert!(since(true, Seen::Ready).unwrap() > long);
+        assert_eq!(since(false, Seen::Cooling), None);
+        assert_eq!(since(true, Seen::JustReady), Some(Duration::ZERO));
+        assert!(since(true, Seen::Waiting).unwrap() < long);
     }
 }

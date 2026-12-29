@@ -263,6 +263,8 @@ crates/
                                        picture, a fight followed from look to look
     skill_flash.rs                     skills flashing at the cursor: where the skill bar's icons are on any
                                        screen, a cooldown's hand followed from look to look, when it ended
+    life_bar.rs                        ready skills on the character's own life bar: where it is on the screen,
+                                       how the icons follow it (Rest), their sizes (row)
     build_compare.rs                   a build against itself with a search's changes: every
                                        stat now and after, rotations, what the score is
     pack_layout.rs                     where the enemies stand: preset layouts in metres,
@@ -502,8 +504,8 @@ crates/
                                        reminders, deaths.rs: the Death journal, with the
                                        note after a death, maps.rs: Maps, boss_timer.rs: Boss times
                                        with the hourglass over the game), story.rs: Story (the
-                                       season on one page); skill_flash.rs: skills flashing at
-                                       the cursor when ready, and their part of the Settings;
+                                       season on one page); skill_flash.rs: the skills that
+                                       are ready, on the life bar or at the cursor, and their part of the Settings;
                                        rune_page.rs: prices beside the game's Runeshape page;
                                        campaign.rs:
                                        the Campaign tab; loot_filter.rs: the Loot
@@ -529,6 +531,7 @@ fixtures/http/    poe.ninja answers (recorded), trade and GitHub answers (hand-w
 fixtures/http/lists/ the trade site's own mod and currency lists (recorded, whole), for the harness
 fixtures/neversink/ NeverSink's Strict filter (recorded, MIT, its LICENSE beside it)
 fixtures/rune_page/ the game's Runeshape page, from Ches's screenshots (recorded)
+fixtures/life_bar/ the character's life bar, from Ches's screenshots (recorded)
 fixtures/boss_watch/ a boss's bar and the "Map Completed" notice (drawn)
 fixtures/recap/   the game's Death Summary, cut from Ches's screenshot (recorded)
 fixtures/pob/     a Path of Building build and a GGG character answer (hand-written),

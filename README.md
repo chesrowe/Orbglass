@@ -71,7 +71,7 @@ The art in the windows is Grinding Gear Games', read from your own copy of the g
 - **Waystone check:** what a map's mods do to your character.
 - **Progress:** missable campaign rewards, the road to level 100, a map tracker,
   a death journal, boss kill times and your season's story on one page.
-- **Skill cooldowns:** a skill flashes beside your cursor when it is ready again.
+- **Skill cooldowns:** the skills you can use, on your character's life bar or beside your cursor.
 - **Runeshape rewards:** each reward's price beside the game's own page, with the
   most valuable marked.
 - **Share a picture:** the camera on every window copies a picture of it to

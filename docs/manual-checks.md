@@ -1465,8 +1465,14 @@ Its list is a tab of Progress, beside the Road to 100.
       is easy to read over a fight, a drag moves it and it stays there, and
       it's gone with the game out of front. A pinnacle boss's kill says
       "Pinnacle". Dying or leaving while it runs says "not counted".
-- [ ] Skills that flash (2026-12-28): with "Show a skill at the cursor when
-      its cooldown ends (new)" on, stand a few seconds in the hideout: the
+- [ ] Ready skills on the life bar (2026-12-29): with "Show which skills are
+      ready to use (new)" on and "On your character's life bar" picked, each
+      ready skill's icon sits on the bar over the character, goes within a
+      quarter second of its use and comes back with a glow. The icons go along
+      when the bar is thrown aside in a fight, without shaking, and hide under
+      the Escape menu. The game's frame rate is as before.
+- [ ] Skills that flash (2026-12-28): with "At the cursor" picked
+      there, stand a few seconds in the hideout: the
       skills show in Settings > In game, each in its place. In a map, each
       flashes as its cooldown ends (compare with the bar: within a quarter
       second), a trap once all its uses are back, and none flashes from low
