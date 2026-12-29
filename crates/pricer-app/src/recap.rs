@@ -54,6 +54,46 @@ impl Picture {
         turned(&tall)
     }
 
+    /// Dark letters on a light page made black on white, however bright the
+    /// screen is. With HDR on, Windows gives a picture of the screen much
+    /// lighter than it looks, its lightest parts cut off at white, and the
+    /// thin "1" of the Runeshape page's "1x" was lost at some brightnesses
+    /// (Ches, 2026-12-29). Only darkening it back read worse than leaving it.
+    ///
+    /// The page is more than half of such a picture and the letters far
+    /// less, so the middle light, and a little over, is the page's own: it
+    /// becomes white, with its stains, and the darkest becomes black.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn black_on_white(&self) -> Picture {
+        let light = |&[r, g, b, _]: &[u8; 4]| {
+            ((299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b)) / 1000) as u8
+        };
+        let lights: Vec<u8> = self.rgba.as_chunks::<4>().0.iter().map(light).collect();
+        let mut count = [0usize; 256];
+        for &v in &lights {
+            count[usize::from(v)] += 1;
+        }
+        // The light that `percent` of the picture is no lighter than.
+        let at = |percent: usize| {
+            let mut so_far = 0;
+            let reached = count.iter().position(|n| {
+                so_far += n;
+                so_far * 100 >= lights.len() * percent
+            });
+            reached.unwrap_or(0) as f32
+        };
+        let (black, white) = (at(2), at(60));
+        let stretch = 255.0 / (white - black).max(1.0);
+        let rgba = lights
+            .iter()
+            .flat_map(|&v| {
+                let v = ((f32::from(v) - black) * stretch).round().clamp(0.0, 255.0) as u8;
+                [v, v, v, 255]
+            })
+            .collect();
+        Picture { rgba, ..*self }
+    }
+
     /// Whether it shows nothing: one colour all over. That is what Windows
     /// gives for a game in exclusive fullscreen.
     pub fn is_blank(&self) -> bool {
@@ -221,9 +261,14 @@ pub fn page_rewards(list: &Picture, height: i32) -> Vec<pricer_core::rune_page::
     let Some(reader) = reader() else {
         return Vec::new();
     };
-    let by = if height < SMALL as i32 { 2.0 } else { 1.0 };
-    let lines = text(&reader, list, by);
-    tracing::debug!(?lines, "the Runeshape page's list");
+    // Tried on every page Ches sent, at eight brightnesses: with these, no
+    // amount was lost at any size; as they are, one in ten was. More isn't
+    // better: at three times its size a 4K screen's lost some again.
+    let by = if height < SMALL as i32 { 3.0 } else { 1.5 };
+    let lines = text(&reader, &list.black_on_white(), by);
+    // In the log as read: when a price is missing, that is the first thing to
+    // know. It comes only when the list changes.
+    tracing::info!(?lines, "the Runeshape page's list");
     pricer_core::rune_page::rewards(&lines, height)
 }
 
@@ -711,6 +756,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn letters_are_black_on_white_however_bright_the_picture() {
+        // A page of 200, stained to 180 here and there, letters of 40.
+        let page = |light: fn(f32) -> f32| Picture {
+            width: 100,
+            height: 10,
+            rgba: (0..1000)
+                .map(|i| match i % 20 {
+                    0 => 40.0,
+                    1..4 => 180.0,
+                    _ => 200.0,
+                })
+                .flat_map(|v| {
+                    let v = light(v).min(255.0) as u8;
+                    [v, v, v, 255]
+                })
+                .collect(),
+        };
+        for p in [page(|v| v), page(|v| v * 0.5), page(|v| v * 1.6)] {
+            let clear = p.black_on_white();
+            assert_eq!((clear.width, clear.height), (100, 10));
+            assert_eq!(clear.rgba[..4], [0, 0, 0, 255], "a letter");
+            assert_eq!(clear.rgba[16..20], [255; 4], "the page");
+            assert!(clear.rgba[4] >= 220, "a stain: {}", clear.rgba[4]);
+        }
+        // Nothing on it: nothing to divide by.
+        let blank = Picture {
+            width: 2,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 0, 0, 0, 255],
+        };
+        assert_eq!(blank.black_on_white().rgba.len(), 8);
+    }
+
     /// Rows of five runes have the reward's name right beside the last one.
     /// Ches saw no price at "Claws" until the mouse was on it, which draws a
     /// light around the row (the second picture).
@@ -749,7 +828,7 @@ mod tests {
         }
     }
 
-    /// The page as a brighter screen gives it: `gain` times the light, cut off
+    /// The page as a brighter (or dimmer) screen gives it: `gain` times the light, cut off
     /// where a picture's colours end. An HDR screen's pictures come out so.
     #[cfg(windows)]
     fn brighter(p: &Picture, gain: f32) -> Picture {
@@ -832,7 +911,7 @@ mod tests {
                 height,
                 rgba,
             };
-            for gain in [1.0, 1.5, 2.0, 3.0, 4.0] {
+            for gain in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0] {
                 for by in [1.0, 0.6667, 0.5] {
                     let high = (2160.0_f32 * by).round() as i32;
                     let found = rune_page(&brighter(&whole, gain).scaled(by), high);

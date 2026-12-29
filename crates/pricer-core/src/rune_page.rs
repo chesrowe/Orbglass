@@ -210,14 +210,38 @@ pub fn rewards(lines: &[Text], height: i32) -> Vec<Reward> {
             // can tell which: said to have no price, so that it doesn't look
             // forgotten. Less than a short word is a stain.
             let unknown = (letters(&line.text).len() >= 4).then_some(None);
+            let alone = known(&line.text);
+            // Only when it isn't enough by itself: what is before it may as
+            // well be runes.
+            let name = if matches!(alone, Some(Some(_))) {
+                alone
+            } else {
+                let whole = known(&whole_row(line, lines, height)).filter(Option::is_some);
+                whole.or(alone).or(unknown)
+            };
             Some(Reward {
-                name: known(&line.text).or(unknown)?,
+                name: name?,
                 middle: list.y as f32 + line.area.y + line.area.h / 2.0,
             })
         })
         .collect();
     rewards.sort_by(|a, b| a.middle.total_cmp(&b.middle));
     rewards
+}
+
+/// A line's text with what else was read left of it in its row: "Skill:" is
+/// a line of its own now and then.
+fn whole_row(line: &Text, lines: &[Text], height: i32) -> String {
+    let middle = |l: &Text| l.area.y + l.area.h / 2.0;
+    // Rows are 0.043 of the screen's height apart.
+    let near = height as f32 * 0.01;
+    let mut row: Vec<&Text> = lines
+        .iter()
+        .filter(|l| (middle(l) - middle(line)).abs() < near && l.area.x <= line.area.x)
+        .collect();
+    row.sort_by(|a, b| a.area.x.total_cmp(&b.area.x));
+    let texts: Vec<&str> = row.iter().map(|l| l.text.as_str()).collect();
+    texts.join(" ")
 }
 
 /// Which reward a line of the page names, `Some(None)` for one that can't be
@@ -250,7 +274,9 @@ fn known(line: &str) -> Option<Option<String>> {
         if let Some((_, support)) = gem {
             return Some(closest(&rest, |l| l.support == Some(support)).map(|l| l.name.clone()));
         }
-        if let Some(amount) = amount(word) {
+        // A rune before the amount can look like one: the last one counts.
+        let another = words.get(i + 1).is_some_and(|w| amount(w).is_some());
+        if let Some(amount) = amount(word).filter(|_| !another) {
             // "1x Uncut Skill Gem": the amount came first, so it's no gem.
             let found = closest(&rest, |l| l.support.is_none());
             return Some(
@@ -315,6 +341,8 @@ fn words(line: &str) -> Vec<String> {
 /// "3x" as a number. The game's old-style 1 and 0 look like letters, and are
 /// read as such.
 fn amount(word: &str) -> Option<u32> {
+    // A speck before it is read as a quote mark.
+    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '|' && c != '!');
     let number = word.strip_suffix(['x', 'X', '×'])?;
     if number.is_empty() || number.chars().count() > 2 {
         return None;
@@ -478,6 +506,10 @@ mod tests {
         is("x Greater Exalted Orb", None);
         // A rune that looks like an x, before an amount that was read.
         is("x 3x Greater Exalted Orb", Some("3x Greater Exalted Orb"));
+        // As Windows read the runes beside the name.
+        is("•X lx The Greatwolf's Rune of Claws", claws);
+        is("•X 'IX The Greatwolf's Rune of Claws", claws);
+        is("lx 3x Greater Exalted Orb", Some("3x Greater Exalted Orb"));
         // "Farrul's Rune of the Hunt" is another one, and its start may be
         // what wasn't read.
         is("x Rune of the Hunt", Some("Rune of the Hunt"));
@@ -504,6 +536,38 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].name, None);
         assert_eq!(rewards(&[line("% lx")], 2160), []);
+    }
+
+    #[test]
+    fn a_row_read_in_two_pieces_is_put_together() {
+        let line = |text: &str, x: f32, y: f32| Text {
+            text: text.into(),
+            area: Area {
+                x,
+                y,
+                w: 802.0 - x,
+                h: 38.0,
+            },
+        };
+        let lines = [
+            line("Explosive Transmutation", 420.0, 600.0),
+            // Its own height differs a little: other letters. (Its right end
+            // doesn't matter here, only that it isn't the names'.)
+            Text {
+                area: Area {
+                    w: 90.0,
+                    ..line("", 310.0, 606.0).area
+                },
+                text: "Skill:".into(),
+            },
+            line("Skill: Hollow Shell", 480.0, 505.0),
+        ];
+        let found = rewards(&lines, 2160);
+        let names: Vec<_> = found.iter().map(|r| r.name.as_deref()).collect();
+        assert_eq!(
+            names,
+            [Some("Hollow Shell"), Some("Explosive Transmutation")]
+        );
     }
 
     /// The longest name there is, where it is on Ches's screen.

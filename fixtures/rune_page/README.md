@@ -14,6 +14,8 @@ that screen. Everything else is black, so the pictures are smaller.
   the name right beside the last, "1x The Greatwolf's Rune of Willpower" and
   "... of Claws", and six random uniques. In the second the mouse is on the
   row of Claws. The app's own prices at the right are left out.
+- `long-4k.png` (2026-12-29): one tall row of six runes, "1x Hedgewitch
+  Assandra's Rune of Wisdom", the longest name there is.
 
 `recap.rs` reads them with Windows' text reading, whole and shrunk to what
 1440p and 1080p screens show, and `tests/standin_game.rs` shows one to the

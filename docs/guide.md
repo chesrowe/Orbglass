@@ -592,8 +592,8 @@ and still being tested), you needn't open the Market for these. Open the page
 in the game and each reward's price shows beside it within a second, the most
 valuable marked "best". A price here is in exalted, chaos or divine, whichever
 reads best, whatever "Show prices in" says. A grey price may be off, as in the Market, and "no
-price" is a random unique, a Verisium Pile or anything else the tab has no
-price for. The prices go when you close the page, and clicks go through them.
+price" is a random unique, a Verisium Pile, anything else the tab has no
+price for, or a reward the app couldn't read. The prices go when you close the page, and clicks go through them.
 The first time, a gem may say "no price" until its turn to be looked up comes
 (above). The app looks for the page at the left of the screen five times a
 second while the game is in front, and keeps no picture. The game has to be in
