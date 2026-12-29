@@ -128,6 +128,96 @@ fn a_rotation_step_locked_to_weapon_set_2_is_worked_out_in_set_2() {
     );
 }
 
+/// A rotation used over both weapon sets is searched over both by its own DPS
+/// (Ches, 2026-12-29: his traps are thrown from set 2, the fight is in set 1,
+/// and set 2 had only goals of its own to pick from). Its passives can go to
+/// one set, nothing is told of set 2 apart, and the changes made are worth
+/// what the search said.
+#[test]
+#[ignore = "needs POE2_PRICER_POB_DIR (a clone of PathOfBuilding-PoE2) and the built helper"]
+fn the_optimizer_searches_both_sets_for_a_rotation_over_both() {
+    use pricer_core::optimize::{OptimizeRequest, ROTATION_GOAL};
+    use pricer_core::pob::Change;
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let cache = tempfile::tempdir().unwrap();
+    let build = set_locked_fixture(cache.path());
+    let mut calc = Calc::start(&find(&dir).unwrap(), &cache.path().join("pob-calc")).unwrap();
+    let b = calc.load(&build).unwrap().clone();
+    let set1 = b.skill_named("Fragmentation Rounds");
+    let set2 = b.skill_named("High Velocity Rounds").unwrap();
+    let rotation = Rotation {
+        steps: ["Fragmentation Rounds", "High Velocity Rounds"]
+            .map(|s| Step::parse(s).unwrap())
+            .to_vec(),
+        ..Rotation::default()
+    };
+    // The window is told the same thing the search goes by.
+    assert_eq!(rotation.set2_skills(&b), ["High Velocity Rounds"]);
+    let ask = OptimizeRequest {
+        goal: ROTATION_GOAL.into(),
+        gems: false,
+        items: false,
+        rares: false,
+        anoints: false,
+        jewels: false,
+        socketables: false,
+        flasks: false,
+        points: 2,
+        respec: 0,
+        balance: Some(1.0),
+        rotation: Some(rotation.clone()),
+        ..OptimizeRequest::default()
+    };
+    // Set 2's skill as the main one too: no reason to refuse, as it is with
+    // a goal for each set.
+    let other = OptimizeRequest {
+        points: 0,
+        ..ask.clone()
+    };
+    calc.optimize(&other, Some(set2), &mut |_| {}).unwrap();
+
+    // Points go where they do most for the rotation: two for both sets, then
+    // two taken as set 1's own. Set 2 may then have as many for nothing,
+    // and with no point left to spend the search finds them.
+    for own in [None, Some(1)] {
+        let info = calc.optimize(&ask, set1, &mut |_| {}).unwrap();
+        assert!(!info.moves.is_empty());
+        for m in &info.moves {
+            println!("{:<60} {}", m.text, m.gain);
+            let mut change = m.change.clone();
+            if let Change::Alloc { weapon_set, .. } = &mut change {
+                *weapon_set = own;
+            }
+            calc.edit(&change, set1).unwrap();
+        }
+    }
+    let ask = OptimizeRequest { points: 0, ..ask };
+    let info = calc.optimize(&ask, set1, &mut |_| {}).unwrap();
+    for m in &info.moves {
+        println!("{:<60} {}", m.text, m.gain);
+    }
+    let own = info.tree_weapon_sets.clone().unwrap();
+    let of = |set: u8| own.values().filter(|s| **s == set).count();
+    assert!(of(2) > 0 && of(2) <= of(1), "{own:?}");
+    // One goal, one number: nothing of set 2 apart.
+    let (before, after) = (info.before.as_ref().unwrap(), info.after.as_ref().unwrap());
+    assert!(info.weapon_set2.is_none() && before.set2.is_none() && after.set2.is_none());
+    assert!(info.moves.iter().all(|m| !m.gain.contains("set 2")));
+    // Made, they're worth what the search said.
+    for change in info.changes() {
+        calc.edit(&change, set1).unwrap();
+    }
+    let made = calc.work_rotation(&b, &rotation, set1).unwrap();
+    let made = made.result.as_ref().unwrap().dps;
+    assert!(
+        (made - after.score).abs() <= 1e-3 * made && made > before.score,
+        "said {}, made {made}",
+        after.score
+    );
+}
+
 /// A step's own distance to the enemy is the Configuration's for that step
 /// alone: at 7 metres it's what the whole build at 7 metres gives it, the
 /// other step stays where the build has it, and the build's own setting is

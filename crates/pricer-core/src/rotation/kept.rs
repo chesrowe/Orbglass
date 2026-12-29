@@ -599,6 +599,28 @@ impl Rotation {
         }
     }
 
+    /// The skills it uses from weapon set 2, when it uses set 1 as well
+    /// (none: it is played in one set). The optimizer searches both sets for
+    /// such a rotation, by its DPS alone; the search tells it by the same
+    /// thing, the set each step's skill can't leave (driver.lua's
+    /// `one_goal`), so the window says what the search will do.
+    pub fn set2_skills(&self, build: &CalcBuild) -> Vec<String> {
+        let traps = self.opener_given().map_or(&[][..], |o| &o.traps);
+        let used = self.steps.iter().map(|s| &s.skill);
+        let (mut one, mut two) = (false, Vec::new());
+        for name in used.chain(traps.iter().map(|t| &t.skill)) {
+            let Some(skill) = build.skills.iter().find(|s| s.name == *name) else {
+                continue;
+            };
+            match skill.only_set {
+                None => one = true,
+                Some(2) if !two.contains(name) => two.push(name.clone()),
+                _ => {}
+            }
+        }
+        if one { two } else { Vec::new() }
+    }
+
     /// The life the rotation gives its enemies, when they die and it
     /// gives one (none: PoB's, from its answer).
     pub fn life_given(&self) -> Option<f64> {

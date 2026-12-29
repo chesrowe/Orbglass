@@ -2113,6 +2113,10 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `optimizer_weapon_sets`) "Weapon set 2 too" shows set 2's
       goal, skill and the share slider; a search reports each change for
       both sets and set 2's numbers on their own line. Needs PoB.
+- [ ] (Harness, `optimizer_rotation_sets`) With a rotation that uses both
+      sets as the goal, the set-up says what weapon set 2 is used for
+      instead of the "Weapon set 2 too" tick, and lists set 2's weapon
+      slots. Needs PoB.
 - [ ] On your own character with "Weapon set 2 too" (set 1 your mapping
       skill, set 2 your boss skill): passives marked "(weapon set 1)" or
       "(weapon set 2)" after "Put in plan" show in PoB's tree in that set's
