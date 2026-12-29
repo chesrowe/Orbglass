@@ -260,6 +260,42 @@ pub fn inside_of(window: Window) -> Option<Area> {
     })
 }
 
+/// How long this program has kept a processor busy so far.
+pub fn busy_for() -> std::time::Duration {
+    let mut times = [windows::Win32::Foundation::FILETIME::default(); 4];
+    let [made, ended, kernel, user] = &mut times;
+    // SAFETY: valid out-pointers; the handle of this very process needs no
+    // closing.
+    let asked = unsafe {
+        windows::Win32::System::Threading::GetProcessTimes(
+            windows::Win32::System::Threading::GetCurrentProcess(),
+            made,
+            ended,
+            kernel,
+            user,
+        )
+    };
+    let hundreds = |t: windows::Win32::Foundation::FILETIME| {
+        (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+    };
+    let both = hundreds(times[2]) + hundreds(times[3]);
+    std::time::Duration::from_nanos(if asked.is_ok() { both * 100 } else { 0 })
+}
+
+/// How many milliseconds ago Windows' performance counter was at `then`.
+pub fn ms_since(then: i64) -> f64 {
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    let (mut now, mut second) = (0, 0);
+    // SAFETY: valid out-pointers.
+    let asked = unsafe {
+        QueryPerformanceCounter(&mut now).and_then(|()| QueryPerformanceFrequency(&mut second))
+    };
+    if asked.is_err() || second == 0 {
+        return 0.0;
+    }
+    (now - then) as f64 * 1000.0 / second as f64
+}
+
 /// The work area of the monitor under a point.
 pub fn work_area_at(x: i32, y: i32) -> Option<Area> {
     // SAFETY: as above.
