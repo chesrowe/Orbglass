@@ -576,20 +576,10 @@ fn others(ui: &mut Ui, m: &Maker, answer: &Answer, icons: &mut Icons, act: &mut 
         .enumerate()
         .filter(|(i, _)| *i != m.shown)
     {
-        let response = super::advisor::way_row(ui, &w.name, |ui| {
-            for (name, ..) in w.uses.iter().take(3) {
-                let (at, _) = ui.allocate_exact_size(vec2(30.0, 30.0), egui::Sense::hover());
-                look::paint_slot(ui, at);
-                picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
-            }
-            ui.with_layout(right_side(), |ui| {
-                ui.label(caps(ui, "on average", 13.0).color(MUTED));
-                money(ui, icons, &m.money(w.average), WHITE, Some(15.0));
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let name = egui::Label::new(caps(ui, &w.name, 15.0).color(WHITE));
-                    ui.add(name.wrap().selectable(false));
-                });
-            });
+        let uses: Vec<String> = w.uses.iter().take(3).map(|(n, ..)| n.clone()).collect();
+        let response = super::advisor::craft_row(ui, &w.name, &uses, icons, |ui, icons| {
+            ui.label(caps(ui, "on average", 13.0).color(MUTED));
+            money(ui, icons, &m.money(w.average), WHITE, Some(15.0));
         });
         if response.clicked() {
             act.show = Some(i);

@@ -61,6 +61,8 @@ const IN_A_ROW: usize = 30;
 const ROWS: usize = 80;
 /// How many scores are tried as the one to stop at.
 const STOPS: usize = 8;
+/// How many times what the item sells for now a price to stop at has to be.
+const CLEARLY_MORE: f64 = 1.1;
 /// The most a run goes on for: no craft of an item takes this many steps.
 const LONGEST: usize = 12;
 
@@ -1000,13 +1002,17 @@ fn when_to_stop(
         })
         .filter(|row| !row.is_empty())
         .collect();
+    // A price to stop at has to read as more than the item sells for now:
+    // "until it sells for about 49", of a ring that does already, tells
+    // nobody when to stop.
+    let clearly_more = price(now) * CLEARLY_MORE;
     // Scores that came up, evenly spread over how often they did: a score
     // nothing reached can't be told from never stopping.
     let mut better: Vec<f64> = rows
         .iter()
         .flatten()
         .copied()
-        .filter(|&s| s > now && price(s) > price(now))
+        .filter(|&s| s > now && price(s) > clearly_more)
         .collect();
     better.sort_by(f64::total_cmp);
     let mut stops: Vec<f64> = (0..STOPS)
@@ -1410,6 +1416,23 @@ pub(super) mod tests {
         assert_eq!((got.at, got.below), (best, Some(now)));
         assert!(!got.goes_on(now - 1.0, 1), "lost");
         assert!(got.goes_on(now, 1) && !got.goes_on(now, 20) && !got.goes_on(best, 1));
+    }
+
+    /// Seen on a ring (2026-12-29): "sells now for about 49", and "do it
+    /// again until it sells for about 49".
+    #[test]
+    fn a_price_to_stop_at_is_clearly_more_than_now() {
+        let (kit, s) = one_bad_suffix();
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let now = bench.score(&s.item);
+        let m = Move::orb(OrbKind::Chaos, Tier::Normal, &[]);
+        let stop = |better: f64| {
+            let price = |score: f64| if score > now { better } else { 49.0 };
+            when_to_stop(&bench, &s, &m, 0.01, 100.0, &price, &mut Dice::new(3))
+        };
+        assert_eq!(stop(49.4), None);
+        assert!(stop(60.0).is_some());
     }
 
     #[test]
