@@ -17,9 +17,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Ui, pos2, vec2};
-use pricer_core::market::{Board, Row};
+use pricer_core::market::{Board, KeyRates, Row};
 use pricer_core::price::{Money, amount_text};
 use pricer_core::rune_page::{self, PRICES_LEFT, Reward};
+use pricer_net::pricer::MarketQuote;
 
 use super::panel::{MUTED, PRICE};
 use super::textures::Icons;
@@ -32,12 +33,14 @@ const LOOK_EVERY: Duration = Duration::from_millis(200);
 const ASK_EVERY: Duration = Duration::from_secs(1);
 
 /// A price's box, in parts of the screen's height, as the page itself: about
-/// as tall as a row's name line, and as wide as the page's edge and a little
-/// more.
+/// as tall as a row's name line, and at least as wide as the page's edge and a
+/// little more. All are as wide as the widest needs ([`boxes_wide`]).
 const WIDE: f32 = 0.056;
 const TALL: f32 = 0.035;
 /// Its number's size, and the smaller words'.
 const NUMBER: f32 = 0.0165;
+/// What is left clear at each side of them.
+const MARGIN: f32 = 0.005;
 const WORDS: f32 = 0.0115;
 
 const TITLE: &str = "Orbglass reward prices";
@@ -192,13 +195,13 @@ impl RunePage {
     }
 
     /// Called every frame: the prices beside the open page. `prices` is the
-    /// Runeshape Rewards tab's board; an error says why there is none, and
+    /// Runeshape Rewards tab's; an error says why there is none, and
     /// nothing that it's on its way.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         over_game: bool,
-        prices: Result<Option<&Board>, ()>,
+        prices: Result<Option<&MarketQuote>, ()>,
         icons: &mut Icons,
     ) {
         let page = self.tell.known.lock().unwrap().page.clone();
@@ -207,8 +210,13 @@ impl RunePage {
             self.window = None;
             return;
         };
-        let tags = tags(&page.rewards, prices);
+        let rates = prices.ok().flatten().and_then(|q| q.key_rates);
+        let board = prices.map(|q| q.map(|q| &q.board));
+        let tags = tags(&page.rewards, board, rates.as_ref());
         let high = page.height as f32;
+        // The page is in pixels, whatever the app's own size.
+        let wide = boxes_wide(ctx, high / ctx.pixels_per_point(), &tags, icons);
+        let wide = (wide * ctx.pixels_per_point()).ceil();
         let list = rune_page::list_spot(page.height);
         // Half a box above and below the list: a name at its very edge has
         // its price beside it all the same.
@@ -217,7 +225,7 @@ impl RunePage {
             page.corner.0 + (PRICES_LEFT * f64::from(page.height)).round() as i32,
             page.corner.1 + list.y - spare,
         );
-        let size = ((WIDE * high).ceil() as i32, list.height + 2 * spare);
+        let size = (wide as i32, list.height + 2 * spare);
         if self.window.is_none() {
             self.opened = vec2(size.0 as f32, size.1 as f32) / ctx.pixels_per_point();
         }
@@ -239,12 +247,14 @@ impl RunePage {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new())
                     .show(ui, |ui| {
-                        // The page is in pixels, whatever the app's own size.
-                        let points = high / ui.ctx().pixels_per_point();
+                        // This window's own scale: it may be on another
+                        // monitor than the panel, which `ctx` above is.
+                        let scale = ui.ctx().pixels_per_point();
+                        let (points, wide) = (high / scale, wide / scale);
                         for (reward, tag) in page.rewards.iter().zip(&tags) {
                             let middle = reward.middle - (list.y - spare) as f32;
                             let middle = middle / high * points;
-                            paint(ui, middle, points, tag, icons);
+                            paint(ui, middle, (wide, points), tag, icons);
                         }
                     });
             },
@@ -275,8 +285,14 @@ enum Tag {
     None,
 }
 
-/// Each reward's tag.
-fn tags(rewards: &[Reward], prices: Result<Option<&Board>, ()>) -> Vec<Tag> {
+/// Each reward's tag. With `rates`, each price is in the currency it reads
+/// best in, not the one of the Settings: Ches's is chaos, and three Exalted
+/// Orbs were "0.15" of one (2026-12-29). Which is best goes by their worth.
+fn tags(
+    rewards: &[Reward],
+    prices: Result<Option<&Board>, ()>,
+    rates: Option<&KeyRates>,
+) -> Vec<Tag> {
     let board = prices.unwrap_or_default();
     let row = |reward: &Reward| -> Option<&Row> {
         let name = reward.name.as_deref()?;
@@ -293,7 +309,10 @@ fn tags(rewards: &[Reward], prices: Result<Option<&Board>, ()>) -> Vec<Tag> {
     let choice = priced.map(worth).any(|w| w < most);
     let tag = |(reward, row): (&Reward, &Option<&Row>)| match row {
         Some(r) => Tag::Price {
-            price: r.price.clone(),
+            price: r
+                .divines
+                .and_then(|d| rates?.reads_best(d))
+                .unwrap_or_else(|| r.price.clone()),
             unsure: r.thin,
             best: choice && worth(r) >= most,
         },
@@ -303,11 +322,72 @@ fn tags(rewards: &[Reward], prices: Result<Option<&Board>, ()>) -> Vec<Tag> {
     rewards.iter().zip(&rows).map(tag).collect()
 }
 
-/// One price, its middle `middle` points down the window; the screen is
-/// `high` points high.
-fn paint(ui: &Ui, middle: f32, high: f32, tag: &Tag, icons: &mut Icons) {
+/// What a tag says, laid out: words, and the currency's picture after them.
+struct Line {
+    text: Arc<egui::Galley>,
+    icon: Option<egui::TextureHandle>,
+    /// The picture's side, and what is between it and the words.
+    side: f32,
+    gap: f32,
+}
+
+impl Line {
+    /// On a screen `high` points high.
+    fn new(ctx: &egui::Context, high: f32, tag: &Tag, icons: &mut Icons) -> Line {
+        let lay = |text: String, size: f32, color: Color32| {
+            let font = FontId::proportional(size * high);
+            ctx.fonts_mut(|f| f.layout_no_wrap(text, font, color))
+        };
+        let words = |text: &str| Line {
+            text: lay(text.to_owned(), WORDS, MUTED),
+            icon: None,
+            side: 0.0,
+            gap: 0.0,
+        };
+        let (price, unsure) = match tag {
+            Tag::Price { price, unsure, .. } => (price, *unsure),
+            Tag::Waiting => return words("..."),
+            Tag::None => return words("no price"),
+        };
+        let color = if unsure { MUTED } else { PRICE };
+        match icons.get(ctx, &price.currency) {
+            Some(icon) => Line {
+                text: lay(amount_text(price.amount), NUMBER, color),
+                icon: Some(icon),
+                side: NUMBER * 1.3 * high,
+                gap: 3.0,
+            },
+            // Without the currency's picture its name is said.
+            None => Line {
+                text: lay(price.to_string(), WORDS, color),
+                ..words("")
+            },
+        }
+    }
+
+    fn width(&self) -> f32 {
+        self.text.size().x + self.gap + self.side
+    }
+}
+
+/// How wide the boxes are, in points, on a screen `high` points high: one
+/// width for all of them, that the widest price fits in.
+///
+/// Measured, not a set width: that was right in egui's own letters, but the
+/// game's are wider, and in those the ends of the longer prices were cut off
+/// (Ches, 2026-12-29).
+fn boxes_wide(ctx: &egui::Context, high: f32, tags: &[Tag], icons: &mut Icons) -> f32 {
+    let widths = tags
+        .iter()
+        .map(|t| Line::new(ctx, high, t, icons).width() + 2.0 * MARGIN * high);
+    widths.fold(WIDE * high, f32::max)
+}
+
+/// One price, its middle `middle` points down the window, in a box `wide`
+/// points wide; the screen is `high` points high.
+fn paint(ui: &Ui, middle: f32, (wide, high): (f32, f32), tag: &Tag, icons: &mut Icons) {
     let room = ui.max_rect();
-    let size = vec2(WIDE, TALL) * high - vec2(2.0, 0.0);
+    let size = vec2(wide, TALL * high) - vec2(2.0, 0.0);
     let rect = Rect::from_center_size(pos2(room.center().x, room.top() + middle), size);
     let best = matches!(tag, Tag::Price { best: true, .. });
     let (edge, thick) = if best { (GOLD, 2.0) } else { (EDGE, 1.0) };
@@ -319,39 +399,25 @@ fn paint(ui: &Ui, middle: f32, high: f32, tag: &Tag, icons: &mut Icons) {
         egui::Stroke::new(thick, edge),
         egui::StrokeKind::Inside,
     );
-    let words = |text: &str, at: egui::Pos2, color: Color32| {
-        let font = FontId::proportional(WORDS * high);
-        painter.text(at, Align2::CENTER_CENTER, text, font, color);
-    };
-    let (price, unsure) = match tag {
-        Tag::Price { price, unsure, .. } => (price, *unsure),
-        Tag::Waiting => return words("...", rect.center(), MUTED),
-        Tag::None => return words("no price", rect.center(), MUTED),
-    };
-    let color = if unsure { MUTED } else { PRICE };
-    let icon = icons.get(ui.ctx(), &price.currency);
-    let text = match icon {
-        Some(_) => amount_text(price.amount),
-        None => price.to_string(),
-    };
-    // Without the currency's picture its name has to fit in.
-    let number = if icon.is_some() { NUMBER } else { WORDS };
-    let text = painter.layout_no_wrap(text, FontId::proportional(number * high), color);
-    let side = icon.as_ref().map_or(0.0, |_| NUMBER * 1.3 * high);
-    let gap = if icon.is_some() { 3.0 } else { 0.0 };
+    let line = Line::new(ui.ctx(), high, tag, icons);
+    // Room for "best" below it.
     let up = if best { size.y * 0.16 } else { 0.0 };
-    let line = rect.center().y - up;
-    let left = rect.center().x - (text.size().x + gap + side) / 2.0;
-    let after = left + text.size().x + gap;
-    painter.galley(pos2(left, line - text.size().y / 2.0), text, color);
-    if let Some(icon) = icon {
-        let at = Rect::from_min_size(pos2(after, line - side / 2.0), vec2(side, side));
+    let across = rect.center().y - up;
+    let left = rect.center().x - line.width() / 2.0;
+    let after = left + line.text.size().x + line.gap;
+    let top = across - line.text.size().y / 2.0;
+    // Its color is in it: this one is for text that has none.
+    painter.galley(pos2(left, top), line.text, PRICE);
+    if let Some(icon) = line.icon {
+        let side = line.side;
+        let at = Rect::from_min_size(pos2(after, across - side / 2.0), vec2(side, side));
         let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         painter.image(icon.id(), at, whole, Color32::WHITE);
     }
     if best {
         let at = pos2(rect.center().x, rect.bottom() - size.y * 0.21);
-        words("best", at, GOLD);
+        let font = FontId::proportional(WORDS * high);
+        painter.text(at, Align2::CENTER_CENTER, "best", font, GOLD);
     }
 }
 
@@ -361,8 +427,9 @@ pub fn section(ui: &mut Ui, on: &mut bool) {
     ui.checkbox(on, "Show prices on the Runeshape Combinations page (new)")
         .on_hover_text(
             "Still being tested. When you open that page in the game, each reward's price \
-             shows beside it, and the most valuable is marked \"best\". The prices are the \
-             ones in the Market, under Runeshape Rewards; a grey one may be off. The app \
+             shows beside it, in exalted, chaos or divine, whichever reads best, and the \
+             most valuable is marked \"best\". The prices are the ones in the Market, under \
+             Runeshape Rewards; a grey one may be off. The app \
              looks for the page at the left of the screen five times a second, and keeps no \
              picture. The game has to be in English.",
         );
@@ -422,22 +489,81 @@ mod tests {
             reward(None),
             reward(Some("Vorana's Saga")),
         ];
-        let shown = tags(&page, Ok(Some(&board)));
+        let shown = tags(&page, Ok(Some(&board)), None);
         assert_eq!(best(&shown), [Some(false), None, Some(true)]);
         assert!(matches!(shown[0], Tag::Price { unsure: true, .. }));
         assert_eq!(shown[1], Tag::None);
         // Nothing to choose between.
-        assert_eq!(best(&tags(&page[2..], Ok(Some(&board)))), [Some(false)]);
+        assert_eq!(
+            best(&tags(&page[2..], Ok(Some(&board)), None)),
+            [Some(false)]
+        );
         let same = [reward(Some("Vorana's Saga")), reward(Some("Olroth's Saga"))];
-        assert_eq!(best(&tags(&same, Ok(Some(&board)))), [Some(false); 2]);
+        assert_eq!(best(&tags(&same, Ok(Some(&board)), None)), [Some(false); 2]);
     }
 
     #[test]
     fn a_price_on_its_way_is_not_called_missing() {
         let page = [reward(Some("Aldur's Saga")), reward(None)];
-        assert_eq!(tags(&page, Ok(None)), [Tag::Waiting, Tag::None]);
-        assert_eq!(tags(&page, Err(())), [Tag::None, Tag::None]);
+        assert_eq!(tags(&page, Ok(None), None), [Tag::Waiting, Tag::None]);
+        assert_eq!(tags(&page, Err(()), None), [Tag::None, Tag::None]);
         let board = Board { rows: Vec::new() };
-        assert_eq!(tags(&page, Ok(Some(&board))), [Tag::None, Tag::None]);
+        assert_eq!(tags(&page, Ok(Some(&board)), None), [Tag::None, Tag::None]);
+    }
+
+    /// Whatever the Settings show prices in, and the best by worth, not by
+    /// number.
+    #[test]
+    fn each_price_is_in_the_currency_it_reads_best_in() {
+        let board = Board {
+            rows: vec![
+                row("Aldur's Saga", 0.1, false),
+                row("3x Exalted Orb", 0.01, false),
+            ],
+        };
+        let rates = KeyRates {
+            divine_in_exalted: Some(400.0),
+            divine_in_chaos: Some(20.0),
+            exalted_in_chaos: Some(0.05),
+        };
+        let page = [reward(Some("3x Exalted Orb")), reward(Some("Aldur's Saga"))];
+        let shown = tags(&page, Ok(Some(&board)), Some(&rates));
+        let prices: Vec<String> = shown
+            .iter()
+            .map(|t| match t {
+                Tag::Price { price, .. } => price.to_string(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(prices, ["4 ex", "2 c"]);
+        assert_eq!(best(&shown), [Some(false), Some(true)]);
+    }
+
+    /// Ches, 2026-12-29: the ends of the longer prices were cut off.
+    #[test]
+    fn the_boxes_are_as_wide_as_the_widest_price() {
+        let ctx = egui::Context::default();
+        let mut icons = Icons::new(std::path::PathBuf::new());
+        let price = |amount: f64| Tag::Price {
+            price: Money {
+                amount,
+                currency: "exalted".into(),
+            },
+            unsure: false,
+            best: false,
+        };
+        let high = 1080.0;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ctx = ui.ctx();
+            let short = boxes_wide(ctx, high, &[price(3.0), Tag::Waiting], &mut icons);
+            assert_eq!(short, WIDE * high);
+            let long = [price(3.0), price(123_456_789_012.0), Tag::Waiting];
+            let wide = boxes_wide(ctx, high, &long, &mut icons);
+            assert!(wide > short, "{wide} for {short}");
+            for tag in &long {
+                let line = Line::new(ctx, high, tag, &mut icons).width();
+                assert!(line + 2.0 * MARGIN * high <= wide, "{tag:?}: {line}");
+            }
+        });
     }
 }

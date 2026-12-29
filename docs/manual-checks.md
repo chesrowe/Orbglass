@@ -1467,7 +1467,9 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] Prices on the Runeshape page (2026-12-29): with "Show prices on the
       Runeshape Combinations page (new)" on, open the page at a remnant in a
       map: a price stands beside each reward, level with its name, and they
-      are the Market's (Runeshape Rewards). Scrolling a long list moves them
+      are the Market's (Runeshape Rewards), in exalted, chaos or divine,
+      whichever reads best. No number is cut off, with the game's look on (its
+      letters are wider). Scrolling a long list moves them
       along, another remnant's page gets its own, and they go with the page.
       A reward's tooltip can still be read, and the game's frame rate is as
       before. Partly automated: the reading (three real screenshots) and the
