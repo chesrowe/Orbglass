@@ -23,13 +23,23 @@ pub fn points_and_swaps(points: u32, swaps: u32, used: Option<u32>) -> String {
     }
 }
 
-/// Under a crafting window's advice: the currencies left out of it.
-pub fn currencies_unpriced(n: usize) -> String {
-    if n == 1 {
-        "1 currency has no price on poe.ninja, so it isn't suggested.".to_owned()
-    } else {
-        format!("{n} currencies have no price on poe.ninja, so they aren't suggested.")
-    }
+/// How many currencies [`currencies_unpriced`] names before it only counts.
+const NAMED: usize = 3;
+
+/// Under a crafting window's advice: the currencies left out of it, by name
+/// (Ches had to ask which the note meant while it only counted them,
+/// 2026-12-29). Only the first few when there are many: the window lists them
+/// all on hover.
+pub fn currencies_unpriced(names: &[String]) -> String {
+    let said = &names[..names.len().min(NAMED)];
+    let more = match names.len() - said.len() {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!(
+        "Not suggested, because poe.ninja has no price: {}{more}.",
+        said.join(", ")
+    )
 }
 
 /// Under two builds compared: the numbers not listed.
@@ -86,8 +96,8 @@ mod tests {
         assert_eq!(points_and_swaps(1, 8, Some(8)), "1 point, may swap all 8");
         assert_eq!(points_and_swaps(1, 8, Some(90)), "1 point, may swap 8");
         assert_eq!(
-            currencies_unpriced(1),
-            "1 currency has no price on poe.ninja, so it isn't suggested."
+            currencies_unpriced(&["Chaos Orb".to_owned()]),
+            "Not suggested, because poe.ninja has no price: Chaos Orb."
         );
         assert_eq!(same_stats(1), "1 other stat is the same.");
         assert_eq!(enemies(1), "1 enemy");
@@ -103,8 +113,8 @@ mod tests {
         assert_eq!(points_and_swaps(0, 5, None), "swaps only, up to 5");
         assert_eq!(points_and_swaps(3, 5, None), "3 points, may swap 5");
         assert_eq!(
-            currencies_unpriced(2),
-            "2 currencies have no price on poe.ninja, so they aren't suggested."
+            currencies_unpriced(&["A", "B", "C", "D", "E"].map(String::from)),
+            "Not suggested, because poe.ninja has no price: A, B, C and 2 more."
         );
         assert_eq!(same_stats(12), "12 other stats are the same.");
         assert_eq!(enemies(3), "3 enemies");

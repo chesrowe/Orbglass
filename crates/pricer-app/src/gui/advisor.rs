@@ -257,11 +257,9 @@ fn left(
     }
     if let Some(answer) = answer.filter(|a| !a.unpriced.is_empty()) {
         ui.label(
-            RichText::new(pricer_core::words::currencies_unpriced(
-                answer.unpriced.len(),
-            ))
-            .small()
-            .color(MUTED),
+            RichText::new(pricer_core::words::currencies_unpriced(&answer.unpriced))
+                .small()
+                .color(MUTED),
         )
         .on_hover_text(answer.unpriced.join("\n"));
     }

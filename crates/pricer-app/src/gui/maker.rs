@@ -207,7 +207,7 @@ fn left(
     }
     if let Some(a) = answer.filter(|a| !a.unpriced.is_empty()) {
         ui.label(
-            RichText::new(pricer_core::words::currencies_unpriced(a.unpriced.len()))
+            RichText::new(pricer_core::words::currencies_unpriced(&a.unpriced))
                 .small()
                 .color(MUTED),
         )

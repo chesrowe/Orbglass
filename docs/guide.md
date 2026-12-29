@@ -912,8 +912,11 @@ passed: each time the item comes back changed, the cost of the step shown
 comes off it ("used so far"). It tries orbs of every tier, essences and alloys, bones and their
 reveal, reforging materials, and the omens that go with them, from
 poe.ninja's prices. Not tried: Vaal, Divine and Fracturing Orbs, Orbs of
-Chance, and the omens the simulator doesn't have (the Blessed,
-Sanctification, Catalysing Exaltation, Chance, the Ancients).
+Chance, the omens the simulator doesn't have (the Blessed,
+Sanctification, Catalysing Exaltation, Chance, the Ancients), and those that
+no longer drop (Homogenising Exaltation and Coronation, Sinistral and Dextral
+Coronation and Alchemy, Greater Annulment). A note names anything else left
+out because poe.ninja has no price for it.
 
 What items sell for is estimated: about three real trade searches an hour
 for each kind of base, one each half minute, for the results that matter the
@@ -950,8 +953,8 @@ It works every way out from every state the item can be in, then plays the
 plans hundreds of times; with four or more modifiers that can take half a
 minute, and Fracturing Orbs and Forgemarks (with six, bones too) are then
 left out, which the window says. The chances are Craft of Exile's estimates. Not tried: Vaal and
-Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens the
-simulator doesn't have (listed above). A tier is what is aimed for, not the
+Divine Orbs, Orbs of Chance and Upgrading Forgemarks, and the omens listed
+above. A tier is what is aimed for, not the
 roll within it.
 
 "I don't know a way to make this" is about the app, not the item: an item in
