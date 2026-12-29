@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 use crate::boss_watch::Spot;
 use crate::death::Text;
 use crate::misread::{distance, letters};
+use crate::rune_rows::Row;
 use crate::runeshape::{self, Listed};
 
 /// The page's title, "Runeshape Combinations" on its stained band, in grey:
@@ -194,6 +195,46 @@ pub struct Reward {
     pub middle: f32,
 }
 
+/// What the words read in a row of the page say.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Read {
+    /// This reward, as [`Reward::name`] has it.
+    Priced(String),
+    /// One that has no price: a random unique, a Verisium Pile.
+    Unpriced,
+    /// Nobody can tell: worth another look.
+    Unsure,
+}
+
+/// What `lines`, read in [`list_spot`] of a screen `height` pixels high, say
+/// `row` is.
+pub fn read(lines: &[Text], row: &Row, height: i32) -> Read {
+    let inside = |l: &&Text| {
+        let middle = l.area.y + l.area.h / 2.0 - row.name.y as f32;
+        (0.0..row.name.height as f32).contains(&middle)
+    };
+    let own: Vec<Text> = lines.iter().filter(inside).cloned().collect();
+    let name = rewards(&own, height).into_iter().find_map(|r| r.name);
+    match name {
+        Some(name) => Read::Priced(name),
+        None if own.iter().any(|l| is_unpriced(&l.text)) => Read::Unpriced,
+        None => Read::Unsure,
+    }
+}
+
+/// `row` as a reward, `read` being what its words say. Its place is where the
+/// row was found, not where Windows says the words were: that was off when it
+/// took the page for tilted ([`crate::rune_rows`]).
+pub fn reward(row: &Row, read: Read, height: i32) -> Reward {
+    Reward {
+        name: match read {
+            Read::Priced(name) => Some(name),
+            Read::Unpriced | Read::Unsure => None,
+        },
+        middle: list_spot(height).y as f32 + row.middle,
+    }
+}
+
 /// The rewards in the lines read in [`list_spot`] of a screen `height`
 /// pixels high, top to bottom.
 pub fn rewards(lines: &[Text], height: i32) -> Vec<Reward> {
@@ -304,12 +345,14 @@ fn known(line: &str) -> Option<Option<String>> {
     if let Some(found) = closest(line, |_| true).filter(|l| only(l) && !end_of_another(l)) {
         return Some(Some(one_amount(found)));
     }
+    is_unpriced(line).then_some(None).or(unread)
+}
+
+/// Whether a line is one of the rewards that have no price, nor an amount
+/// before them.
+fn is_unpriced(line: &str) -> bool {
     let all = letters(line);
-    // These have no amount before them.
-    let unpriced = ["VERISIUMPILE", "UNIQUE"];
-    (unpriced.iter().any(|w| all.contains(w)))
-        .then_some(None)
-        .or(unread)
+    ["VERISIUMPILE", "UNIQUE"].iter().any(|w| all.contains(w))
 }
 
 /// A line's words, with an amount apart from what follows it: "3xGreater"
@@ -568,6 +611,46 @@ mod tests {
             names,
             [Some("Hollow Shell"), Some("Explosive Transmutation")]
         );
+    }
+
+    /// The rows say where the prices go, and what is read outside of them (a
+    /// tooltip, the page's drawings) is nobody's.
+    #[test]
+    fn a_row_has_what_was_read_in_it_and_its_own_place() {
+        let list = list_spot(2160);
+        let line = |text: &str, middle: f32| Text {
+            text: text.into(),
+            area: Area {
+                x: 871.0 - list.x as f32,
+                y: middle - 15.0,
+                w: 200.0,
+                h: 30.0,
+            },
+        };
+        let row = |y: i32| Row {
+            name: Spot {
+                x: 0,
+                y,
+                width: 815,
+                height: 56,
+            },
+            middle: y as f32 + 20.0,
+        };
+        let lines = [
+            line("lx Vorana's Saga", 126.0),
+            line("3x Regal Orb", 200.0),
+            line("Unique Sword", 288.0),
+            line("Vor", 445.0),
+        ];
+        let saga = read(&lines, &row(100), 2160);
+        assert_eq!(saga, Read::Priced("Vorana's Saga".into()));
+        assert_eq!(read(&lines, &row(260), 2160), Read::Unpriced);
+        assert_eq!(read(&lines, &row(420), 2160), Read::Unsure);
+        assert_eq!(read(&lines, &row(600), 2160), Read::Unsure);
+        let shown = reward(&row(100), saga, 2160);
+        assert_eq!(shown.name.as_deref(), Some("Vorana's Saga"));
+        assert_eq!(shown.middle, list.y as f32 + 120.0);
+        assert_eq!(reward(&row(600), Read::Unsure, 2160).name, None);
     }
 
     /// The longest name there is, where it is on Ches's screen.

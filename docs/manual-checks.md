@@ -1491,7 +1491,8 @@ Its list is a tab of Progress, beside the Road to 100.
       A reward's tooltip can still be read, and the game's frame rate is as
       before. With HDR on, every row has a price or "no price", and none
       comes and goes as the mouse moves over the rows. Partly automated: the
-      reading (six real screenshots, also brightened as HDR does it) and the
+      reading (seven real screenshots and two put together from them, also
+      brightened as HDR does it) and the
       overlay over a stand-in game (`tests/standin_game.rs`). Not: HDR
       itself, a screen that isn't 16:9, a scrolled list.
 - [ ] The boss timer by itself (2026-12-26): with "Boss timer runs

@@ -253,6 +253,29 @@ pub fn list_boss_dead(picture: &Picture) -> bool {
     pricer_core::boss_watch::boss_dead(&objectives(picture))
 }
 
+/// The names of these rows of the Runeshape page, black on white, where they
+/// are in `list`, and nothing else: no rune to be read as a letter, no
+/// drawing to be taken for writing on a slant.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn names_only(list: &Picture, rows: &[pricer_core::rune_rows::Row]) -> Picture {
+    let mut page = Picture {
+        rgba: vec![255; list.rgba.len()],
+        ..*list
+    };
+    for row in rows {
+        // Each by its own light: the one under the mouse is lighter.
+        let Some(name) = cut_spot(list, row.name).map(|n| n.black_on_white()) else {
+            continue;
+        };
+        let (from, to) = (name.width as usize * 4, page.width as usize * 4);
+        for (y, line) in name.rgba.chunks_exact(from).enumerate() {
+            let at = (row.name.y as usize + y) * to + row.name.x as usize * 4;
+            page.rgba[at..at + from].copy_from_slice(line);
+        }
+    }
+    page
+}
+
 /// The rewards of the game's Runeshape Combinations page in `list`, the part
 /// of a screen `height` pixels high that `pricer_core::rune_page::list_spot`
 /// is.
@@ -261,15 +284,45 @@ pub fn page_rewards(list: &Picture, height: i32) -> Vec<pricer_core::rune_page::
     let Some(reader) = reader() else {
         return Vec::new();
     };
+    use pricer_core::{rune_page, rune_rows};
+    let rows = rune_rows::rows(list.width as usize, &list.rgba, height);
+    if rows.is_empty() {
+        return Vec::new();
+    }
     // Tried on every page Ches sent, at eight brightnesses: with these, no
     // amount was lost at any size; as they are, one in ten was. More isn't
     // better: at three times its size a 4K screen's lost some again.
     let by = if height < SMALL as i32 { 3.0 } else { 1.5 };
-    let lines = text(&reader, &list.black_on_white(), by);
+    let lines = text(&reader, &names_only(list, &rows), by);
     // In the log as read: when a price is missing, that is the first thing to
     // know. It comes only when the list changes.
     tracing::info!(?lines, "the Runeshape page's list");
-    pricer_core::rune_page::rewards(&lines, height)
+    let again = |row: &rune_rows::Row| {
+        // By itself and larger: Windows sees other letters then. White above
+        // and below, as letters at an edge are read badly.
+        let from = (row.name.y - row.name.height).max(0) as f32;
+        let alone = names_only(list, std::slice::from_ref(row)).cut(Area {
+            x: 0.0,
+            y: from,
+            w: list.width as f32,
+            h: 3.0 * row.name.height as f32,
+        });
+        let mut lines = text(&reader, &alone?, by + 1.0);
+        for line in &mut lines {
+            line.area.y += from;
+        }
+        tracing::info!(?lines, "a row of the Runeshape page, by itself");
+        Some(rune_page::read(&lines, row, height))
+    };
+    rows.iter()
+        .map(|row| {
+            let mut read = rune_page::read(&lines, row, height);
+            if read == rune_page::Read::Unsure {
+                read = again(row).unwrap_or(read);
+            }
+            rune_page::reward(row, read, height)
+        })
+        .collect()
 }
 
 /// What the overlay makes of the Runeshape page in a picture of a screen
@@ -311,7 +364,7 @@ pub fn bar_name(name: &pricer_core::boss_watch::Name) -> String {
 }
 
 /// The part of a picture that `spot` is.
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn cut_spot(screen: &Picture, spot: pricer_core::boss_watch::Spot) -> Option<Picture> {
     screen.cut(Area {
         x: spot.x as f32,
@@ -454,6 +507,13 @@ fn recognize(
         p.height as i32,
     )?;
     let result = reader.RecognizeAsync(&bitmap)?.join()?;
+    // None when it found nothing to tell it by.
+    let tilt = result.TextAngle().and_then(|angle| angle.Value());
+    let tilt = tilt.unwrap_or(0.0) as f32;
+    if tilt.abs() > 1.0 {
+        tracing::info!(tilt, "Windows took a picture's words for tilted");
+    }
+    let middle = [p.width as f32 / by / 2.0, p.height as f32 / by / 2.0];
     let mut lines = Vec::new();
     for line in result.Lines()? {
         let mut area: Option<Area> = None;
@@ -475,11 +535,29 @@ fn recognize(
         if let Some(area) = area {
             lines.push(Text {
                 text: line.Text()?.to_string_lossy(),
-                area,
+                area: turned_back(area, tilt, middle),
             });
         }
     }
     Ok(lines)
+}
+
+/// A box Windows found, where it is in the picture as given. Windows turns a
+/// picture whose words it takes for tilted (by `degrees`, clockwise) level
+/// about its `middle` before reading it, and its boxes are of the turned one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn turned_back(area: Area, degrees: f32, middle: [f32; 2]) -> Area {
+    if degrees == 0.0 {
+        return area;
+    }
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let x = area.x + area.w / 2.0 - middle[0];
+    let y = area.y + area.h / 2.0 - middle[1];
+    Area {
+        x: middle[0] + x * cos - y * sin - area.w / 2.0,
+        y: middle[1] + x * sin + y * cos - area.h / 2.0,
+        ..area
+    }
 }
 
 /// A picture of the screen from `left`, `top` (physical pixels).
@@ -756,6 +834,25 @@ mod tests {
         }
     }
 
+    /// As the log had it on Ches's page of two rows (2026-12-29), where the
+    /// name was at 526 to 691 across and about 119 down.
+    #[test]
+    fn a_box_of_a_turned_picture_is_put_back() {
+        let seen = Area {
+            x: 616.7,
+            y: 145.3,
+            w: 181.3,
+            h: 59.3,
+        };
+        let back = turned_back(seen, -13.5, [412.0, 558.5]);
+        let (x, y) = (back.x + back.w / 2.0, back.y + back.h / 2.0);
+        assert!(
+            (x - 608.5).abs() < 6.0 && (y - 119.0).abs() < 6.0,
+            "{x}, {y}"
+        );
+        assert_eq!(turned_back(seen, 0.0, [412.0, 558.5]), seen);
+    }
+
     #[test]
     fn letters_are_black_on_white_however_bright_the_picture() {
         // A page of 200, stained to 180 here and there, letters of 40.
@@ -918,6 +1015,74 @@ mod tests {
                     let read: Option<Vec<_>> = (found.as_ref())
                         .map(|f| f.iter().filter_map(|r| r.name.as_deref()).collect());
                     if read.as_deref() != Some(names) {
+                        wrong.push(format!("{what} at {by}, {gain} times the light: {found:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Whole pages with every kind of row, alone and mixed, with the mouse on
+    /// one and not, their empty part's drawings and all: Windows once took
+    /// such drawings for tilted writing, and turned the page before reading
+    /// it (Ches, 2026-12-29). Each price stands level with its name too.
+    #[cfg(windows)]
+    #[test]
+    fn every_kind_of_row_is_read_and_its_price_is_level_with_it() {
+        const CLAWS: &str = "The Greatwolf's Rune of Claws";
+        const WISDOM: &str = "Hedgewitch Assandra's Rune of Wisdom";
+        const ORBS: &str = "3x Greater Exalted Orb";
+        // How far down the middle of each name is on a 4K screen.
+        type Rows<'a> = &'a [(Option<&'a str>, f32)];
+        let pages: [(&str, &[u8], Rows); 4] = [
+            (
+                "one short row",
+                include_bytes!("../../../fixtures/rune_page/one-4k.png"),
+                &[(Some("Rain of Blades"), 344.0)],
+            ),
+            (
+                "one tall row",
+                include_bytes!("../../../fixtures/rune_page/long-4k.png"),
+                &[(Some(WISDOM), 417.0)],
+            ),
+            (
+                "two tall rows",
+                include_bytes!("../../../fixtures/rune_page/tall-4k.png"),
+                &[(Some("Vorana's Saga"), 417.0), (Some(ORBS), 579.0)],
+            ),
+            (
+                "all kinds",
+                include_bytes!("../../../fixtures/rune_page/mixed-4k.png"),
+                &[
+                    (Some("Rain of Blades"), 344.0),
+                    (Some("Vorana's Saga"), 512.0),
+                    (Some(CLAWS), 601.0),
+                    (Some(WISDOM), 769.0),
+                    (None, 858.0), // A random unique.
+                    (Some(ORBS), 1026.0),
+                    (Some(CLAWS), 1115.0),
+                ],
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (what, png, rows) in pages {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let whole = Picture {
+                width,
+                height,
+                rgba,
+            };
+            for gain in [0.5, 1.0, 1.5, 2.0, 3.0] {
+                for by in [1.0, 0.6667, 0.5] {
+                    let high = (2160.0_f32 * by).round() as i32;
+                    let found = rune_page(&brighter(&whole, gain).scaled(by), high);
+                    let found = found.unwrap_or_default();
+                    let same = found.len() == rows.len()
+                        && found.iter().zip(rows).all(|(f, (name, middle))| {
+                            f.name.as_deref() == *name && (f.middle / by - middle).abs() < 7.0
+                        });
+                    if !same {
                         wrong.push(format!("{what} at {by}, {gain} times the light: {found:?}"));
                     }
                 }
