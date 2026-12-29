@@ -34,6 +34,8 @@
 //!   another program is in front;
 //! - the menu button's tip shows whole beside it, in a window of its own,
 //!   without taking the foreground, and goes with the pointer;
+//! - Windows draws no frame, outline or shadow of its own round the overlay's
+//!   windows;
 //! - the panel and the Settings window draw (not a blank window);
 //! - a first start with no config opens the Settings;
 //! - a skill whose cooldown ends on the stand-in's skill bar flashes at the
@@ -48,9 +50,10 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC, GetDIBits, GetMonitorInfoW,
-    HDC, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject, SetDIBitsToDevice,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, EnumDisplayMonitors, GetDC,
+    GetDIBits, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, ReleaseDC, SRCCOPY, SelectObject,
+    SetDIBitsToDevice,
 };
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
@@ -381,6 +384,70 @@ fn colours(hwnd: HWND) -> usize {
     }
 }
 
+/// What the screen shows in `r`, a value per pixel, row by row.
+fn screen_in(r: RECT) -> Vec<u32> {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let mut pixels = vec![0u32; (w * h) as usize];
+    // SAFETY: GDI objects made, used and deleted here; the buffer holds
+    // `h` rows of `w` pixels, as the header says.
+    unsafe {
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        let bitmap = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(dc, bitmap.into());
+        let _ = BitBlt(dc, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY);
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        GetDIBits(
+            dc,
+            bitmap,
+            0,
+            h as u32,
+            Some(pixels.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        SelectObject(dc, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+    }
+    pixels
+}
+
+/// How many pixels differ between two pictures of the same place.
+fn changed(a: &[u32], b: &[u32]) -> usize {
+    a.iter().zip(b).filter(|(a, b)| a != b).count()
+}
+
+/// How far a window's inside is from its outside: left, top, right, bottom.
+/// All zero when no part of it is left for Windows to draw a frame in.
+fn frame_of(hwnd: HWND) -> [i32; 4] {
+    let (mut outer, mut inner, mut corner) = (RECT::default(), RECT::default(), POINT::default());
+    // SAFETY: valid out-pointers.
+    unsafe {
+        GetWindowRect(hwnd, &mut outer).unwrap();
+        GetClientRect(hwnd, &mut inner).unwrap();
+        let _ = ClientToScreen(hwnd, &mut corner);
+    }
+    [
+        corner.x - outer.left,
+        corner.y - outer.top,
+        outer.right - corner.x - inner.right,
+        outer.bottom - corner.y - inner.bottom,
+    ]
+}
+
 /// Draws the game's skill bar where the game has it: one skill, the first of
 /// the lower row, uncovered by its cooldown's hand up to `turn` (0 to 1).
 fn draw_bar(hwnd: HWND, turn: f64) {
@@ -680,6 +747,11 @@ fn the_overlay_against_a_stand_in_game() {
     {
         let n = colours(h);
         check(n > 20, format!("the panel draws ({n} colours)"));
+        let frame = frame_of(h);
+        check(
+            frame == [0; 4],
+            format!("the panel has no frame: {frame:?}"),
+        );
     }
     let panels_before: Vec<isize> = windows_of(pid)
         .iter()
@@ -939,7 +1011,12 @@ fn the_overlay_against_a_stand_in_game() {
         }),
         "the menu button has its own size".into(),
     );
-    if let Some((_, b)) = shown("Orbglass menu button") {
+    if let Some((button, b)) = shown("Orbglass menu button") {
+        let frame = frame_of(button);
+        check(
+            frame == [0; 4],
+            format!("the menu button has no frame: {frame:?}"),
+        );
         // Two moves: a pointer put down on a window tells it nothing until
         // it moves over it.
         let (x, y) = ((b.left + b.right) / 2, (b.top + b.bottom) / 2);
@@ -995,6 +1072,11 @@ fn the_overlay_against_a_stand_in_game() {
     {
         let n = colours(h);
         check(n > 20, format!("the Settings draw ({n} colours)"));
+        let frame = frame_of(h);
+        check(
+            frame == [0; 4],
+            format!("the Settings have no frame: {frame:?}"),
+        );
     }
     drop(first);
 
@@ -1076,6 +1158,8 @@ fn the_overlay_against_a_stand_in_game() {
         up.is_some(),
         format!("a skill just ready flashes ({:?})", started.elapsed()),
     );
+    // Round the flash's window and in its clear half, with the flash up.
+    let mut clear = None;
     if let Some(up) = up {
         // Past its first frames, before it fades.
         std::thread::sleep(Duration::from_millis(150));
@@ -1089,6 +1173,21 @@ fn the_overlay_against_a_stand_in_game() {
             };
             (GetForegroundWindow(), WindowFromPoint(icon))
         };
+        // One skill flashes, at the left of a window with room for four: its
+        // right half is clear, so nothing may show there or just outside it.
+        // Windows drew a grey outline and a shadow (Ches, 2026-12-29).
+        let half = RECT {
+            left: (r.left + r.right) / 2,
+            top: r.top - 12,
+            right: r.right + 12,
+            bottom: r.bottom + 12,
+        };
+        clear = Some((half, screen_in(half)));
+        let frame = frame_of(up);
+        check(
+            frame == [0; 4],
+            format!("the flash has no frame: {frame:?}"),
+        );
         let n = colours(up);
         let near = |a: i32, b: i32| (0..60).contains(&(a - b));
         check(
@@ -1121,6 +1220,15 @@ fn the_overlay_against_a_stand_in_game() {
         }),
         "the flash goes by itself".into(),
     );
+    if let Some((half, with)) = clear {
+        // A moment for the screen to be drawn without it.
+        std::thread::sleep(Duration::from_millis(200));
+        let n = changed(&with, &screen_in(half));
+        check(
+            n == 0,
+            format!("nothing is drawn round the flash ({n} pixels were)"),
+        );
+    }
     check(
         play(Duration::from_secs(2), 1.0, 1.0).is_none(),
         "and comes only once".into(),

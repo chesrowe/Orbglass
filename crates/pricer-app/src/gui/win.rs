@@ -2,21 +2,25 @@
 //! cursor, the monitor's work area, and the panel's styles and placement.
 //! Coordinates are physical pixels throughout.
 
-use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
     MONITORINFO, MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GWL_EXSTYLE, GetClientRect, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HWND_TOPMOST,
-    ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsZoomed, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW,
-    MONITORINFOF_PRIMARY, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON,
-    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    EnumThreadWindows, FindWindowExW, GWL_EXSTYLE, GetClientRect, GetCursorPos,
+    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsZoomed,
+    LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MONITORINFOF_PRIMARY, SM_CXICON, SM_CXSMICON,
+    SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, WM_NCCALCSIZE, WM_NCDESTROY, WM_SETICON, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 /// A rectangle on the screen, in physical pixels.
@@ -313,6 +317,101 @@ pub fn set_styles(window: Window, no_activate: bool) {
         if new != old {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
         }
+    }
+}
+
+/// Which of a window's subclasses is [`all_inside`] (any number of ours).
+const NO_FRAME: usize = 1;
+
+/// Takes away the frame Windows draws by itself round this thread's (the
+/// UI's) windows: on Windows 11 a faint grey outline, rounded corners and a
+/// shadow, seen most round what is clear over the game (Ches, 2026-12-29).
+/// The windows draw their own edges (`title_bar`), or have none on purpose.
+///
+/// The cause: egui asks winit for a shadow under every window without
+/// decorations, and offers no setting for it. winit gets one by leaving
+/// Windows a strip a pixel high of the window as its frame
+/// (`WM_NCCALCSIZE`), and Windows then draws the outline with it. So that
+/// one message is answered here, before winit: the whole window is its
+/// inside. Colouring the outline away instead (`DWMWA_BORDER_COLOR`) would
+/// leave the strip and the shadow.
+///
+/// Called every frame, after the windows are drawn, for whichever are new:
+/// done here once, rather than where each window is made, so that a new
+/// kind of window can't be forgotten.
+pub fn take_frames_away() {
+    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> windows::core::BOOL {
+        // SAFETY: a window of this very thread, as subclassing needs.
+        unsafe {
+            // Once done, the strip is gone, so this is done once a window.
+            // (Asking `GetWindowSubclass` instead would keep the program
+            // from starting: the comctl32.dll an exe without a manifest
+            // gets doesn't have it by name, though it has the others.)
+            if has_winits_strip(hwnd)
+                && SetWindowSubclass(hwnd, Some(all_inside), NO_FRAME, 0).as_bool()
+            {
+                // Has Windows ask for the window's inside again.
+                let asked = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                if let Err(e) = asked {
+                    tracing::warn!(error = %e, "a window keeps Windows' outline");
+                }
+            }
+        }
+        true.into()
+    }
+    // SAFETY: the callback has the right shape and needs no data.
+    let _ = unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(each), LPARAM(0)) };
+}
+
+/// Whether a window's inside is as big as the window but a pixel lower:
+/// winit's window without decorations, with a shadow. Not one with a real
+/// title bar, nor the hidden ones the tray and the hotkeys work by.
+fn has_winits_strip(hwnd: HWND) -> bool {
+    let window = Window(hwnd.0 as isize);
+    let (Some(outer), Some(inner)) = (area_of(window), inside_of(window)) else {
+        return false;
+    };
+    inner
+        == Area {
+            top: outer.top + 1,
+            bottom: outer.bottom + 1,
+            ..outer
+        }
+}
+
+/// Answers `WM_NCCALCSIZE` with "all of it is inside" and leaves everything
+/// else to winit.
+unsafe extern "system" fn all_inside(
+    hwnd: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: called by Windows with a message for this window, passed on
+    // as it came.
+    unsafe {
+        match message {
+            // The rectangle left as it is given is the whole window. A
+            // maximized one is winit's to answer: Windows makes it bigger
+            // than the screen, and winit cuts it down.
+            WM_NCCALCSIZE if w.0 != 0 && !IsZoomed(hwnd).as_bool() => return LRESULT(0),
+            // A subclass has to be taken off before its window is gone.
+            WM_NCDESTROY => {
+                let _ = RemoveWindowSubclass(hwnd, Some(all_inside), id);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, message, w, l)
     }
 }
 
