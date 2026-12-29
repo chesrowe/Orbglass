@@ -85,12 +85,8 @@ pub enum Content {
     Road,
     /// The note after a death, for a harness run.
     DeathNote,
-    /// The upgrade watch's note, for a harness run.
-    UpgradeNote,
-    /// The flip finder's note, for a harness run.
-    FlipNote,
-    /// The patch day report's note, for a harness run.
-    PatchNote,
+    /// An alert over the game, for a harness run.
+    Alert(super::game_alerts::Alert),
     /// The menu button's list in the panel (only the harness does this).
     Menu,
     /// The "Orbglass Agent" window, for a harness run.
@@ -659,9 +655,7 @@ fn contents(
         | Content::Checkup
         | Content::Road
         | Content::DeathNote
-        | Content::UpgradeNote
-        | Content::FlipNote
-        | Content::PatchNote
+        | Content::Alert(_)
         | Content::Sheet
         | Content::Calcs
         | Content::Rotation

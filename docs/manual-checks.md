@@ -107,7 +107,7 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       an item and press the hotkey: the game comes to the front and the item
       is priced at the first press (since 2026-12-29).
       Automated over the stand-in game. Whether the real game knows
-      the item under the pointer that soon (100 ms, `SETTLE` in
+      the item under the pointer that soon (250 ms, `SETTLE` in
       `gui/capture.rs`) needs a person.
 - [ ] What was on the clipboard before is back afterwards. (Not confirmed.)
       Since 2026-12-14 every format held in memory is kept, not only text:
@@ -594,6 +594,12 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       pass `--updated-from`) shows only the new release's own notes.
       Partly automated: `scripts/harness/update_notes.json` against the
       stand-in GitHub; the real restart needs a release after this one.
+- [ ] **The new version alert** (2026-12-29): with "Install updates
+      automatically" off and an older release's exe, a note in the hideout
+      says the new version is out; "Update now" downloads it and restarts.
+      With it on and a window left open, the note says it is ready, and
+      "Restart now" starts it. Automated: `scripts/harness/version_note.json`
+      (the note itself), not the download or the restart.
 - [ ] "Update now" in Settings after "Check for updates" finds a newer
       release: it downloads, installs and restarts at once.
 - [x] The updater on the Google Drive copy (`F:\Google Drive\My Drive\`):
@@ -1491,7 +1497,8 @@ Its list is a tab of Progress, beside the Road to 100.
       A reward's tooltip can still be read, and the game's frame rate is as
       before. With HDR on, every row has a price or "no price", and none
       comes and goes as the mouse moves over the rows. Partly automated: the
-      reading (six real screenshots, also brightened as HDR does it) and the
+      reading (seven real screenshots and two put together from them, also
+      brightened as HDR does it) and the
       overlay over a stand-in game (`tests/standin_game.rs`). Not: HDR
       itself, a screen that isn't 16:9, a scrolled list.
 - [ ] The boss timer by itself (2026-12-26): with "Boss timer runs

@@ -183,6 +183,8 @@ crates/
                                        page, its poe.ninja category, stacks priced whole
     rune_page.rs                       that page on the screen: whether it is open (its title's art), and
                                        its rewards from the words read off it
+    rune_rows.rs                       where that page's rows are, by the names' own ink: only the names
+                                       are shown to Windows' text reading, and the prices go by the rows
     kalguuran.rs                       the Market's Kalguuran gems: the search, the price, which is
                                        due, the kept scan (gui/gem_scan.rs looks one up a minute)
     alerts.rs                          price-move alerts on favourites
@@ -459,8 +461,11 @@ crates/
                                        the Market's Stash search tab; shop.rs: the Market's My
                                        shop tab (read, then priced an item each half
                                        minute, only while shown); flips.rs: the Market's Flips
-                                       tab and its note; charts.rs: the Market's Price charts tab; news_note.rs: when a background watch's
-                                       note is up (the upgrade watch's too); calcs.rs: the Calcs window; checkup.rs:
+                                       tab and its note; charts.rs: the Market's Price charts tab; game_alerts.rs:
+                                       every alert over the game (flips, upgrades, patch day, new versions):
+                                       when the way is free, where, one at a time; a new alert goes there;
+                                       news_note.rs: how long one waits and stays; new_version.rs: the
+                                       alert that a newer version is out; calcs.rs: the Calcs window; checkup.rs:
                                        the Check-up window; pob_config.rs:
                                        the Configuration window; skills.rs: the Skills
                                        window (gem_icons.rs: gems'

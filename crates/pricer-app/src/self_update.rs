@@ -81,6 +81,59 @@ pub async fn every_while_allowed<F>(
     }
 }
 
+/// What the player wants of a newer release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wanted {
+    /// "Install updates automatically" (`auto_update`).
+    pub install: bool,
+    /// "Tell me about new versions" (`update_alert`).
+    pub tell: bool,
+}
+
+impl Wanted {
+    /// Whether GitHub need be asked at all. `can_install`: this copy can be
+    /// replaced.
+    pub fn anything(self, can_install: bool) -> bool {
+        self.tell || (self.install && can_install)
+    }
+}
+
+/// What a look at the newest release comes to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    Nothing,
+    /// Say that it is out.
+    Tell(pricer_core::update::Release),
+    /// Put its program in this one's place.
+    Install(pricer_core::update::Release, PathBuf),
+}
+
+/// What to do about the `latest` release while `current` runs from `exe`
+/// (none: a developer's build, which is never replaced, but can be told of).
+pub fn what_next(
+    latest: Option<pricer_core::update::Release>,
+    current: &str,
+    wanted: Wanted,
+    exe: Option<PathBuf>,
+) -> Next {
+    let Some(release) = latest else {
+        return Next::Nothing;
+    };
+    if !pricer_core::update::is_newer(&release.tag_name, current) {
+        return Next::Nothing;
+    }
+    // Without its program there is nothing to update to (yet).
+    if pricer_core::update::exe_asset(&release).is_none() {
+        tracing::info!(version = %release.tag_name, "a newer release has no program to install");
+        return Next::Nothing;
+    }
+    match exe {
+        Some(exe) if wanted.install => Next::Install(release, exe),
+        _ if wanted.tell => Next::Tell(release),
+        _ => Next::Nothing,
+    }
+}
+
 /// Where the release notes are asked for: GitHub's API, or a stand-in
 /// (`POE2_PRICER_GITHUB_URL`, for the harness).
 pub fn github_url() -> String {
@@ -338,6 +391,60 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_newer_release_is_installed_or_told_of_as_wanted() {
+        let release = |tag: &str, program: bool| -> pricer_core::update::Release {
+            let assets = if program {
+                serde_json::json!([{
+                    "name": "Orbglass-9.9.9-windows-x64.exe",
+                    "size": 3,
+                    "browser_download_url": "",
+                    "digest": format!("sha256:{}", "a".repeat(64)),
+                }])
+            } else {
+                serde_json::json!([])
+            };
+            serde_json::from_value(
+                serde_json::json!({"tag_name": tag, "html_url": "", "assets": assets}),
+            )
+            .unwrap()
+        };
+        let next = |latest: &pricer_core::update::Release, install, tell, exe: Option<&str>| {
+            let wanted = Wanted { install, tell };
+            what_next(
+                Some(latest.clone()),
+                "0.1.5",
+                wanted,
+                exe.map(PathBuf::from),
+            )
+        };
+        let new = release("v0.1.6", true);
+        let exe = Some("orbglass.exe");
+        let install = Next::Install(new.clone(), "orbglass.exe".into());
+        assert_eq!(next(&new, true, true, exe), install);
+        assert_eq!(next(&new, true, false, exe), install);
+        assert_eq!(next(&new, false, true, exe), Next::Tell(new.clone()));
+        assert_eq!(next(&new, false, false, exe), Next::Nothing);
+        // A developer's build is told of it, never replaced.
+        assert_eq!(next(&new, true, true, None), Next::Tell(new.clone()));
+        assert_eq!(next(&new, true, false, None), Next::Nothing);
+        assert_eq!(
+            next(&release("v0.1.5", true), true, true, exe),
+            Next::Nothing,
+            "the one running"
+        );
+        assert_eq!(
+            next(&release("v0.1.6", false), false, true, exe),
+            Next::Nothing,
+            "its program isn't up yet"
+        );
+        let wanted = |install, tell| Wanted { install, tell };
+        assert!(wanted(true, false).anything(true));
+        assert!(!wanted(true, false).anything(false));
+        assert!(wanted(false, true).anything(false));
+        assert!(!wanted(false, false).anything(true));
+    }
 
     #[test]
     fn builds_under_a_target_folder_are_left_alone() {

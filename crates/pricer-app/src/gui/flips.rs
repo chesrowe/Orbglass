@@ -48,9 +48,9 @@ use crate::upgrade_watch::unix_now;
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
-const NOTE_TITLE: &str = "Orbglass: a flip";
+pub const NOTE_TITLE: &str = "Orbglass: a flip";
 /// How wide the note is, in points.
-const NOTE_WIDTH: f32 = 420.0;
+pub const NOTE_WIDTH: f32 = 420.0;
 /// The least pause after a look the trade site's limits had no room for.
 const BUSY_WAIT: Duration = Duration::from_secs(60);
 /// The pause after one that failed: the site or poe.ninja is down, or
@@ -1197,21 +1197,6 @@ pub fn note(ui: &mut Ui, f: &mut FlipsTab, icons: &mut Icons) -> Option<Press> {
     });
     super::travel::note(ui, [find.listing.id.as_str()]);
     f.news.stay(ui);
-    press
-}
-
-/// The note in its own small window at the top of the game's screen.
-pub fn note_window(
-    ctx: &egui::Context,
-    f: &mut FlipsTab,
-    icons: &mut Icons,
-    game_title: &str,
-) -> Option<Press> {
-    let mut on = f.news.on;
-    let press = super::placed::top_note(ctx, NOTE_TITLE, NOTE_WIDTH, &mut on, game_title, |ui| {
-        note(ui, f, icons)
-    });
-    f.news.on = on;
     press
 }
 

@@ -28,6 +28,7 @@ mod drop_sound;
 mod dropdown;
 mod fight_replay;
 mod flips;
+mod game_alerts;
 mod gem_icons;
 mod gem_scan;
 mod harness;
@@ -41,6 +42,7 @@ mod maker;
 mod maps;
 mod market;
 mod menu;
+mod new_version;
 mod news_note;
 mod no_build;
 mod optimizer;
@@ -543,6 +545,11 @@ struct App {
     restart_pending: bool,
     /// ... or at once: the user pressed "Update now".
     restart_now: bool,
+    /// The newer version there is, and the alert that tells of it.
+    new_version: new_version::NewVersion,
+    /// The screen the alert over the game is on, while one is up (see
+    /// `placed::top_note`).
+    alert_on: Option<win::Area>,
 }
 
 /// Whether live search alerts are offered (the Live alert button, the
@@ -585,6 +592,8 @@ impl App {
             build_history::HistoryTab::new(paths.cache_dir.clone(), !paths.user_data_read_only);
         let shop = shop::ShopTab::new(&paths.cache_dir, scripted, !paths.user_data_read_only);
         let stash = stash_search::StashTab::new(&paths.cache_dir, !paths.user_data_read_only);
+        let new_version =
+            new_version::NewVersion::new(&paths.cache_dir, !paths.user_data_read_only);
         let flips = flips::FlipsTab::new(&paths.cache_dir, scripted, !paths.user_data_read_only);
         let gem_scan = gem_scan::GemScan::new(&paths.cache_dir, scripted);
         let stage = job
@@ -796,6 +805,8 @@ impl App {
             exe: None,
             restart_pending: false,
             restart_now: false,
+            new_version,
+            alert_on: None,
             map_asks: 0,
             rotation_asks: 0,
             calc: {
@@ -902,14 +913,18 @@ impl App {
                 (config.contact_email, wanted)
             });
         }
-        if let Some(exe) = &app.exe {
+        {
             let shared = Arc::clone(&shared);
-            worker.auto_update(
+            worker.watch_releases(
                 move || {
                     let config = shared.config.lock().unwrap();
-                    (config.contact_email.clone(), config.auto_update)
+                    let wanted = crate::self_update::Wanted {
+                        install: config.auto_update,
+                        tell: config.update_alert,
+                    };
+                    (config.contact_email.clone(), wanted)
                 },
-                exe.clone(),
+                app.exe.clone(),
             );
         }
         if crate::self_update::JUST_UPDATED.load(Ordering::Relaxed) {
@@ -1517,8 +1532,25 @@ impl App {
                     self.show_entry(menu::Entry::Settings);
                 }
             }
-            ToUi::Installed { version, asked } => {
+            ToUi::NewVersion { release, failed } => {
+                // The tick may have gone while GitHub was asked.
+                if self.config().update_alert {
+                    let can_install = self.exe.is_some();
+                    match failed {
+                        Some(why) => self.new_version.not_installed(release, why),
+                        None => self.new_version.found(release, can_install),
+                    }
+                }
+            }
+            ToUi::Installed { release, asked } => {
                 self.restart_pending = true;
+                let version = release.tag_name.clone();
+                if asked || !self.config().update_alert {
+                    // It restarts right away, or nobody wants to be told.
+                    self.new_version.forget();
+                } else {
+                    self.new_version.was_installed(release);
+                }
                 if let Some(settings) = &mut self.settings {
                     settings.update_offer = None;
                     settings.update_note = Some((
@@ -1563,6 +1595,7 @@ impl App {
                 }
             }
             ToUi::InstallFailed(e) => {
+                self.new_version.failed(&e);
                 if let Some(settings) = &mut self.settings {
                     settings.update_note = Some((format!("Couldn't update: {e}"), None));
                 }
@@ -2302,23 +2335,16 @@ impl App {
                             self.death_note_press = press.or(self.death_note_press);
                             return None;
                         }
-                        if matches!(open.content, Content::UpgradeNote) {
+                        if let Content::Alert(alert) = open.content {
                             look::set_dress(ui.ctx(), None);
-                            let press = upgrade_watch::note(ui, &mut self.upgrades);
-                            self.upgrades.pressed(press);
-                            return None;
-                        }
-                        if matches!(open.content, Content::PatchNote) {
-                            look::set_dress(ui.ctx(), None);
-                            let patch = &mut self.build_win.history.patch;
-                            let press = patch_report::note(ui, patch);
-                            patch.pressed(press);
-                            return None;
-                        }
-                        if matches!(open.content, Content::FlipNote) {
-                            look::set_dress(ui.ctx(), None);
-                            let press = flips::note(ui, &mut self.market.flips, &mut self.icons);
-                            self.market.flips.pressed(press);
+                            let mut tellers = game_alerts::Tellers {
+                                upgrades: &mut self.upgrades,
+                                flips: &mut self.market.flips,
+                                patch: &mut self.build_win.history.patch,
+                                version: &mut self.new_version,
+                                icons: &mut self.icons,
+                            };
+                            game_alerts::draw(ui, alert, &mut tellers);
                             return None;
                         }
                         if matches!(open.content, Content::Ask) {
@@ -3216,7 +3242,7 @@ impl eframe::App for App {
                             && self.story.settled()
                     }
                     Content::DeathNote => self.deaths.settled(),
-                    Content::UpgradeNote | Content::FlipNote | Content::PatchNote => true,
+                    Content::Alert(_) => true,
                     Content::LootFilter => self.loot_filter.settled(),
                     Content::Trader => self.trader.settled(),
                     Content::Menu => true,
@@ -3267,6 +3293,8 @@ impl eframe::App for App {
         self.show_upgrades(&ctx);
         self.show_flips(&ctx);
         self.show_patch_day(&ctx);
+        // After all of what they tell of.
+        self.show_alerts(&ctx);
         self.ask_for_charts();
         self.show_ask(&ctx);
         self.show_checkup(&ctx);

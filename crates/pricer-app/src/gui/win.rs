@@ -12,15 +12,15 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, FindWindowExW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClientRect, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, HCBT_CREATEWND, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IMAGE_ICON,
-    IsIconic, IsZoomed, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW, MONITORINFOF_PRIMARY,
-    NCCALCSIZE_PARAMS, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON, SM_CYSMICON,
-    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_CBT, WM_NCCALCSIZE, WM_NCDESTROY,
-    WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WindowFromPoint,
+    CallNextHookEx, FindWindowExW, GA_ROOT, GUITHREADINFO, GWL_EXSTYLE, GetAncestor, GetClientRect,
+    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HCBT_CREATEWND, HWND_TOPMOST,
+    ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsZoomed, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW,
+    MONITORINFOF_PRIMARY, NCCALCSIZE_PARAMS, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON,
+    SM_CYSMICON, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_CBT, WM_NCCALCSIZE,
+    WM_NCDESTROY, WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WindowFromPoint,
 };
 
 /// A rectangle on the screen, in physical pixels.
@@ -155,6 +155,22 @@ pub fn foreground() -> Option<(Window, String)> {
         let n = GetWindowTextW(hwnd, &mut buf);
         let title = String::from_utf16_lossy(&buf[..usize::try_from(n).unwrap_or(0)]);
         Some((Window(hwnd.0 as isize), title))
+    }
+}
+
+/// Whether `window`'s own program has taken the keyboard. Being the
+/// foreground window isn't it yet: Windows says that at once, while the
+/// program takes the keyboard only when it next reads its messages. Keys that
+/// come before then are lost.
+pub fn has_keyboard(window: Window) -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: plain queries; `info` is valid, with its size set.
+    unsafe {
+        let thread = GetWindowThreadProcessId(window.hwnd(), None);
+        thread != 0 && GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndFocus.is_invalid()
     }
 }
 

@@ -67,7 +67,18 @@ as the pointer is on it; its x closes it, and "Release notes on GitHub"
 opens the full notes. The top of Settings says which version you have, with
 "Check for updates" beside it (the tray icon's menu has it too): it asks at
 once, and Settings then offers "Update now". Turn the automatic updates off
-with "Install updates automatically" there (`auto_update = false`). A build run from a Cargo `target` folder is never
+with "Install updates automatically" there (`auto_update = false`).
+
+**The app tells you about new versions** in a note at the top of the game's
+screen, once for each version, and only in a town or your hideout, as the
+flip finder's notes do. It lists the first few changes. With automatic updates
+off it offers "Update now". With them on, the new version is already
+installed, and the note comes only while something keeps the app from
+restarting by itself (an open window, a running search), with "Restart now".
+If a new version couldn't be installed, the note says why. "Tell me about new
+versions" in the Settings turns it off (`update_alert = false`).
+
+A build run from a Cargo `target` folder is never
 replaced: git and cargo update those. The folder holding the exe must be
 writable for an update to install.
 
@@ -2915,6 +2926,8 @@ key (`alert_move_pct: invalid type …`).
 | `craft_budget` | `"1 divine"` | The most to spend on crafting one item ("Spend at most" in the Crafting window) |
 | `long_search_while_playing` | `false` | Long searches go on while the game is in front, rather than pause ("Keep searching while I play" in the build optimizer) |
 | `trader_required` | `""` | Mods every Trader search must have, with least values (set with "Must have..." in its window) |
+| `auto_update` | `true` | Install new versions by itself |
+| `update_alert` | `true` | Tell of a new version in a note over the game, in town, once each |
 | `waystone_avoid`, `waystone_want` | a starter list each | Waystone mods marked red / green (mod lines with numbers as `#`); click a mark in the panel to change them |
 
 ## Building and testing
