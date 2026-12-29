@@ -1640,9 +1640,9 @@ impl Optimizer {
             "pack": self.pack_shown(),
             "fight": self.rotation().and_then(Rotation::fight_given),
             "weapon_sets": self.ask.weapon_sets,
-            "rotation_set2": self.set2_skills(),
         });
         // (One more in there and the macro gives up.)
+        v["rotation_set2"] = json!(self.set2_skills());
         v["boss_life"] = json!(self.rotation().and_then(|r| r.boss_life));
         // The slots' budgets are set after the macro, not inside it: one
         // json! with every key passed serde_json's macro recursion limit
