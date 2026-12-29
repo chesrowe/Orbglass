@@ -39,7 +39,10 @@ const TOP: f64 = 722.0 / H;
 const LIFE: f64 = 8.0 / H;
 const BETWEEN: f64 = 16.0 / H;
 const MANA: f64 = 22.0 / H;
-const BOTTOM: f64 = 29.5 / H;
+/// The frame there is two rows, 28 and 29. Read a row too low, the bar fitted
+/// only a little too high, where a bright flash shines through the line
+/// between the bars (8 looks of 1,530 in recorded play).
+const BOTTOM: f64 = 28.0 / H;
 /// Where the colours begin, from the bar's left.
 const INSIDE: f64 = 3.0 / H;
 
@@ -99,6 +102,8 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
     let green = |[r, g, b]: [f32; 3]| g > 60.0 && g > 1.25 * r && g > 1.15 * b;
     let blue = |[r, g, b]: [f32; 3]| b > 60.0 && b > 1.25 * g && b > 1.6 * r;
     let mut fits: Vec<(i32, i32)> = Vec::new();
+    // How many of the fits have mana to be seen.
+    let mut full = 0;
     for y in 0..=rows - high {
         for x in 0..=width - wide {
             // Both begin at the left however little of them is left, so only
@@ -129,6 +134,15 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
             if !(line(y + px(BETWEEN)) && line(y + bottom)) {
                 continue;
             }
+            // Moss over dark ground can pass for a bar out of mana, and did in
+            // recorded play. So such a one counts only while there is none
+            // with mana: then something covers the bar's end, or it is out.
+            if blue(mana) && full == 0 {
+                fits.clear();
+            } else if !blue(mana) && full > 0 {
+                continue;
+            }
+            full += usize::from(blue(mana));
             fits.push((x as i32, y as i32));
         }
     }
@@ -337,6 +351,26 @@ mod tests {
             }
             assert!(find(2160, width, &rgba, (0, 0)).is_some(), "{life} {mana}");
         }
+    }
+
+    /// Seen in Ches's game: green over dark ground, nearer to where the bar was
+    /// last than the bar is by now.
+    #[test]
+    fn a_bar_with_mana_goes_before_one_that_seems_out_of_it() {
+        let (width, whole) = picture(LIGHT, 1.0);
+        let row = |y: usize| y * width * 4;
+        // The ground above, twice as high, with the bar's own rows copied in
+        // over it and its mana gone.
+        let mut rgba = whole[..row(38)].to_vec();
+        rgba.extend_from_slice(&whole[row(38)..row(78)]);
+        for y in 60..70 {
+            for x in 76..245 {
+                rgba[(y * width + x) * 4..][..3].copy_from_slice(&[24, 20, 18]);
+            }
+        }
+        rgba.extend_from_slice(&whole);
+        let found = find(2160, width, &rgba, (74, 42)).unwrap();
+        assert!((found.y - 78 - 42).abs() <= 1, "{found:?}");
     }
 
     #[test]
