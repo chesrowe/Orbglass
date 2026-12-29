@@ -32,6 +32,9 @@
 //! and nothing else's ([`Market::price_of`]), and a dear item says nothing
 //! for one without the mods that make it dear ([`Curve`]).
 //!
+//! And a craft is advised only when it pays by prices that were really found
+//! ([`Proven`]): the estimates say what to search for, never what to spend.
+//!
 //! What it can't know, and the window says: the game's real odds (Craft of
 //! Exile's estimates, as everywhere in the simulator), and what a buyer pays
 //! for two mods that suit each other. Vaal Orbs, Divine Orbs, Fracturing Orbs
@@ -626,6 +629,100 @@ impl Curve<'_> {
     }
 }
 
+/// How far a modifier's rating falls from one tier to the next, at most, and a
+/// hair more for the sums' rounding.
+pub(super) const A_TIER: f64 = 0.7;
+
+/// What an item sells for at the least, as far as anything really found on the
+/// trade site says so.
+///
+/// Every price but a search's own is an estimate, off by five times on average
+/// ([`listings`]), and a craft is picked because its estimate is high: the ones
+/// at the top are the likeliest to be mistakes. Ches's amulet (2026-12-29) was
+/// to make 38 divines on average, nearly all of it from a result estimated at
+/// 153 that sellers ask 15 to 45 for. So the estimates pick what to search for
+/// ([`Advised::to_price`]), and a craft is advised only once it pays by this.
+///
+/// An item goes by the dearest thing searched for that it has everything of.
+/// The shares are measured on the 877 real listings the app kept
+/// (`how_low_the_low_end_has_to_be`): 4 in 5 items sell for more.
+pub(super) struct Proven<'a> {
+    curve: &'a Curve<'a>,
+    /// The item the craft is done to, and what it sells for. `None` for one
+    /// whose price is a base's to craft on: that price is gone with the first
+    /// orb.
+    own: Option<(&'a Look, f64)>,
+    now: f64,
+}
+
+impl<'a> Proven<'a> {
+    /// Of what a search found, what an item with everything searched for is
+    /// sure to bring.
+    const HAS_ALL: f64 = 0.6;
+    /// The same when it has one modifier a tier lower. With more missing than
+    /// that a search says nothing: 1 in 5 sold for a tenth.
+    const A_TIER_LESS: f64 = 0.45;
+    /// Of an estimate. It is never counted above what the item sells for now:
+    /// a guess can make a craft look worse, not better.
+    const GUESSED: f64 = 0.2;
+
+    pub(super) fn new(
+        curve: &'a Curve<'a>,
+        item: &CraftItem,
+        look: &'a Look,
+        now: f64,
+    ) -> Proven<'a> {
+        // A Rare item with a poor modifier more is as good as it was. A Magic
+        // one is bought to be made into something: as a Rare it is another
+        // thing.
+        let own = (item.rarity == Rarity::Rare && !item.mods.is_empty()).then_some((look, now));
+        Proven { curve, own, now }
+    }
+
+    /// What an item that looks like `look` is sure to bring once `found` was
+    /// found to sell for `price`. `None`: that says nothing of it.
+    fn by(found: &Look, price: f64, look: &Look) -> Option<f64> {
+        let lacks = if found.good.is_empty() {
+            // A price told by a score alone ([`Market::learn`]).
+            found.score - look.score
+        } else {
+            found.missing_in(look)
+        };
+        match lacks {
+            x if x <= 0.0 => Some(price * Self::HAS_ALL),
+            x if x <= A_TIER => Some(price * Self::A_TIER_LESS),
+            _ => None,
+        }
+    }
+
+    /// Whether a search says what it sells for, not an estimate.
+    pub(super) fn sure(&self, look: &Look) -> bool {
+        self.found(look).is_some()
+    }
+
+    fn found(&self, look: &Look) -> Option<f64> {
+        let found = &self.curve.market.found;
+        found
+            .iter()
+            .filter_map(|(l, price)| Self::by(l, *price, look))
+            // As it is it sells for just what it does now: nothing off, or a
+            // craft that leaves it alone would look like a loss.
+            .chain(
+                self.own
+                    .filter(|(own, _)| own.missing_in(look) <= 0.0)
+                    .map(|(_, now)| now),
+            )
+            .reduce(f64::max)
+    }
+
+    pub(super) fn of(&self, look: &Look) -> f64 {
+        let guess = self.curve.of(look);
+        let low = (guess * Self::GUESSED).min(self.now);
+        // Never above the estimate, so the two make a range.
+        self.found(look).map_or(low, |f| f.max(low)).min(guess)
+    }
+}
+
 impl Prices for Curve<'_> {
     fn of(&self, look: &Look) -> f64 {
         Curve::of(self, look)
@@ -1102,8 +1199,11 @@ pub struct Advice {
     /// Exalted Orbs like every sum here.
     pub uses: Vec<String>,
     pub cost: f64,
-    /// The average profit over selling the item as it is.
+    /// The average profit over selling the item as it is, by the estimates.
     pub profit: f64,
+    /// The same by [`Proven`] prices: what it makes even if every price no
+    /// search confirmed is a mistake. Never more than `profit`.
+    pub low: f64,
     /// The share of runs that end worse off than selling it as it is.
     pub losing: f64,
     /// What it takes altogether: on average, and at the very most.
@@ -1130,9 +1230,13 @@ impl Advice {
 pub struct Advised {
     /// What the item sells for as it is.
     pub now: f64,
-    /// Crafts, the best average profit first; those that lose on average
-    /// too (the window shows a few, to say why not).
+    /// Crafts: those that pay by prices really found first, the surest profit
+    /// of them on top, then the others by their estimated profit; those that
+    /// lose on average too (the window shows a few, to say why not).
     pub crafts: Vec<Advice>,
+    /// The item, and its look.
+    item: CraftItem,
+    own: Look,
     /// Currencies nobody had a price for: the steps using them are left out.
     pub unpriced: Vec<String>,
     /// How many crafts cost more than the budget from the first step.
@@ -1140,49 +1244,97 @@ pub struct Advised {
 }
 
 impl Advised {
-    /// Whether to stop and sell: no craft makes money on average.
+    /// Whether to stop and sell: no craft makes money on average by prices that
+    /// were really found.
     pub fn sell(&self) -> bool {
-        self.crafts.first().is_none_or(|a| a.profit <= 0.0)
+        self.crafts.first().is_none_or(|a| a.low <= 0.0)
     }
 
-    /// The item whose real price would settle the most: of what the leading
-    /// crafts end in, the scores most of the money comes from, among the items
-    /// no search says much of yet. `None` once every such score has one.
+    /// Whether a profit is worth a search, or a word: an Exalted Orb more on an
+    /// item of 4 divines is neither.
+    fn matters(&self, profit: f64) -> bool {
+        profit >= (self.now * 0.01).max(0.25)
+    }
+
+    /// Whether one might, by estimates nothing on the trade site bears out.
+    pub fn unsure(&self) -> bool {
+        self.sell() && self.crafts.iter().any(|a| self.matters(a.profit))
+    }
+
+    /// The item to search for next: the one that would prove the best craft, if
+    /// it sells for what is thought. `None` once no search could show a better
+    /// craft than the one found to pay.
+    ///
+    /// One search speaks for every result that has all of what was searched
+    /// for ([`Proven`]), so an item with just the modifiers many good results
+    /// share can say more than the dearest one.
     pub fn to_price(&self, market: &Market) -> Option<CraftItem> {
-        const LEADING: usize = 3;
-        // As wide as a check speaks for.
-        let width = Market::NEAR;
+        /// How much better a craft has to look than one found to pay. Each
+        /// search counts against limits that hold for all the player does.
+        const BETTER: f64 = 1.25;
+        /// What some of a craft's runs end in: how many of them, as a share,
+        /// what it is thought to sell for, and what it is sure to.
+        struct End<'a> {
+            run: &'a Run,
+            share: f64,
+            sells: f64,
+            least: f64,
+        }
         let price = market.curve();
-        let mut money: HashMap<i64, f64> = HashMap::new();
-        // One left with no modifiers says nothing of the curve
-        // ([`Market::learn_item`]).
-        let mut all = 0.0;
-        let mut unknown: Vec<&Run> = Vec::new();
-        let leading = self.crafts.iter().take(LEADING).flat_map(|a| &a.runs);
-        for r in leading.filter(|r| !r.item.mods.is_empty()) {
-            let sells = price.of(&r.look).max(0.1);
-            all += sells;
-            // The item with a good mod more is another item, however near its
-            // score is: 242 divines were promised for one never searched for.
-            if !market.covers(&r.look) {
-                *money.entry((r.score / width) as i64).or_default() += sells;
-                unknown.push(r);
+        let proven = Proven::new(&price, &self.item, &self.own, self.now);
+        let sure = self.crafts.iter().map(|a| a.low).fold(0.0, f64::max);
+        let mut best: Option<(f64, &Run)> = None;
+        for a in &self.crafts {
+            let n = a.runs.len() as f64;
+            // The runs by what they end in: hundreds end in the same few.
+            let mut ends: Vec<End> = Vec::new();
+            let mut at: HashMap<Vec<u64>, usize> = HashMap::new();
+            // Without the price of a base with nothing on it: that says
+            // nothing of one with modifiers ([`Market::learn_item`]).
+            for r in a.runs.iter().filter(|r| !r.item.mods.is_empty()) {
+                let key = r.look.good.iter().map(|g| g.id).collect();
+                let i = *at.entry(key).or_insert_with(|| {
+                    ends.push(End {
+                        run: r,
+                        share: 0.0,
+                        sells: price.of(&r.look),
+                        least: proven.of(&r.look),
+                    });
+                    ends.len() - 1
+                });
+                ends[i].share += 1.0 / n;
+            }
+            let sum =
+                |of: &dyn Fn(&End) -> f64| -> f64 { ends.iter().map(|e| e.share * of(e)).sum() };
+            // By the prices as they are, not as `a` was judged: those can be
+            // held down for a dear item ([`Market::guarded`]), and what it is
+            // thought to be worth is just what a search should be spent on.
+            let spent = a.spend + self.now;
+            let might = sum(&|e| e.sells) - spent;
+            if !self.matters(might) || might < sure * BETTER {
+                continue;
+            }
+            let low = sum(&|e| e.least) - spent;
+            // Shown to pay already: another search would only narrow it down.
+            if low > 0.0 {
+                continue;
+            }
+            for r in &ends {
+                if r.sells <= r.least || market.covers(&r.run.look) {
+                    continue;
+                }
+                let lift = sum(&|e| {
+                    let then = Proven::by(&r.run.look, r.sells, &e.run.look).unwrap_or(0.0);
+                    (then.min(e.sells) - e.least).max(0.0)
+                });
+                // The first of two equals, so the same one is asked for every
+                // time.
+                if lift > 0.0 && best.is_none_or(|(l, _)| low + lift > l) {
+                    best = Some((low + lift, r.run));
+                }
             }
         }
-        let (band, _) = money
-            .into_iter()
-            // Bands that hardly matter aren't worth a search.
-            .filter(|(_, m)| *m >= all * 0.05)
-            // The band's number breaks ties, so the same item is asked for
-            // every time.
-            .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))?;
-        // The middle one of the band, for a typical item.
-        let mut of_band: Vec<&Run> = unknown
-            .into_iter()
-            .filter(|r| (r.score / width) as i64 == band)
-            .collect();
-        of_band.sort_by(|a, b| a.score.total_cmp(&b.score));
-        Some(of_band[of_band.len() / 2].item.clone())
+        best.map(|(_, r)| r.item.clone())
     }
 }
 
@@ -1283,6 +1435,7 @@ pub fn advise(
     let price = market.curve();
     let own = bench.look(&session.item);
     let now = market.price_of(&session.item, &own);
+    let proven = Proven::new(&price, &session.item, &own, now);
     let mut unpriced = Vec::new();
     let mut over_budget = 0;
     let mut plans: Vec<(Move, Then, Vec<String>, f64)> = Vec::new();
@@ -1343,7 +1496,7 @@ pub fn advise(
                 )
             })
             .collect();
-        advice(first, *then, uses, *cost, runs, &own, now, &price)
+        advice(first, *then, uses, *cost, runs, &own, now, &price, &proven)
     };
     let mut looked = Vec::new();
     for (i, p) in plans.iter().enumerate() {
@@ -1352,19 +1505,28 @@ pub fn advise(
         }
         if let Some(a) = judge(p, FIRST_LOOK) {
             // By a good run as well as the average: in few runs a jackpot
-            // may not have come up yet.
-            looked.push((a.profit + a.good.max(0.0) * 0.1, i));
+            // may not have come up yet. One that pays for sure goes before
+            // those that are only thought to.
+            let sure = a.low.max(0.0);
+            looked.push((sure, a.profit + a.good.max(0.0) * 0.1, i));
         }
     }
-    looked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    looked.sort_by(|a, b| {
+        let by = b.0.total_cmp(&a.0).then(b.1.total_cmp(&a.1));
+        by.then(a.2.cmp(&b.2))
+    });
     let mut crafts: Vec<Advice> = Vec::new();
-    for (_, i) in looked.into_iter().take(PROMISING * 2) {
+    for (.., i) in looked.into_iter().take(PROMISING * 2) {
         if stop() {
             return None;
         }
         crafts.extend(judge(&plans[i], CLOSER));
     }
-    crafts.sort_by(|a, b| b.profit.total_cmp(&a.profit));
+    crafts.sort_by(|a, b| {
+        let sure = |x: &Advice| x.low.max(0.0);
+        let by = sure(b).total_cmp(&sure(a));
+        by.then(b.profit.total_cmp(&a.profit))
+    });
     // One row for each first step: the ways to go on after it are a choice
     // for once it is done, when the advisor is asked again.
     let mut seen: Vec<Move> = Vec::new();
@@ -1379,6 +1541,8 @@ pub fn advise(
     Some(Advised {
         now,
         crafts,
+        item: session.item.clone(),
+        own,
         unpriced,
         over_budget,
     })
@@ -1570,6 +1734,7 @@ fn advice(
     own: &Look,
     now: f64,
     price: &impl Prices,
+    proven: &Proven,
 ) -> Option<Advice> {
     if runs.is_empty() {
         return None;
@@ -1587,6 +1752,11 @@ fn advice(
         uses: uses.to_vec(),
         cost,
         profit: profits.iter().sum::<f64>() / n,
+        low: runs
+            .iter()
+            .map(|r| proven.of(&r.look) - r.spent - now)
+            .sum::<f64>()
+            / n,
         losing: profits.iter().filter(|p| **p < 0.0).count() as f64 / n,
         spend: runs.iter().map(|r| r.spent).sum::<f64>() / n,
         spend_most: runs.iter().map(|r| r.spent).fold(0.0, f64::max),
@@ -2093,6 +2263,69 @@ pub(super) mod tests {
         }
         // The good item first: most of the money is in it.
         assert_eq!(asked[0], 12.5);
+    }
+
+    /// Ches's amulet (2026-12-29): "+38.3 divines on average", all of it from a
+    /// result estimated at 153 that sellers asked 15 to 45 for.
+    #[test]
+    fn a_craft_is_advised_only_once_a_search_shows_that_it_pays() {
+        let kit = kit(&[("Kill1", 300), ("Chaos1", 100)]);
+        let mods = ["Life1", "Mana1", "Thorns1", "Light1", "Regen1"];
+        let s = session(&kit, Rarity::Rare, &mods);
+        let costs = costs(&[("Exalted Orb", 5.0)]);
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let own = bench.look(&s.item);
+        let result = {
+            let mut with = s.item.clone();
+            with.add(kit.find("Chaos1").unwrap(), &[], &kit.descriptions);
+            bench.look(&with)
+        };
+        let mut market = Market::default();
+        market.learn_item(&s.item, own, Some(10.0));
+        // Listings that make the good suffix look like a fortune.
+        market.listed = vec![(result.clone(), 900.0); 3];
+        let guess = ask(&kit, &s, &costs, &market, 100.0);
+        let a = &guess.crafts[0];
+        assert!(a.profit > 50.0 && a.low < 0.0, "{} {}", a.low, a.profit);
+        assert!(guess.sell() && guess.unsure());
+        // The result that makes the money is what is searched for.
+        let item = guess.to_price(&market).expect("it might pay");
+        assert!(bench.look(&item).same(&result));
+        // It sells for next to nothing more: no craft, and nothing left to ask.
+        let mut poor = market.clone();
+        poor.learn_item(&item, result.clone(), Some(12.0));
+        let told = ask(&kit, &s, &costs, &poor, 100.0);
+        assert!(told.sell() && !told.unsure());
+        assert!(told.to_price(&poor).is_none());
+        // It really sells for a lot: advised, with a range whose low end is
+        // under the search's own price, and no more searches spent on it.
+        let mut dear = market.clone();
+        dear.learn_item(&item, result, Some(900.0));
+        let told = ask(&kit, &s, &costs, &dear, 100.0);
+        let a = &told.crafts[0];
+        assert!(!told.sell() && a.low > 50.0 && a.low < a.profit * 0.8);
+        assert!(told.to_price(&dear).is_none());
+        // Nobody selling one is no price either.
+        market.learn_item(&item, bench.look(&item), None);
+        assert!(ask(&kit, &s, &costs, &market, 100.0).sell());
+    }
+
+    /// What a search says of other items: those with all it was for, for less
+    /// than it found; a tier lower, for less again; else nothing.
+    #[test]
+    fn a_search_speaks_for_items_with_all_it_was_for() {
+        let good = |kind: u64, worth: f64| Good {
+            kind,
+            id: kind * 100 + (worth * 10.0) as u64,
+            worth,
+        };
+        let found = Look::of(vec![good(1, 8.0), good(2, 6.0)]);
+        let by = |mods: Vec<Good>| Proven::by(&found, 100.0, &Look::of(mods));
+        let all = by(vec![good(1, 8.0), good(2, 6.0), good(3, 5.0)]);
+        assert_eq!(all, Some(60.0));
+        assert_eq!(by(vec![good(1, 8.0), good(2, 5.4)]), Some(45.0));
+        assert_eq!(by(vec![good(1, 8.0), good(3, 6.0)]), None);
     }
 
     #[test]
