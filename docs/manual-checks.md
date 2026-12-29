@@ -1474,7 +1474,9 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] Ready skills on the life bar (2026-12-29): with "Show which skills are
       ready to use (new)" on and "On your character's life bar" picked, each
       ready skill's icon sits on the bar over the character, goes within a
-      quarter second of its use and comes back with a glow. The icons go along
+      quarter second of its use and comes back with a glow. A skill the game
+      greys out (a warcry before ten metres are walked, no mana) goes too, and
+      is back as soon as it can be used. The icons go along
       when the bar is thrown aside in a fight, without shaking, and hide under
       the Escape menu. With the inventory open they follow the bar to the left
       at once, and with a panel at the left (the stash, the character) to the
