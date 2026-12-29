@@ -46,7 +46,7 @@ The game copies an item's text to the clipboard when the user presses Ctrl+C ove
 
 ### Capture sequence (on hotkey press)
 
-1. Check the foreground window title. If it isn't PoE2, do nothing.
+1. Check the foreground window title. If it isn't PoE2, do nothing. (Since 2026-12-29: if it is one of the app's own windows and the pointer is over PoE2, bring PoE2 to the front first, with no input sent, then check.)
 2. Read and remember the current clipboard text, then set the clipboard to empty.
 3. Send Ctrl+Alt+C. Press only modifiers the user isn't already holding (check with `GetAsyncKeyState`), tap C, then release the added modifiers about 10 ms later. The game sometimes drops releases sent with no delay.
 4. Poll the clipboard every 48 ms for up to 500 ms. Accept text that starts with ` Item Class:  ` or ` Rarity:  ` (uncut gems start with `Rarity:`).

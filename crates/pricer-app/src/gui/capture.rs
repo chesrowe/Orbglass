@@ -1,6 +1,8 @@
 //! Copying the item under the cursor, the one way the game allows: when Path
 //! of Exile 2 is the foreground window, send Ctrl+Alt+C once, wait for the
-//! clipboard to change, read it, and put back what was there.
+//! clipboard to change, read it, and put back what was there. With one of the
+//! app's own windows in front and the pointer over the game, the game is
+//! brought to the front first ([`bring_game_back`]).
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -22,6 +24,14 @@ const COPY_WAIT: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_millis(10);
 /// How long Ctrl and Alt stay down after C, before they're let go.
 const RELEASE_DELAY: Duration = Duration::from_millis(10);
+/// How long Windows has to bring the game to the front when asked.
+const FRONT_WAIT: Duration = Duration::from_millis(300);
+/// How long the game gets, once brought to the front, before the copy: it has
+/// to notice that it has the keyboard again and what the pointer is over. The
+/// copy is sent only once (rule 1), so one sent too early would be lost. A
+/// guess (a few frames, too short to feel): how long the game really takes
+/// hasn't been measured.
+const SETTLE: Duration = Duration::from_millis(100);
 
 #[derive(Debug)]
 pub struct Captured {
@@ -66,11 +76,16 @@ pub fn capture(
     hotkey_vk: Option<u16>,
     restore: bool,
 ) -> Result<Captured, CaptureError> {
+    let brought = bring_game_back(window_title);
     let (game, title) = win::foreground().ok_or_else(|| CaptureError::NotTheGame(String::new()))?;
     if title != window_title {
         return Err(CaptureError::NotTheGame(title));
     }
     wait_released(hotkey_vk)?;
+    if let Some(since) = brought {
+        // Waiting for the hotkey's keys counts towards it.
+        sleep(SETTLE.saturating_sub(since.elapsed()));
+    }
 
     let mut clipboard =
         arboard::Clipboard::new().map_err(|e| CaptureError::Clipboard(e.to_string()))?;
@@ -87,7 +102,7 @@ pub fn capture(
         Some((_, title)) => return Err(CaptureError::NotTheGame(title)),
         None => return Err(CaptureError::NotTheGame(String::new())),
     }
-    send_copy(key_down(VK_CONTROL), key_down(VK_MENU))?;
+    send_copy(key_down(VK_CONTROL), key_down(VK_MENU), brought.is_some())?;
 
     let started = Instant::now();
     let mut text = None;
@@ -130,6 +145,38 @@ pub fn capture(
         .filter(|t| !t.trim().is_empty())
         .ok_or(CaptureError::NothingCopied)?;
     Ok(Captured { text, game })
+}
+
+/// Gives the game the front again when the player clicked one of the app's
+/// windows, moved back over the game and pressed the hotkey without clicking
+/// the game first: the press then did nothing (Ches, 2026-12-29). Gives when
+/// the game came to the front, or `None` if nothing was done.
+///
+/// Only from one of the app's own windows. With another program in front (a
+/// browser beside the game) the key wasn't meant for the game, and that
+/// program must not lose the keyboard. Only with the pointer over the game
+/// itself: over one of the app's windows there is no item to copy.
+///
+/// Windows is asked for this, no input is sent: a click would act in the game
+/// (rule 1). Windows allows it because the app holds the front itself. Whether
+/// it worked is for [`capture`]'s own look at the front window to say, which
+/// still decides whether any key is sent (rule 3).
+fn bring_game_back(window_title: &str) -> Option<Instant> {
+    if !win::ours_in_front() {
+        return None;
+    }
+    let game = win::under_cursor(window_title)?;
+    win::activate(game);
+    let asked = Instant::now();
+    while win::foreground().is_none_or(|(now, _)| now != game) {
+        if asked.elapsed() >= FRONT_WAIT {
+            tracing::info!("the game didn't come to the front");
+            return None;
+        }
+        sleep(POLL);
+    }
+    tracing::info!(elapsed = ?asked.elapsed(), "the game brought back to the front");
+    Some(Instant::now())
 }
 
 /// How long the game has to read the pasted chat line before the
@@ -287,6 +334,19 @@ fn copy_keys(ctrl_held: bool, alt_held: bool) -> CopyKeys {
     CopyKeys { press, release }
 }
 
+/// Ctrl and Alt pressed again where the user holds them, for a game that has
+/// only just come to the front: they went down in another window, so the game
+/// may never have been told and would see a bare C. Pressing a held key again
+/// is what the keyboard's own repeat does. They aren't let go after: the user
+/// still holds them.
+fn held_again(ctrl_held: bool, alt_held: bool) -> Vec<(VIRTUAL_KEY, bool)> {
+    [(VK_CONTROL, ctrl_held), (VK_MENU, alt_held)]
+        .into_iter()
+        .filter(|&(_, held)| held)
+        .map(|(vk, _)| (vk, false))
+        .collect()
+}
+
 /// Ctrl+Alt+C, once: Ctrl and Alt down, C down and up, then, a moment
 /// later, Alt and Ctrl up. Sent in one go, the game sometimes dropped the
 /// releases (the spec and EE2 both wait about 10 ms): it then saw Alt still
@@ -295,9 +355,14 @@ fn copy_keys(ctrl_held: bool, alt_held: bool) -> CopyKeys {
 ///
 /// A Ctrl or Alt the user still holds (from a hotkey like Ctrl+D) isn't
 /// pressed and let go again: that would leave it up for the game while the
-/// user holds it, and the next press of D would reach the game as d.
-fn send_copy(ctrl_held: bool, alt_held: bool) -> Result<(), CaptureError> {
-    let keys = copy_keys(ctrl_held, alt_held);
+/// user holds it, and the next press of D would reach the game as d. With the
+/// game just `brought` to the front it is pressed again, never let go
+/// ([`held_again`]).
+fn send_copy(ctrl_held: bool, alt_held: bool, brought: bool) -> Result<(), CaptureError> {
+    let mut keys = copy_keys(ctrl_held, alt_held);
+    if brought {
+        keys.press.splice(0..0, held_again(ctrl_held, alt_held));
+    }
     let pressed = send_keys(&keys.press);
     sleep(RELEASE_DELAY);
     // Always let go, even if the presses failed part-way: a modifier left
@@ -523,6 +588,18 @@ mod tests {
         assert_eq!(
             both(true, true),
             (vec!["cv".to_owned(), "c^".into()], vec![])
+        );
+    }
+
+    /// The game just brought to the front is told of the keys the user holds,
+    /// and only of those; nothing here lets a key go.
+    #[test]
+    fn held_keys_are_pressed_again_for_a_game_just_brought_back() {
+        assert_eq!(held_again(false, false), []);
+        assert_eq!(held_again(true, false), [(VK_CONTROL, false)]);
+        assert_eq!(
+            held_again(true, true),
+            [(VK_CONTROL, false), (VK_MENU, false)]
         );
     }
 

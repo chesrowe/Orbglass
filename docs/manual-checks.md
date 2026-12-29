@@ -103,6 +103,12 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       item within 300 ms. (170 to 270 ms; the game copies in about 21 ms.)
 - [x] With another window focused, the hotkey sends nothing to it.
       ("hotkey ignored: the game isn't the foreground window" in the log.)
+- [ ] Click one of the app's windows, then, without clicking the game, hover
+      an item and press the hotkey: the game comes to the front and the item
+      is priced at the first press (since 2026-12-29).
+      Automated over the stand-in game. Whether the real game knows
+      the item under the pointer that soon (100 ms, `SETTLE` in
+      `gui/capture.rs`) needs a person.
 - [ ] What was on the clipboard before is back afterwards. (Not confirmed.)
       Since 2026-12-14 every format held in memory is kept, not only text:
       copy an image (or files in Explorer), price an item, then paste: the
