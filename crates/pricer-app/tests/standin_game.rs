@@ -506,11 +506,11 @@ fn draw_life_bar(hwnd: HWND, aside: Option<i32>) {
                 return 0x00a0_9684;
             }
             // Rows as the game shares them out, measured at 4K.
-            let row = f64::from(y) / f64::from(bar.height) * 31.0;
+            let row = f64::from(y) * 2160.0 / f64::from(r.bottom);
             let inside = (1..bar.width - 1).contains(&x);
             match row {
                 2.0..14.0 if inside => 0x0038_a144,
-                18.0..28.0 if inside => 0x0020_50b8,
+                18.0..26.5 if inside => 0x0020_50b8,
                 _ => 0x0026_1f1d,
             }
         })

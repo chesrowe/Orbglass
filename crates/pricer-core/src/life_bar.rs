@@ -63,6 +63,14 @@ pub fn search_spot(width: i32, height: i32) -> Spot {
     }
 }
 
+/// The row its last line is looked for in, and how many it has. The first row
+/// wholly past the mana: on a small screen the nearest one is still blue.
+fn bottom_and_height(height: i32) -> (usize, usize) {
+    let h = f64::from(height);
+    let bottom = (BOTTOM * h - 0.01).ceil() as usize;
+    (bottom, ((HEIGHT * h).round() as usize).max(bottom + 1))
+}
+
 /// Where the bar is while nothing moves it.
 pub fn usual(width: i32, height: i32) -> Spot {
     let h = f64::from(height);
@@ -71,7 +79,7 @@ pub fn usual(width: i32, height: i32) -> Spot {
         x: (width - wide) / 2,
         y: (TOP * h).round() as i32,
         width: wide,
-        height: (HEIGHT * h).round() as i32,
+        height: bottom_and_height(height).1 as i32,
     }
 }
 
@@ -87,7 +95,8 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
     let h = f64::from(height);
     let rows = rgba.len() / 4 / width.max(1);
     let px = |part: f64| (part * h).round() as usize;
-    let (wide, high) = (px(WIDTH), px(HEIGHT));
+    let (bottom, high) = bottom_and_height(height);
+    let wide = px(WIDTH);
     // Under this its lines are too thin to be told apart.
     if width < wide || rows < high || high < 8 {
         return None;
@@ -96,8 +105,6 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
         let p = (y * width + x) * 4;
         [rgba[p], rgba[p + 1], rgba[p + 2]].map(f32::from)
     };
-    // On a small screen the last line rounds to just outside of the bar.
-    let bottom = px(BOTTOM).min(high - 1);
     let light = |[r, g, b]: [f32; 3]| 0.3 * r + 0.59 * g + 0.11 * b;
     let green = |[r, g, b]: [f32; 3]| g > 60.0 && g > 1.25 * r && g > 1.15 * b;
     let blue = |[r, g, b]: [f32; 3]| b > 60.0 && b > 1.25 * g && b > 1.6 * r;
@@ -350,6 +357,34 @@ mod tests {
                 }
             }
             assert!(find(2160, width, &rgba, (0, 0)).is_some(), "{life} {mana}");
+        }
+    }
+
+    /// Drawn with plain colours, as the stand-in game's test draws it.
+    #[test]
+    fn a_plain_bar_is_found_on_every_height_of_screen() {
+        for height in (660..=2160).step_by(20) {
+            let (around, bar) = (search_spot(height * 2, height), usual(height * 2, height));
+            let (left, top) = (bar.x - around.x, bar.y - around.y);
+            let mut rgba = Vec::new();
+            for i in 0..around.width * around.height {
+                let (x, y) = (i % around.width - left, i / around.width - top);
+                let row = f64::from(y) * 2160.0 / f64::from(height);
+                let on = (0..bar.width).contains(&x) && (0..bar.height).contains(&y);
+                let inside = (1..bar.width - 1).contains(&x);
+                rgba.extend(match row {
+                    _ if !on => [160, 150, 132, 255],
+                    2.0..14.0 if inside => [56, 161, 68, 255],
+                    18.0..26.5 if inside => [32, 80, 184, 255],
+                    _ => [38, 31, 29, 255],
+                });
+            }
+            let found = find(height, around.width as usize, &rgba, (left, top));
+            let near = |f: &Spot| (f.x - left).abs() <= 1 && (f.y - top).abs() <= 1;
+            assert!(
+                found.as_ref().is_some_and(near),
+                "{height}: {found:?}, {left} {top}"
+            );
         }
     }
 
