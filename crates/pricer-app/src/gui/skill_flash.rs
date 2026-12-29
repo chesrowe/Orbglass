@@ -271,12 +271,17 @@ fn ride(tell: Teller) {
             // The bar and its last place, in the game's window.
             let last = tell.known.lock().unwrap().bar;
             let last = last.map(|b| (b.x - inside.left, b.y - inside.top));
-            let found = camera.look((width, height), last, |spot, near| {
+            let found = camera.look(at, (width, height), last, |spot, near, known| {
                 let (x, y) = (inside.left + spot.x, inside.top + spot.y);
                 let picture = crate::recap::screen(x, y, spot.width, spot.height)?;
                 let near = (near.0 - spot.x, near.1 - spot.y);
-                let bar = life_bar::find(height, picture.width as usize, &picture.rgba, near)?;
-                Some((spot.x + bar.x, spot.y + bar.y))
+                let (wide, rgba) = (picture.width as usize, &picture.rgba);
+                let (bar, mana) = if known {
+                    life_bar::find_known(height, wide, rgba, near)?
+                } else {
+                    (life_bar::find(height, wide, rgba, near)?, true)
+                };
+                Some(((spot.x + bar.x, spot.y + bar.y), mana))
             });
             let place = found.map(|(x, y)| (inside.left + x, inside.top + y));
             let bar = rest.look(at, height, place).map(|(x, y)| Bar {

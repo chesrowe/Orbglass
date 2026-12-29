@@ -146,9 +146,35 @@ const LINE: f32 = 0.8;
 /// It has to have some mana to be seen. Green over dark ground passes for one
 /// without: a bystander in the hideout, and maps done on the atlas, had the
 /// icons on them in Ches's game (2026-12-29), where no bar was. In four whole
-/// screenshots every such place in the world was one without mana. So a bar
-/// that is out of it has no icons until a little is back.
+/// screenshots every such place in the world was one without mana. A bar that
+/// ran out of it is only known by where it was: [`find_known`].
 pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<Spot> {
+    look_for(height, width, rgba, near, false).map(|(bar, _)| bar)
+}
+
+/// How far a bar without mana may be from where the bar was a look ago.
+const STEP: f64 = 40.0 / H;
+
+/// [`find`] for a bar that was right there a look ago: out of mana it is still
+/// taken for it, as that is when a fight is hardest. And whether it has mana.
+pub fn find_known(
+    height: i32,
+    width: usize,
+    rgba: &[u8],
+    last: (i32, i32),
+) -> Option<(Spot, bool)> {
+    look_for(height, width, rgba, last, true)
+}
+
+/// The bar nearest `near`, and whether it has mana; one without only when
+/// `known` to have been there, and only while there is none with.
+fn look_for(
+    height: i32,
+    width: usize,
+    rgba: &[u8],
+    near: (i32, i32),
+    known: bool,
+) -> Option<(Spot, bool)> {
     let h = f64::from(height);
     let rows = rgba.len() / 4 / width.max(1);
     let px = |part: f64| (part * h).round() as usize;
@@ -166,6 +192,10 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
     let green = |[r, g, b]: [f32; 3]| g > 60.0 && g > 1.25 * r && g > 1.15 * b;
     let blue = |[r, g, b]: [f32; 3]| b > 60.0 && b > 1.25 * g && b > 1.6 * r;
     let mut fits: Vec<(i32, i32)> = Vec::new();
+    let mut empty: Vec<(i32, i32)> = Vec::new();
+    let step = px(STEP) as i32;
+    let close_by =
+        |x: usize, y: usize| (x as i32 - near.0).abs() <= step && (y as i32 - near.1).abs() <= step;
     for y in 0..=rows - high {
         for x in 0..=width - wide {
             // Both begin at the left however little of them is left, so only
@@ -178,7 +208,8 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
             }
             let frame = |v: [f32; 3]| light(v) < FRAME * light(life);
             let mana = at(first, y + px(MANA));
-            if !blue(mana) {
+            let full = blue(mana);
+            if !(full || known && close_by(x, y) && frame(mana)) {
                 continue;
             }
             // The left end: frame outside of the colour, on both bars.
@@ -196,8 +227,17 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
             if !(line(y + px(BETWEEN)) && line(y + bottom)) {
                 continue;
             }
-            fits.push((x as i32, y as i32));
+            let fit = (x as i32, y as i32);
+            if full {
+                fits.push(fit);
+            } else {
+                empty.push(fit);
+            }
         }
+    }
+    let has_mana = !fits.is_empty();
+    if !has_mana {
+        fits = empty;
     }
     let far = |(x, y): (i32, i32)| (x - near.0).abs() + (y - near.1).abs();
     let nearest = fits.iter().copied().min_by_key(|at| far(*at))?;
@@ -209,12 +249,13 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
         let sum: i32 = fits.iter().map(of).sum();
         (f64::from(sum) / fits.len() as f64).round() as i32
     };
-    Some(Spot {
+    let bar = Spot {
         x: middle(|at| at.0),
         y: middle(|at| at.1),
         width: wide as i32,
         height: high as i32,
-    })
+    };
+    Some((bar, has_mana))
 }
 
 /// How close to its home the bar has to be for another view to be believed:
@@ -225,6 +266,11 @@ const AT_HOME: f64 = 20.0 / H;
 /// is one in this view too, only not at home: thrown aside in a fight, or
 /// another player's, with one's own gone where a panel sent it.
 const SURE: u8 = 3;
+/// How long a bar is still believed without any mana seen on it. A character
+/// that is out of it gets a little back all the time, so its bar shows some now
+/// and then; a map on the atlas that happens to lie where the bar was never
+/// does.
+const EMPTY_FOR: Duration = Duration::from_secs(5);
 
 /// Which view the bar is in, from look to look. It looks round one home as
 /// long as the bar is there, and at one of the others as well when it isn't:
@@ -236,17 +282,21 @@ pub struct Camera {
     other: usize,
     /// For how many looks a bar was at that one's home.
     looks: u8,
+    /// When the bar was last seen with mana.
+    mana: Option<Instant>,
 }
 
 impl Camera {
     /// A look for the bar on a screen this big, `last` its place at the last
     /// one. `see` looks at a part of the screen, for the bar nearest a place
-    /// (both on the screen, as is its answer, the bar's top left corner).
+    /// (both on the screen, as is its answer, the bar's top left corner and
+    /// whether it has mana), and is told whether one without mana will do.
     pub fn look(
         &mut self,
+        now: Instant,
         (width, height): (i32, i32),
         last: Option<(i32, i32)>,
-        mut see: impl FnMut(Spot, (i32, i32)) -> Option<(i32, i32)>,
+        mut see: impl FnMut(Spot, (i32, i32), bool) -> Option<((i32, i32), bool)>,
     ) -> Option<(i32, i32)> {
         let close = ((AT_HOME * f64::from(height)).round() as i32).max(2);
         let at_home = |at: (i32, i32), view| {
@@ -255,7 +305,15 @@ impl Camera {
         };
         let mut see = |view, last: Option<(i32, i32)>| {
             let home = home(width, height, view);
-            see(around(home, height), last.unwrap_or((home.x, home.y)))
+            let mana = self.mana;
+            let lately = |at| now.saturating_duration_since(at) < EMPTY_FOR;
+            let known = last.is_some() && mana.is_some_and(lately);
+            let near = last.unwrap_or((home.x, home.y));
+            let (at, has_mana) = see(around(home, height), near, known)?;
+            if has_mana {
+                self.mana = Some(now);
+            }
+            Some(at)
         };
         let here = see(self.view, last);
         if here.is_some_and(|at| at_home(at, self.view)) {
@@ -275,6 +333,7 @@ impl Camera {
         }
         *self = Camera {
             view,
+            mana: self.mana,
             ..Camera::default()
         };
         there
@@ -560,16 +619,59 @@ mod tests {
     /// Bars on a screen, looked for as `gui/skill_flash.rs` does.
     fn seen(camera: &mut Camera, last: &mut Option<(i32, i32)>, bars: &[(i32, i32)]) -> usize {
         let mut pictures = 0;
-        *last = camera.look((3840, 2160), *last, |spot, near| {
+        *last = camera.look(Instant::now(), (3840, 2160), *last, |spot, near, _| {
             pictures += 1;
             let inside = |b: &&(i32, i32)| {
                 (spot.x..=spot.x + spot.width - 172).contains(&b.0)
                     && (spot.y..=spot.y + spot.height - 31).contains(&b.1)
             };
             let far = |b: &&(i32, i32)| (b.0 - near.0).abs() + (b.1 - near.1).abs();
-            bars.iter().filter(inside).min_by_key(far).copied()
+            let nearest = bars.iter().filter(inside).min_by_key(far).copied();
+            nearest.map(|at| (at, true))
         });
         pictures
+    }
+
+    /// Ches runs out of mana in fights, when the icons matter most.
+    #[test]
+    fn a_bar_out_of_mana_is_kept_where_it_was() {
+        let (width, mut rgba) = picture(LIGHT, 1.0);
+        for y in 60..70 {
+            for x in 76..245 {
+                rgba[(y * width + x) * 4..][..3].copy_from_slice(&[24, 20, 18]);
+            }
+        }
+        assert_eq!(find(2160, width, &rgba, (74, 42)), None);
+        let (bar, mana) = find_known(2160, width, &rgba, (84, 50)).unwrap();
+        assert!((bar.x - 74).abs() <= 1 && (bar.y - 42).abs() <= 1 && !mana);
+        assert_eq!(find_known(2160, width, &rgba, (134, 42)), None);
+        // Nor is a map on the atlas taken for it that lies elsewhere.
+        let (width, rgba) = picture(ATLAS, 1.0);
+        assert_eq!(find_known(2160, width, &rgba, (90, 57)), None);
+    }
+
+    #[test]
+    fn a_bar_never_seen_with_mana_again_is_let_go() {
+        let start = Instant::now();
+        let (mut camera, home) = (Camera::default(), (1834, 722));
+        // A bar there, with mana or not, at `ms`: whether it is taken for it.
+        let mut look = |ms, last, mana| {
+            let now = start + Duration::from_millis(ms);
+            let found = camera.look(now, (3840, 2160), last, |spot, _, known| {
+                let here = spot.x < home.0 && home.0 < spot.x + spot.width;
+                (here && (mana || known)).then_some((home, mana))
+            });
+            found.is_some()
+        };
+        assert!(!look(0, None, false), "not seen with mana yet");
+        assert!(look(100, None, true));
+        assert!(look(4000, Some(home), false));
+        assert!(look(4100, Some(home), true), "a little is back");
+        assert!(look(9000, Some(home), false));
+        assert!(!look(9200, Some(home), false));
+        // Lost for a moment (a page over it): only with mana again.
+        assert!(look(9300, None, true));
+        assert!(!look(9400, None, false));
     }
 
     #[test]
