@@ -217,6 +217,8 @@ fn launch(
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
+    // Before the first window: it sees to each one as it is made.
+    win::take_frames_away();
     eframe::run_native(
         "Orbglass",
         options,
@@ -3280,8 +3282,6 @@ impl eframe::App for App {
 
         self.show_settings(&ctx);
         self.drop_closed_windows();
-        // Every window there is this frame has been made by now.
-        win::take_frames_away();
         // Gems' pictures the windows showed and the cache lacks.
         let wanted = gem_icons::take_wanted();
         if !wanted.is_empty() {

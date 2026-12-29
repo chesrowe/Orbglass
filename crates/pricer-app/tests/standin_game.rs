@@ -1053,23 +1053,10 @@ fn the_overlay_against_a_stand_in_game() {
         "the menu button has its own size".into(),
     );
     if let Some((button, b)) = shown("Orbglass menu button") {
-        // The button's window is made anew each time the game is back, and is
-        // on the screen from then on, but the overlay takes the frame away at
-        // the end of the drawing that made it (`win::take_frames_away`). Looked
-        // at in between, it still had winit's: [0, 1, 0, -1] (GitHub,
-        // 2026-12-29). What a player sees is whether it stays.
-        let seen = Instant::now();
-        let mut frame = frame_of(button);
-        wait_for(Duration::from_secs(1), || {
-            frame = frame_of(button);
-            frame == [0; 4]
-        });
+        let frame = frame_of(button);
         check(
             frame == [0; 4],
-            format!(
-                "the menu button has no frame: {frame:?} ({:?})",
-                seen.elapsed()
-            ),
+            format!("the menu button has no frame: {frame:?}"),
         );
         // Two moves: a pointer put down on a window tells it nothing until
         // it moves over it.
