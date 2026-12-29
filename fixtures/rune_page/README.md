@@ -1,6 +1,6 @@
 # The Runeshape Combinations page
 
-All three are **recorded**: the game's own page (1.0.1), cut from screenshots
+All are **recorded**: the game's own page (1.0.1), cut from screenshots
 of a 3840x2160 screen that Ches shared, each put back where the page is on
 that screen. Everything else is black, so the pictures are smaller.
 
@@ -10,6 +10,12 @@ that screen. Everything else is black, so the pictures are smaller.
   Kalguuran gems.
 - `sagas-4k.png` (2026-12-24): four Sagas. The screenshot had the page's title
   cut off, so the title is `two-4k.png`'s.
+- `five-4k.png`, `five-hover-4k.png` (2026-12-29): two rows of five runes with
+  the name right beside the last, "1x The Greatwolf's Rune of Willpower" and
+  "... of Claws", and six random uniques. In the second the mouse is on the
+  row of Claws. The app's own prices at the right are left out.
+- `long-4k.png` (2026-12-29): one tall row of six runes, "1x Hedgewitch
+  Assandra's Rune of Wisdom", the longest name there is.
 
 `recap.rs` reads them with Windows' text reading, whole and shrunk to what
 1440p and 1080p screens show, and `tests/standin_game.rs` shows one to the

@@ -53,9 +53,13 @@ const TITLE_SLACK: f64 = 12.0 / 2160.0;
 /// 0.99 alike; the likest other place on a whole screenshot was 0.56.
 const ALIKE: f64 = 0.8;
 
-/// Where the list's names are. From after the third rune: the short rows have
-/// the name beside the runes, and a rune read as letters would join it.
-const LIST_AT: [f64; 4] = [0.160, 0.138, 0.346, 0.517];
+/// Where the list's names are. A tall row (six runes) has its name below the
+/// runes, and the longest one, "1x Hedgewitch Assandra's Rune of Wisdom",
+/// begins at 0.157: this once began at 0.160, so its "1" was cut off and it
+/// never had a price (Ches, 2026-12-29). It begins between the second rune
+/// and the third, not further left: up to five runes have the name beside
+/// them, and a rune read as letters may join it.
+const LIST_AT: [f64; 4] = [0.1245, 0.138, 0.3815, 0.517];
 /// The names' right end, which they are all lined up on.
 const NAMES_END: f64 = 0.496;
 /// How far from that a line may end and still be a name: the runes of a tall
@@ -202,14 +206,42 @@ pub fn rewards(lines: &[Text], height: i32) -> Vec<Reward> {
             (end / high - NAMES_END).abs() < END_SLACK
         })
         .filter_map(|line| {
+            // Words that end where the names do are a row, even when nobody
+            // can tell which: said to have no price, so that it doesn't look
+            // forgotten. Less than a short word is a stain.
+            let unknown = (letters(&line.text).len() >= 4).then_some(None);
+            let alone = known(&line.text);
+            // Only when it isn't enough by itself: what is before it may as
+            // well be runes.
+            let name = if matches!(alone, Some(Some(_))) {
+                alone
+            } else {
+                let whole = known(&whole_row(line, lines, height)).filter(Option::is_some);
+                whole.or(alone).or(unknown)
+            };
             Some(Reward {
-                name: known(&line.text)?,
+                name: name?,
                 middle: list.y as f32 + line.area.y + line.area.h / 2.0,
             })
         })
         .collect();
     rewards.sort_by(|a, b| a.middle.total_cmp(&b.middle));
     rewards
+}
+
+/// A line's text with what else was read left of it in its row: "Skill:" is
+/// a line of its own now and then.
+fn whole_row(line: &Text, lines: &[Text], height: i32) -> String {
+    let middle = |l: &Text| l.area.y + l.area.h / 2.0;
+    // Rows are 0.043 of the screen's height apart.
+    let near = height as f32 * 0.01;
+    let mut row: Vec<&Text> = lines
+        .iter()
+        .filter(|l| (middle(l) - middle(line)).abs() < near && l.area.x <= line.area.x)
+        .collect();
+    row.sort_by(|a, b| a.area.x.total_cmp(&b.area.x));
+    let texts: Vec<&str> = row.iter().map(|l| l.text.as_str()).collect();
+    texts.join(" ")
 }
 
 /// Which reward a line of the page names, `Some(None)` for one that can't be
@@ -219,8 +251,16 @@ pub fn rewards(lines: &[Text], height: i32) -> Vec<Reward> {
 /// "Support: Runic Infusion". A letter in six may be misread, but nothing is
 /// guessed: a wrong price is worse than none, so a line two rewards fit
 /// equally well, or an amount the page never gives, has no price.
+///
+/// Windows often reads the thin "1" of "1x" as nothing at all, depending on
+/// how bright the picture is, and then the same row had a price only while
+/// the mouse lit it up (Ches, 2026-12-29). The name is still enough where the
+/// page gives that reward in one amount only.
 fn known(line: &str) -> Option<Option<String>> {
     let words = words(line);
+    let only = |l: &Listed| l.support.is_none() && l.amounts.len() == 1;
+    let one_amount = |l: &Listed| runeshape::row_name(&l.name, l.amounts[0]);
+    let mut unread = None;
     // Whatever was read before the amount or the kind is a rune.
     for (i, word) in words.iter().enumerate() {
         let rest = words[i + 1..].concat();
@@ -234,7 +274,9 @@ fn known(line: &str) -> Option<Option<String>> {
         if let Some((_, support)) = gem {
             return Some(closest(&rest, |l| l.support == Some(support)).map(|l| l.name.clone()));
         }
-        if let Some(amount) = amount(word) {
+        // A rune before the amount can look like one: the last one counts.
+        let another = words.get(i + 1).is_some_and(|w| amount(w).is_some());
+        if let Some(amount) = amount(word).filter(|_| !another) {
             // "1x Uncut Skill Gem": the amount came first, so it's no gem.
             let found = closest(&rest, |l| l.support.is_none());
             return Some(
@@ -243,11 +285,31 @@ fn known(line: &str) -> Option<Option<String>> {
                     .map(|l| runeshape::row_name(&l.name, amount)),
             );
         }
+        if unread_amount(word) {
+            // Looked for among them all: "x Exalted Orb" must not become the
+            // likest of those with one amount.
+            let found = closest(&rest, |l| l.support.is_none()).filter(|l| only(l));
+            if found.is_some() {
+                return Some(found.map(one_amount));
+            }
+            // A rune may look like that too, so what follows still counts.
+            unread = Some(None);
+        }
+    }
+    // Not even the x: the whole line has to be the name then, and nothing may
+    // be missing before it ("Farrul's" of "Farrul's Rune of the Hunt").
+    let end_of_another = |l: &Listed| {
+        (runeshape::listed().iter()).any(|o| o.name != l.name && o.name.ends_with(&l.name))
+    };
+    if let Some(found) = closest(line, |_| true).filter(|l| only(l) && !end_of_another(l)) {
+        return Some(Some(one_amount(found)));
     }
     let all = letters(line);
     // These have no amount before them.
     let unpriced = ["VERISIUMPILE", "UNIQUE"];
-    (unpriced.iter().any(|w| all.contains(w))).then_some(None)
+    (unpriced.iter().any(|w| all.contains(w)))
+        .then_some(None)
+        .or(unread)
 }
 
 /// A line's words, with an amount apart from what follows it: "3xGreater"
@@ -259,10 +321,15 @@ fn words(line: &str) -> Vec<String> {
         let glued = word
             .find(['x', '×'])
             .map(|x| word.split_at(x + word[x..].chars().next().map_or(1, char::len_utf8)))
-            .filter(|(n, name)| amount(n).is_some() && name.starts_with(char::is_uppercase));
+            .filter(|(n, _)| amount(n).is_some() || unread_amount(n))
+            .filter(|(_, name)| name.starts_with(char::is_uppercase));
         if let Some((n, name)) = glued {
             words.extend([n.to_owned(), name.to_owned()]);
-        } else if let (true, Some(last)) = (["x", "X", "×"].contains(&word), words.last_mut()) {
+        } else if let (true, Some(last)) = (
+            ["x", "X", "×"].contains(&word),
+            // Not on to a rune.
+            words.last_mut().filter(|w| digits(w).is_some()),
+        ) {
             last.push('x');
         } else {
             words.push(word.to_owned());
@@ -274,11 +341,21 @@ fn words(line: &str) -> Vec<String> {
 /// "3x" as a number. The game's old-style 1 and 0 look like letters, and are
 /// read as such.
 fn amount(word: &str) -> Option<u32> {
+    // A speck before it is read as a quote mark.
+    let word = word.trim_start_matches(|c: char| !c.is_alphanumeric() && c != '|' && c != '!');
     let number = word.strip_suffix(['x', 'X', '×'])?;
     if number.is_empty() || number.chars().count() > 2 {
         return None;
     }
     digits(number)?.parse().ok()
+}
+
+/// Whether a word is an amount whose number wasn't read: "x", "?x".
+fn unread_amount(word: &str) -> bool {
+    amount(word).is_none()
+        && word
+            .strip_suffix(['x', 'X', '×'])
+            .is_some_and(|number| number.chars().count() <= 2)
 }
 
 /// Digits, with the letters they are misread as put right.
@@ -408,6 +485,95 @@ mod tests {
             "1x Uncut Skill Gem (Level 20)",
             "Uncut Skill Gem (Level 20)",
         );
+    }
+
+    /// As Windows read Ches's own page, brightened: the "1" was gone.
+    #[test]
+    fn a_reward_whose_amount_was_not_read_is_known_where_there_is_only_one() {
+        let is = |line, reward: Option<&str>| {
+            assert_eq!(known(line), Some(reward.map(str::to_owned)), "{line}");
+        };
+        let claws = Some("The Greatwolf's Rune of Claws");
+        is("x The Greatwolf's Rune of Claws", claws);
+        is("?x The Greatwolf's Rune of Claws", claws);
+        is("xThe Greatwolf's Rune of Claws", claws);
+        is("%o x The Greatwolf's Rune of Claws", claws);
+        is("The Greatwolf's Rune of Claws", claws);
+        // By threes only.
+        is("x Perfect Regal Orb", Some("3x Perfect Regal Orb"));
+        // One, two, three or ten: not to be known.
+        is("x Divine Orb", None);
+        is("x Greater Exalted Orb", None);
+        // A rune that looks like an x, before an amount that was read.
+        is("x 3x Greater Exalted Orb", Some("3x Greater Exalted Orb"));
+        // As Windows read the runes beside the name.
+        is("•X lx The Greatwolf's Rune of Claws", claws);
+        is("•X 'IX The Greatwolf's Rune of Claws", claws);
+        is("lx 3x Greater Exalted Orb", Some("3x Greater Exalted Orb"));
+        // "Farrul's Rune of the Hunt" is another one, and its start may be
+        // what wasn't read.
+        is("x Rune of the Hunt", Some("Rune of the Hunt"));
+        assert_eq!(known("Rune of the Hunt"), None);
+        is(
+            "Fcrrvl's Rune of the Hunt",
+            Some("Farrul's Rune of the Hunt"),
+        );
+    }
+
+    #[test]
+    fn a_row_nobody_can_read_still_has_a_place() {
+        let list = list_spot(2160);
+        let line = |text: &str| Text {
+            text: text.into(),
+            area: Area {
+                x: 871.0 - list.x as f32,
+                y: 40.0,
+                w: 200.0,
+                h: 30.0,
+            },
+        };
+        let found = rewards(&[line("Gr##t w0lfs Runc cf")], 2160);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, None);
+        assert_eq!(rewards(&[line("% lx")], 2160), []);
+    }
+
+    #[test]
+    fn a_row_read_in_two_pieces_is_put_together() {
+        let line = |text: &str, x: f32, y: f32| Text {
+            text: text.into(),
+            area: Area {
+                x,
+                y,
+                w: 802.0 - x,
+                h: 38.0,
+            },
+        };
+        let lines = [
+            line("Explosive Transmutation", 420.0, 600.0),
+            // Its own height differs a little: other letters. (Its right end
+            // doesn't matter here, only that it isn't the names'.)
+            Text {
+                area: Area {
+                    w: 90.0,
+                    ..line("", 310.0, 606.0).area
+                },
+                text: "Skill:".into(),
+            },
+            line("Skill: Hollow Shell", 480.0, 505.0),
+        ];
+        let found = rewards(&lines, 2160);
+        let names: Vec<_> = found.iter().map(|r| r.name.as_deref()).collect();
+        assert_eq!(
+            names,
+            [Some("Hollow Shell"), Some("Explosive Transmutation")]
+        );
+    }
+
+    /// The longest name there is, where it is on Ches's screen.
+    #[test]
+    fn the_longest_name_is_inside_the_part_that_is_read() {
+        assert!(list_spot(2160).x < 340 - 5);
     }
 
     #[test]

@@ -1472,9 +1472,11 @@ Its list is a tab of Progress, beside the Road to 100.
       letters are wider). Scrolling a long list moves them
       along, another remnant's page gets its own, and they go with the page.
       A reward's tooltip can still be read, and the game's frame rate is as
-      before. Partly automated: the reading (three real screenshots) and the
-      overlay over a stand-in game (`tests/standin_game.rs`). Not: HDR, a
-      screen that isn't 16:9, a scrolled list.
+      before. With HDR on, every row has a price or "no price", and none
+      comes and goes as the mouse moves over the rows. Partly automated: the
+      reading (six real screenshots, also brightened as HDR does it) and the
+      overlay over a stand-in game (`tests/standin_game.rs`). Not: HDR
+      itself, a screen that isn't 16:9, a scrolled list.
 - [ ] The boss timer by itself (2026-12-26): with "Boss timer runs
       by itself (new)" on, a map boss's fight starts at the first hit (not
       while it talks) and stops at the kill, and is listed once "Map

@@ -964,6 +964,13 @@ pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> 
             asking,
             failed,
         }) => {
+            // Above all that comes and goes ("refreshing...", the gems still
+            // to price), and with ids of its own. Below it, the buttons moved
+            // each time a gem was priced, and a press then did nothing (seen
+            // on GitHub, 2026-12-29).
+            if quote.rewards.is_some() {
+                ui.push_id("reward kinds", |ui| reward_kinds(ui, &mut m.reward_kind));
+            }
             header(ui, quote, board_age(quote.age, *at, Instant::now()));
             if *asking {
                 ui.horizontal(|ui| {
@@ -991,7 +998,6 @@ pub fn contents(ui: &mut Ui, m: &mut Market, icons: &mut Icons, height: f32) -> 
                     .map(|(head, r)| (head, tab, r))
                     .collect();
             if quote.rewards.is_some() {
-                reward_kinds(ui, &mut m.reward_kind);
                 match m.reward_kind {
                     Some(kind) => rows.retain(|(head, ..)| *head == Some(kind)),
                     // One list, dearest first, with no headings: the page in
@@ -2073,6 +2079,70 @@ mod tests {
 
     /// The Runeshape Rewards tab repeats other tabs' items: a search shows
     /// each once, and starring one there doesn't start the gems' look-ups.
+    /// The tab is made again whenever a gem's price comes, and says
+    /// "refreshing..." meanwhile: a kind pressed just then is still picked.
+    #[test]
+    fn a_kind_of_reward_pressed_while_the_tab_is_made_again_is_picked() {
+        fn place(shape: &egui::Shape, text: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text() == text => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                egui::Shape::Vec(all) => all.iter().find_map(|s| place(s, text)),
+                _ => None,
+            }
+        }
+        let rewards = market::tab(kalguuran::KIND).unwrap();
+        for (at_press, at_release) in [(false, true), (true, false)] {
+            let mut m = market();
+            m.show_tab(TABS.iter().position(|t| t.kind == rewards.kind).unwrap());
+            let mut quote = omen_board(2.0);
+            quote.rewards = Some(runeshape::Status::default());
+            m.answered(rewards, Ok(quote));
+            let ctx = egui::Context::default();
+            let mut icons = Icons::new(std::path::PathBuf::new());
+            let mut at = egui::Pos2::ZERO;
+            let mut frame = |events: Vec<egui::Event>, busy: bool| {
+                if let Some(Loaded::Got { asking, .. }) = m.boards.get_mut(rewards.kind) {
+                    *asking = busy;
+                }
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 900.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    contents(ui, &mut m, &mut icons, 600.0);
+                });
+                output.textures_delta.clear();
+                let found = (output.shapes.iter()).find_map(|s| place(&s.shape, "Skill gems"));
+                (found, m.reward_kind)
+            };
+            for _ in 0..3 {
+                at = frame(vec![], at_press).0.expect("the button");
+            }
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at)], at_press);
+            frame(vec![button(true)], at_press);
+            frame(vec![], at_release);
+            frame(vec![button(false)], at_release);
+            let (_, kind) = frame(vec![], at_release);
+            assert_eq!(
+                kind,
+                Some("Skill gems"),
+                "refreshing at the press: {at_press}"
+            );
+        }
+    }
+
     #[test]
     fn a_runeshape_reward_is_no_second_find_and_no_reason_to_price_gems() {
         let mut m = market();
