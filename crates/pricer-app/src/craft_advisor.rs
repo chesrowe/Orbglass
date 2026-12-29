@@ -5,9 +5,9 @@
 //!
 //! How it goes, as Ches asked for it (2026-12-26): an item is brought in, by
 //! the price check key while the advisor is on screen or from a price check's
-//! Craft button. The steps show at once, by typical prices; then a few real
-//! trade searches, the first few quickly, settle what the results that matter
-//! sell for, and the steps are worked out again after each. The player does
+//! Craft button. The crafts show at once, by estimates; then a few real trade
+//! searches, the first few quickly, settle what the results that matter sell
+//! for, and a craft is advised once those show that it pays. The player does
 //! the steps in the game and presses the price check key on the item: it is
 //! known as the one being crafted ([`Follow`]), so no price check opens; its
 //! new modifiers are read and the next steps show. Nothing waits for a
@@ -39,11 +39,12 @@ use pricer_net::{NetError, Pricer};
 /// How many real prices the answer for a base rests on at most. Each is a
 /// whole price check, against limits that hold for all the player does. It
 /// was six until a friend who kept running into them (2026-12-27) had each
-/// item use four or more, and then three. Four since 2026-12-29: the first
-/// ones go only while the trade site has had few requests
-/// ([`Advisor::heard`]), and every listing they bring counts now, so more of
-/// them would add little.
-const CHECKS: usize = 4;
+/// item use four or more, then three and four. Six again since a craft is
+/// advised only once a search has shown that it pays (2026-12-29): they stop as
+/// soon as none could show a better one, so few items take them all, and only
+/// the first go quickly, while the trade site has had few requests
+/// ([`Advisor::heard`]).
+const CHECKS: usize = 6;
 /// Between two trade searches while few requests went lately. A person
 /// checking prices by hand is no slower.
 const QUICK: Duration = Duration::from_secs(4);
@@ -93,8 +94,11 @@ pub struct Craft {
     pub cost: f64,
     /// The first step is done several times: `cost` is each one's.
     pub repeats: bool,
-    /// The average profit over selling the item as it is.
+    /// The average profit over selling the item as it is, by the estimates.
     pub profit: f64,
+    /// The same by prices searches really found: what the steps are advised
+    /// for.
+    pub low: f64,
     /// How often it ends worse off, 0 to 1.
     pub losing: f64,
     pub spend_most: f64,
@@ -123,8 +127,11 @@ pub struct Answer {
     /// What it sells for now.
     pub now: f64,
     pub crafts: Vec<Craft>,
-    /// The step instead of a craft, when none makes money on average.
+    /// The step instead of a craft, when none is shown to make money by real
+    /// prices.
     pub sell: Option<Step>,
+    /// One might, by the estimates alone.
+    pub unsure: bool,
     /// Currencies with no price: what uses them isn't tried.
     pub unpriced: Vec<String>,
     pub over_budget: usize,
@@ -186,13 +193,14 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
         // Nothing left that the budget pays for, because of what went before.
         if got.crafts.is_empty() && got.over_budget > 0 && q.spent > 0.0 {
             words::spent_step(&q.session, got.now)
+        } else if got.unsure() {
+            words::unsure_step(&q.session, got.now)
         } else {
             words::sell_step(&q.session, got.now)
         }
     });
     let say = |exalted: f64| shown(exalted, Some(&q.rates)).to_string();
-    // By the prices as they are: a result thought to be worth more is just
-    // what a real search should be spent on.
+    let unsure = got.unsure();
     let to_price = got.to_price(&known).map(|item| {
         let item = advisor::worded(&item, kit);
         (bench.look(&item), item)
@@ -220,6 +228,7 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
                 cost: a.cost,
                 repeats,
                 profit: a.profit,
+                low: a.low,
                 losing: a.losing,
                 spend_most: a.spend_most,
                 steps,
@@ -232,6 +241,7 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
         now: got.now,
         crafts,
         sell,
+        unsure,
         unpriced: got.unpriced,
         over_budget: got.over_budget,
         to_price,
@@ -570,9 +580,10 @@ impl Advisor {
             .iter()
             .map(|c| {
                 format!(
-                    "{} (costs {:.1}, profit {:.1}, loses {:.2}{})",
+                    "{} (costs {:.1}, profit {:.1} to {:.1}, loses {:.2}{})",
                     c.uses.join(" + "),
                     c.cost,
+                    c.low,
                     c.profit,
                     c.losing,
                     c.risk
@@ -1000,6 +1011,7 @@ impl Advisor {
                 "own": format!("{:?}", a.own),
                 "listings": a.listings,
                 "sell": a.sell.as_ref().map(step),
+                "unsure": a.unsure,
                 "unpriced": a.unpriced,
                 "over_budget": a.over_budget,
                 "crafts": a.crafts.iter().map(|c| serde_json::json!({
@@ -1007,6 +1019,7 @@ impl Advisor {
                     "uses": c.uses,
                     "cost": c.cost,
                     "profit": c.profit,
+                    "low": c.low,
                     "losing": c.losing,
                     "risk": c.risk,
                     "waits": a.holds_back(c),
@@ -1017,6 +1030,7 @@ impl Advisor {
                         "gain": r.gain,
                         "share": r.share,
                         "worth": r.worth,
+                        "sure": r.sure,
                         "kinds": r.kinds,
                     })).collect::<Vec<_>>(),
                 })).collect::<Vec<_>>(),

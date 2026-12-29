@@ -974,19 +974,35 @@ no longer drop (Homogenising Exaltation and Coronation, Sinistral and Dextral
 Coronation and Alchemy, Greater Annulment). A note names anything else left
 out because poe.ninja has no price for it.
 
-What items sell for is estimated: up to four real trade searches an hour
-for each kind of base, for the results that matter the most, and every listing
+A craft is only advised ("Do this") once it pays by prices really found on the
+trade site. The app estimates what every result sells for, searches for the
+result that would make the best craft pay, and works it all out again. Until
+that is done it says "Checking prices". If a craft might pay but no search
+shows it, it says "Not sure" and to sell; the craft is still there under
+"Other ways", headed "Not shown to pay" when you open it.
+
+Each craft shows a range, such as "+12 to +95". The first number counts only
+prices really found, with some taken off: 60% of what a search found for items
+with everything it was for, 45% for those with one modifier a tier lower, and
+a guess never as more than the item sells for now. (On 877 real listings, 4 in
+5 sold for more than that.) The second goes by the estimates, which are often
+too high. Under "What you might get", a price nobody searched for is marked
+"a guess". What a desecration reveals is the least certain: nobody knows how
+often each of a lord's modifiers comes up, so they count as equally likely.
+
+What items sell for is estimated from up to six real trade searches an hour
+for each kind of base, for the results that decide it, and every listing
 of the same kind of item that these searches and your own price checks found in
 the last week (the hundred most like it), which show which modifiers people pay
 for. The first searches follow each other within seconds while the trade site
-has had few requests, later ones wait half a minute. Until they are in, the
-steps are headed "First guess". An estimate can still be well off: only a
+has had few requests, later ones wait half a minute, and they stop once none
+could show a better craft. An estimate can still be well off: only a
 search for the item itself is exact. An item with no modifiers yet is worth its own
 search's price, as a base to craft on; that says nothing of what a crafted
 one sells for, so it isn't on the curve. The item in hand always goes by a search
 of its own, a new one each time its good modifiers change. Of the others, one
 much like an item priced already takes no search. Orbs, essences and omens never do: their prices are the currency
-exchange's, from poe.ninja, updated every hour. The steps show at once and may change as those come in. The chances
+exchange's, from poe.ninja, updated every hour. The chances
 are Craft of Exile's estimates: the game keeps the real ones secret.
 
 ### Crafting: make an item

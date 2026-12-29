@@ -12,10 +12,10 @@
 //! it were known. The price check key brings the item back as it is then,
 //! and the advisor is asked again.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::abyss::BoneTier;
-use super::advisor::{Advice, Bench, Costs, Market, Move, Run, Then, Use};
+use super::advisor::{Advice, Bench, Costs, Market, Move, Proven, Run, Then, Use};
 use super::forge::Mark;
 use super::kit::Kit;
 use super::omens::OmenKind;
@@ -388,6 +388,18 @@ pub fn sell_step(session: &Session, now: f64) -> Step {
     }
 }
 
+/// The one step left when a craft might make money, but no price found on the
+/// trade site bears it out. Selling is what loses nothing.
+pub fn unsure_step(session: &Session, now: f64) -> Step {
+    Step {
+        note:
+            "The crafts under \"Other ways\" might make money, but only if the estimates of what \
+               the results sell for are right. No prices on the trade site show that they are."
+                .into(),
+        ..sell_step(session, now)
+    }
+}
+
 /// One thing the first step can leave the player with.
 #[derive(Debug, Clone)]
 pub struct Landed {
@@ -410,6 +422,9 @@ pub struct Outcome {
     pub share: f64,
     /// What the item sells for in the end, on average, in Exalted Orbs.
     pub worth: f64,
+    /// Whether `worth` rests on searches for such items ([`Proven`]), and not
+    /// on estimates.
+    pub sure: bool,
     /// The kinds of modifier it is about, the best first ("Rarity of Items
     /// found"); empty when nothing buyers look for came up.
     pub kinds: Vec<String>,
@@ -459,7 +474,10 @@ pub struct Risk {
     pub share: f64,
     /// The ones it can take, the worthiest first, as the item shows them.
     pub mods: Vec<String>,
-    /// What the item sells for on average when that happens.
+    /// What the item typically sells for when that happens: the middle result,
+    /// for the average of nine ruined amulets and a jackpot is a price none of
+    /// them has. (Ches's said that losing a modifier made one of 4 divines
+    /// sell for 37, 2026-12-29.)
     pub then: f64,
 }
 
@@ -479,7 +497,7 @@ pub fn risk(advice: &Advice, session: &Session, bench: &Bench, market: &Market) 
         .filter(|(_, worth)| *worth >= quick::FLOOR)
         .collect();
     let mut taken = vec![false; good.len()];
-    let (mut lost, mut sells) = (0usize, 0.0);
+    let mut sells = Vec::new();
     let prices = market.curve();
     for r in &advice.runs {
         let mut any = false;
@@ -494,13 +512,13 @@ pub fn risk(advice: &Advice, session: &Session, bench: &Bench, market: &Market) 
             any |= !kept;
         }
         if any {
-            lost += 1;
-            sells += prices.of(&bench.look(&r.after));
+            sells.push(prices.of(&bench.look(&r.after)));
         }
     }
-    if lost == 0 {
+    if sells.is_empty() {
         return None;
     }
+    sells.sort_by(f64::total_cmp);
     let mut mods: Vec<(&ItemMod, f64)> = good
         .into_iter()
         .zip(taken)
@@ -508,9 +526,9 @@ pub fn risk(advice: &Advice, session: &Session, bench: &Bench, market: &Market) 
         .collect();
     mods.sort_by(|a, b| b.1.total_cmp(&a.1));
     Some(Risk {
-        share: lost as f64 / advice.runs.len() as f64,
+        share: sells.len() as f64 / advice.runs.len() as f64,
         mods: mods.iter().map(|(m, _)| m.lines.join(", ")).collect(),
-        then: sells / lost as f64,
+        then: sells[sells.len() / 2],
     })
 }
 
@@ -531,16 +549,17 @@ pub fn risk_line(risk: &Risk, session: &Session, now: f64, say: &dyn Fn(f64) -> 
         many => format!("one of the modifiers worth having ({})", many.join("; ")),
     };
     // Worth next to nothing either way: the modifier is all there is to say.
-    let then = if now <= 0.0 {
+    // Nor is there a fall to warn of when what comes instead is as good.
+    let then = if now <= 0.0 || risk.then >= now {
         String::new()
     } else if risk.then <= 0.0 {
         format!(
-            " The {item} then {sells} for next to nothing, not {}.",
+            " The {item} then mostly {sells} for next to nothing, not {}.",
             say(now)
         )
     } else {
         format!(
-            " The {item} then {sells} for about {}, not {}.",
+            " The {item} then mostly {sells} for about {}, not {}.",
             say(risk.then),
             say(now)
         )
@@ -561,6 +580,7 @@ pub fn outcomes(
 ) -> Vec<Outcome> {
     let runs = &advice.runs;
     let prices = market.curve();
+    let proven = Proven::new(&prices, &session.item, &advice.own, now);
     let all = runs.len().max(1) as f64;
     // The runs by what the first step left: the modifiers' ids say it (a
     // roll within a tier is the same result).
@@ -578,8 +598,11 @@ pub fn outcomes(
     struct Group<'a> {
         runs: usize,
         worth: f64,
-        /// The kinds seen: how much each is worth times how often.
-        kinds: HashMap<String, f64>,
+        /// How many of the runs a search says the price of.
+        sure: usize,
+        /// The kinds seen: how much each is worth times how often, and the
+        /// kinds the item lost for it.
+        kinds: HashMap<String, (f64, BTreeSet<String>)>,
         landed: Vec<(&'a Run, usize)>,
     }
     let mut groups: HashMap<(bool, bool), Group> = HashMap::new();
@@ -594,38 +617,72 @@ pub fn outcomes(
         let g = groups.entry((on, gain)).or_insert_with(|| Group {
             runs: 0,
             worth: 0.0,
+            sure: 0,
             kinds: HashMap::new(),
             landed: Vec::new(),
         });
         g.runs += same.len();
         g.worth += sells;
+        g.sure += same.iter().filter(|r| proven.sure(&r.look)).count();
+        // A modifier worth having, by its kind.
+        let named = |m: &ItemMod| {
+            let def = m.id.as_deref().and_then(|id| kit.find(id));
+            let lines = def.map_or_else(
+                || m.lines.clone(),
+                |def| orbs::range_lines(def, &kit.descriptions),
+            );
+            (bench.worth(m) >= quick::FLOOR).then(|| lines.first().map(|l| kind(l)))?
+        };
+        let lost: Vec<String> = new_mods(&same[0].after, &session.item)
+            .into_iter()
+            .filter_map(named)
+            .collect();
         for m in new_mods(&session.item, &same[0].after) {
-            let worth = bench.worth(m);
-            if worth >= quick::FLOOR {
-                let lines =
-                    m.id.as_deref()
-                        .and_then(|id| kit.find(id))
-                        .map(|def| orbs::range_lines(def, &kit.descriptions))
-                        .unwrap_or_else(|| m.lines.clone());
-                if let Some(line) = lines.first() {
-                    *g.kinds.entry(kind(line)).or_default() += worth * n;
-                }
+            if let Some(kind) = named(m) {
+                let (much, without) = g.kinds.entry(kind).or_default();
+                *much += bench.worth(m) * n;
+                without.extend(lost.iter().cloned());
             }
         }
         g.landed.push((same[0], same.len()));
     }
+    // One modifier can be good news or bad, by which one went for it: "Level
+    // of all Skills" stood in both lists of Ches's amulet with nothing to tell
+    // them apart. The bad news then says what is gone.
+    let good_news: HashSet<String> = groups
+        .iter()
+        .filter(|((_, gain), _)| *gain)
+        .flat_map(|(_, g)| g.kinds.keys().cloned())
+        .collect();
     let mut out: Vec<Outcome> = groups
         .into_iter()
         .map(|((keep_going, gain), mut g)| {
             g.landed
                 .sort_by(|a, b| b.1.cmp(&a.1).then(b.0.score.total_cmp(&a.0.score)));
-            let mut kinds: Vec<(String, f64)> = g.kinds.into_iter().collect();
+            let mut kinds: Vec<(String, f64)> = g
+                .kinds
+                .into_iter()
+                .map(|(kind, (much, without))| {
+                    let without: Vec<String> = without.into_iter().collect();
+                    let both = !gain && !without.is_empty() && good_news.contains(&kind);
+                    let gone = without.join(" or ");
+                    (
+                        if both {
+                            format!("{kind} (without {gone})")
+                        } else {
+                            kind
+                        },
+                        much,
+                    )
+                })
+                .collect();
             kinds.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
             Outcome {
                 keep_going,
                 gain,
                 share: g.runs as f64 / all,
                 worth: g.worth / g.runs as f64,
+                sure: g.sure * 2 > g.runs,
                 kinds: kinds.into_iter().take(NAMED).map(|(k, _)| k).collect(),
                 landed: g
                     .landed
@@ -670,9 +727,13 @@ pub fn what_changed(before: &CraftItem, after: &CraftItem) -> String {
 
 /// The modifiers to hope for at the Well of Souls, the best first.
 fn wanted(results: &[Outcome]) -> Option<String> {
-    let kinds: Vec<&str> = results
+    // The dearest first, not the group to go on with: three modifiers that come
+    // up 3 times in 100 filled the list, and the one that made the craft wasn't
+    // on it (Ches's amulet, 2026-12-29).
+    let mut good: Vec<&Outcome> = results.iter().filter(|o| o.gain).collect();
+    good.sort_by(|a, b| b.worth.total_cmp(&a.worth));
+    let kinds: Vec<&str> = good
         .iter()
-        .filter(|o| o.gain)
         .flat_map(|o| o.kinds.iter().map(String::as_str))
         .take(NAMED)
         .collect();
@@ -858,7 +919,7 @@ mod tests {
         assert_eq!(
             risk_line(&one, &s, 131.0, &say),
             "3 times in 10 this takes away \"+12 to Chaos Resistance\". \
-             The ring then sells for about 4 ex, not 131 ex."
+             The ring then mostly sells for about 4 ex, not 131 ex."
         );
         let two = Risk {
             share: 1.0,
@@ -868,8 +929,49 @@ mod tests {
         assert_eq!(
             risk_line(&two, &s, 131.0, &say),
             "This always takes away one of the modifiers worth having (A; B). \
-             The ring then sells for next to nothing, not 131 ex."
+             The ring then mostly sells for next to nothing, not 131 ex."
         );
+    }
+
+    /// Ches's amulet (2026-12-29): sold for about 4 divines, "then sells for
+    /// about 37.4", the average with the few good results in it; and the same
+    /// modifier stood under the good results and the bad ones.
+    #[test]
+    fn a_loss_is_told_by_what_it_mostly_comes_to() {
+        let kit = with::kit(&[("Kill1", 100), ("Light1", 100), ("Chaos1", 100)]);
+        let s = with::session(&kit, Rarity::Rare, &["Life1", "Regen1", "Chaos1"]);
+        let mut market = with::market();
+        let costs = with::costs(&[("Chaos Orb", 2.0)]);
+        let got = with::ask(&kit, &s, &costs, &market, 2.0);
+        let mut a = got.crafts[0].clone();
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        // Of the runs that lost the good suffix, a few come out as a fortune.
+        market.learn(40.0, 90_000.0);
+        let worth = |r: &Run| bench.score(&r.after);
+        a.runs.retain(|r| worth(r) < 10.0);
+        a.runs.truncate(9);
+        let mut lucky = a.runs[0].clone();
+        lucky.after.mods.clear();
+        for id in ["Life1", "Mana1", "Thorns1"] {
+            lucky
+                .after
+                .add(kit.find(id).unwrap(), &[], &kit.descriptions);
+        }
+        a.runs.push(lucky);
+        let told = risk(&a, &s, &bench, &market).unwrap();
+        let mut each: Vec<f64> = a
+            .runs
+            .iter()
+            .map(|r| market.curve().of(&bench.look(&r.after)))
+            .collect();
+        each.sort_by(f64::total_cmp);
+        assert_eq!(told.then, each[each.len() / 2]);
+        // No fall, nothing said of one.
+        let say = |x: f64| format!("{x:.0} ex");
+        let up = Risk { then: 9.0, ..told };
+        let line = risk_line(&up, &s, 4.0, &say);
+        assert!(!line.contains("ex"), "{line}");
     }
 
     use super::super::CurrencyDef;

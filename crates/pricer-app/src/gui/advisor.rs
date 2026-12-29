@@ -19,7 +19,7 @@ use super::craft::{self, Craft, item_art};
 use super::look;
 use super::panel::{BAD, MUTED, PRICE, money};
 use super::textures::Icons;
-use crate::craft_advisor::{Advisor, Answer, Own};
+use crate::craft_advisor::{Advisor, Answer, Craft as Way, Own};
 
 /// What was pressed, for the app to do.
 #[derive(Debug, Clone, PartialEq)]
@@ -260,7 +260,7 @@ fn left(
         ui.horizontal_wrapped(|ui| {
             ui.spinner();
             ui.label(
-                RichText::new("Looking up more. The steps are a first guess and may still change.")
+                RichText::new("Looking up more prices. What to do may still change.")
                     .small()
                     .color(MUTED),
             );
@@ -400,9 +400,15 @@ fn right(
     let craft = doing.and_then(|i| answer.crafts.get(i));
     boxed(ui, |ui| {
         ui.horizontal(|ui| {
-            // Until the searches that decide it are in, it is a guess, and
-            // says so where the steps are read.
-            let title = if pricing { "First guess" } else { "Do this" };
+            // A craft comes under "Do this" only once it pays by prices really
+            // found. One opened from the other ways may be a guess, and says
+            // so where the steps are read.
+            let title = match craft {
+                _ if checking(pricing, doing) => "Checking prices",
+                Some(c) if doing.is_some() && c.low <= 0.0 => "Not shown to pay",
+                None if answer.unsure => "Not sure",
+                _ => "Do this",
+            };
             ui.label(caps(ui, title, 22.0).color(HEADING));
             ui.with_layout(right_side(), |ui| {
                 let Some(c) = craft.filter(|_| selling.is_none()) else {
@@ -414,7 +420,7 @@ fn right(
                     let tall = vec2(ui.available_width(), 28.0);
                     ui.allocate_ui_with_layout(tall, right_side(), |ui| {
                         ui.label(caps(ui, "on average", 14.0).color(MUTED));
-                        signed(ui, icons, a, c.profit, 20.0);
+                        range(ui, icons, a, c, 20.0);
                     });
                     ui.with_layout(right_side(), |ui| {
                         let colour = if c.losing < 0.5 { MUTED } else { BAD };
@@ -427,6 +433,16 @@ fn right(
             });
         });
         look::separator(ui);
+        if checking(pricing, doing) {
+            ui.horizontal_wrapped(|ui| {
+                ui.spinner();
+                ui.label(
+                    "Looking up what the best results really sell for, before telling you to \
+                     spend anything.",
+                );
+            });
+            return;
+        }
         if let Some(sell) = selling {
             step(ui, 1, sell, None, icons);
             return;
@@ -464,6 +480,25 @@ fn right(
     others(ui, a, answer, doing, icons, act);
     ui.add_space(6.0);
     secret_odds(ui);
+}
+
+/// Whether the searches that decide what to do are still going: nothing is
+/// advised until then, neither a craft nor to sell. A craft the player opened
+/// is shown all the same.
+fn checking(pricing: bool, doing: Option<usize>) -> bool {
+    pricing && doing.is_none()
+}
+
+/// What a craft makes on average, from what is sure to what is hoped for, for
+/// a row filled from the right.
+fn range(ui: &mut Ui, icons: &mut Icons, a: &Advisor, c: &Way, size: f32) {
+    signed(ui, icons, a, c.profit, size);
+    ui.label(caps(ui, "to", size * 0.75).color(MUTED))
+        .on_hover_text(
+            "The first number counts only prices really found on the trade site, with some taken \
+             off. The second goes by the estimates too, which are often too high.",
+        );
+    signed(ui, icons, a, c.low, size);
 }
 
 /// One numbered step: its number, its picture, what to do, what it costs.
@@ -541,10 +576,11 @@ fn result(ui: &mut Ui, i: usize, r: &Outcome, a: &Advisor, icons: &mut Icons, ac
         );
         ui.with_layout(right_side(), |ui| {
             money(ui, icons, &a.money(r.worth), WHITE, Some(15.0));
-            let then = if r.keep_going {
-                "go on: worth about"
-            } else {
-                "sells for about"
+            let then = match (r.keep_going, r.sure) {
+                (true, true) => "go on: worth about",
+                (true, false) => "go on: a guess, worth about",
+                (false, true) => "sells for about",
+                (false, false) => "a guess: sells for about",
             };
             ui.label(caps(ui, then, 13.0).color(MUTED));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -622,7 +658,7 @@ fn others(
                     caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0).color(MUTED),
                 ),
             );
-            signed(ui, icons, a, c.profit, 15.0);
+            range(ui, icons, a, c, 15.0);
             ui.add_space(10.0);
             // Filled from the right: "costs 3 each" for one done again.
             if c.repeats {

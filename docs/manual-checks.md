@@ -983,7 +983,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
 - [ ] In the overlay: price check a few rares of one kind, then one with
       "What should I do?" open: it says how many listings it goes by beside
       the trade searches, the first searches follow each other within
-      seconds, and the steps are headed "First guess" until the spinner goes.
+      seconds, and it says "Checking prices" until they are in. Then "Do
+      this" only for a craft whose range starts above 0, else to sell ("Not
+      sure" when one might pay); prices nobody searched for say "a guess".
       Not automated: needs live prices.
 - [ ] (Harness, `craft_making`, needs the game's files) "Make an item": an
       item price checked with the tab on screen is the one to make; the

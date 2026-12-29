@@ -261,17 +261,15 @@ mod tests {
         assert!(Model::learn(&[], &[]).is_none());
     }
 
-    /// How well prices are told, on the listings the overlay kept from its own
-    /// checks (`<cache>/backtest/observed`): each check's, from those of the
-    /// checks before it. Run after touching the constants:
+    /// The app's tables, and the listings the overlay kept from its own checks
+    /// (`<cache>/backtest/observed`), a check at a time. For the measurements
+    /// below, run by hand after touching the constants:
     ///
     /// ```sh
     /// POE2_CRAFT_TABLES=craft.json POE2_CRAFT_COE=data.json OBSERVED=<folder> \
-    ///   cargo test -p pricer-core --lib how_well_listings -- --ignored --nocapture
+    ///   cargo test -p pricer-core --lib how_ -- --ignored --nocapture
     /// ```
-    #[test]
-    #[ignore = "needs the app's tables and the listings it kept"]
-    fn how_well_listings_tell_prices() {
+    fn kept() -> (Kit, Vec<Vec<Listed>>) {
         let read = |path: String| std::fs::read_to_string(path).unwrap();
         let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
         let table = |name: &str| -> serde_json::Value {
@@ -310,6 +308,15 @@ mod tests {
                 _ => checks.push(vec![one]),
             }
         }
+        (kit, checks)
+    }
+
+    /// How well prices are told: each check's, from those of the checks before
+    /// it.
+    #[test]
+    #[ignore = "needs the app's tables and the listings it kept"]
+    fn how_well_listings_tell_prices() {
+        let (kit, checks) = kept();
         for back in [3, 20] {
             let mut misses: [Vec<f64>; 2] = Default::default();
             for (i, check) in checks.iter().enumerate().filter(|(_, c)| c.len() >= 4) {
@@ -361,6 +368,84 @@ mod tests {
                     (m.iter().sum::<f64>() / n).exp()
                 );
             }
+        }
+    }
+
+    /// What [`super::super::advisor::Proven`] counts on: how far under a
+    /// search's price an item with all it was searched for sells, and how far
+    /// under the model's estimate one nobody searched for does.
+    #[test]
+    #[ignore = "needs the app's tables and the listings it kept"]
+    fn how_low_the_low_end_has_to_be() {
+        let (kit, checks) = kept();
+        let mut shares: [(&str, Vec<f64>); 4] = [
+            ("has all of it", Vec::new()),
+            ("a tier less", Vec::new()),
+            ("half a good modifier less", Vec::new()),
+            ("by the model", Vec::new()),
+        ];
+        let many = || checks.iter().enumerate().filter(|(_, c)| c.len() >= 4);
+        for (i, check) in many() {
+            let middle = &check[check.len() / 2];
+            let text = crate::backtest::game_text(&middle.category, &middle.item);
+            let parsed = text.and_then(|t| crate::parse(&t).ok());
+            let Some((s, pool)) = parsed.and_then(|p| kit.open(&p).ok()) else {
+                continue;
+            };
+            let bench = Bench::new(&kit, &s, &pool);
+            let look = |l: &Listed| Some(bench.look(&item(l, &kit)?));
+            let same_kind = |c: &[Listed]| c[0].category == middle.category;
+            let mut market = Market::default();
+            let before = checks[..i].iter().rev().filter(|c| same_kind(c));
+            let before: Vec<Listed> = before.take(20).flatten().cloned().collect();
+            if market.learn_listings(&before, &bench, &bench.look(&s.item)) > 0 {
+                let curve = market.curve();
+                for l in check {
+                    let Some(look) = look(l) else { continue };
+                    shares[3].1.push(l.exalted / curve.of(&look).max(0.5));
+                }
+            }
+            // What was searched for isn't kept: it is what every answer has.
+            let found: Vec<Look> = check.iter().filter_map(look).collect();
+            let has = |l: &Look, g: &Good| {
+                let it = l.good().iter().find(|o| o.kind == g.kind);
+                it.map_or(0.0, |o| o.worth)
+            };
+            let wanted: Vec<Good> = found.first().map_or(Vec::new(), |first| {
+                let all = |g: &&Good| found.iter().all(|l| has(l, g) >= g.worth * 0.75);
+                first.good().iter().filter(all).copied().collect()
+            });
+            if wanted.len() < 2 {
+                continue;
+            }
+            let price = check[check.len() / 4].exalted;
+            for (_, other) in many().filter(|(j, c)| *j != i && same_kind(c)) {
+                for l in other {
+                    let Some(look) = look(l) else { continue };
+                    let lacks: f64 = wanted
+                        .iter()
+                        .map(|g| (g.worth - has(&look, g)).max(0.0))
+                        .sum();
+                    let at = match lacks {
+                        x if x <= 0.0 => 0,
+                        x if x <= super::super::advisor::A_TIER => 1,
+                        x if x <= 3.0 => 2,
+                        _ => continue,
+                    };
+                    shares[at].1.push(l.exalted / price);
+                }
+            }
+        }
+        for (name, mut v) in shares {
+            v.sort_by(f64::total_cmp);
+            let at = |share: f64| v[((v.len() - 1) as f64 * share) as usize];
+            println!(
+                "{name}: {} listings, 1 in 10 under {:.2} of it, 1 in 5 under {:.2}, half under {:.2}",
+                v.len(),
+                at(0.1),
+                at(0.2),
+                at(0.5)
+            );
         }
     }
 }
