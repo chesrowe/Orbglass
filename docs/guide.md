@@ -2427,6 +2427,8 @@ still be wrong about what they mean.
 - **Two models**: Sonnet 5.6 answers unless you pick Opus 5.6 at the bottom of the
   window, which is more capable and costs twice as much. Both think with high effort
   before they answer.
+- **It can compare gear on any of your skill rotations**, for bosses and for maps
+  say, without changing which one is in use.
 - **It checks the game's rules before it advises.** Before it suggests a rune, an orb
   or an essence for an item, it asks the app whether that item can take it, and gets the
   same answer the crafting simulator and the optimizer go by: is there a socket, is
