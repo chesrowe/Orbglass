@@ -748,9 +748,7 @@ impl SkillFlash {
             self.tell.known.lock().unwrap().follow = None;
             return;
         }
-        // Hidden until it was put in its place: see `show_on_bar`.
-        let placed = self.window.is_some();
-        if !placed {
+        if self.window.is_none() {
             let (ppp, cursor) = (ctx.pixels_per_point(), win::cursor());
             self.opened = pos2(cursor.0 as f32 / ppp, cursor.1 as f32 / ppp);
         }
@@ -768,8 +766,7 @@ impl SkillFlash {
             // reach the game.
             .with_mouse_passthrough(true)
             .with_inner_size([CELL * ROW as f32, CELL * ROWS as f32])
-            .with_position(self.opened)
-            .with_visible(placed);
+            .with_position(self.opened);
         let scale = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(TITLE),
             builder,
@@ -804,7 +801,7 @@ impl SkillFlash {
         let moving = icons
             .iter()
             .any(|(_, t, gone)| *t < GLOWS_FOR || *gone > 0.0);
-        if moving || !placed {
+        if moving {
             ctx.request_repaint();
         } else {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -839,14 +836,15 @@ impl SkillFlash {
         let high = life_bar::row(1, last.width).side + 2 * glow;
         let by = ((last.width - wide) / 2, row.top - glow);
         let scale = self.bar_scale.unwrap_or(ctx.pixels_per_point());
-        // Hidden for its first frame, and shown once it was put right by the
-        // pixel. A window made visible is on the screen where Windows puts
-        // new ones before the window library moves it to its position, and
-        // another monitor's scale is only known once it is there.
+        // On its place from the start, or it would show in a corner of the
+        // screen first. As good as that can be told: another monitor's scale
+        // is only known once it is there, so nothing is drawn in it until it
+        // was put right by the pixel.
         let placed = self.bar_window.is_some();
         if !placed {
             let at = (last.x + by.0, last.y + by.1);
             self.bar_opened = pos2(at.0 as f32, at.1 as f32) / scale;
+            win::next_opens_at(at, (wide, high));
         }
         let builder = egui::ViewportBuilder::default()
             .with_title(BAR_TITLE)
@@ -859,8 +857,7 @@ impl SkillFlash {
             // It is over the middle of the fight.
             .with_mouse_passthrough(true)
             .with_inner_size([wide as f32 / scale, high as f32 / scale])
-            .with_position(self.bar_opened)
-            .with_visible(placed);
+            .with_position(self.bar_opened);
         let mut glows = false;
         let scale = ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(BAR_TITLE),
@@ -885,6 +882,7 @@ impl SkillFlash {
                 scale
             },
         );
+        win::opened();
         self.bar_scale = Some(scale);
         if self.bar_window.is_none() {
             self.bar_window = win::find(BAR_TITLE);

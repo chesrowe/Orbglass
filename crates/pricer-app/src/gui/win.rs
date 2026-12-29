@@ -18,9 +18,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsZoomed, LR_DEFAULTCOLOR, LR_SHARED, LoadImageW,
     MONITORINFOF_PRIMARY, NCCALCSIZE_PARAMS, SM_CXICON, SM_CXSMICON, SM_CXVIRTUALSCREEN, SM_CYICON,
     SM_CYSMICON, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_CBT, WM_NCCALCSIZE,
-    WM_NCDESTROY, WM_SETICON, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WindowFromPoint,
+    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_CBT,
+    WINDOWPOS, WM_NCCALCSIZE, WM_NCDESTROY, WM_SETICON, WM_WINDOWPOSCHANGING, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WindowFromPoint,
 };
 
 /// A rectangle on the screen, in physical pixels.
@@ -365,6 +366,28 @@ pub fn set_styles(window: Window, no_activate: bool) {
 /// Which of a window's subclasses is [`all_inside`] (any number of ours).
 const NO_FRAME: usize = 1;
 
+thread_local! {
+    /// See [`next_opens_at`]: left, top, width, height.
+    static OPENS_AT: std::cell::Cell<Option<[i32; 4]>> = const { std::cell::Cell::new(None) };
+}
+
+/// Has the next window this thread shows appear right there, in physical
+/// pixels, until [`opened`].
+///
+/// The window library shows a new window first and moves it to its position
+/// after that, so for a few milliseconds it is wherever Windows puts new ones.
+/// (Making it hidden and showing it once it is in its place was tried: the
+/// library then shows it after drawing in it, and it stays blank until it is
+/// drawn again.)
+pub fn next_opens_at((x, y): (i32, i32), (width, height): (i32, i32)) {
+    OPENS_AT.set(Some([x, y, width, height]));
+}
+
+/// The window [`next_opens_at`] was for is there, or never came.
+pub fn opened() {
+    OPENS_AT.set(None);
+}
+
 /// Has Windows draw no frame of its own round the windows this thread (the
 /// UI's) makes from now on: on Windows 11 a faint grey outline, rounded
 /// corners and a shadow, seen most round what is clear over the game (Ches,
@@ -433,6 +456,17 @@ unsafe extern "system" fn all_inside(
                     *inside = whole;
                 }
                 return result;
+            }
+            // About to be shown for the first time: Windows takes the place
+            // from here.
+            WM_WINDOWPOSCHANGING => {
+                let to = &mut *(l.0 as *mut WINDOWPOS);
+                if to.flags.contains(SWP_SHOWWINDOW)
+                    && let Some([x, y, width, height]) = OPENS_AT.take()
+                {
+                    (to.x, to.y, to.cx, to.cy) = (x, y, width, height);
+                    to.flags &= !(SWP_NOMOVE | SWP_NOSIZE);
+                }
             }
             // A subclass has to be taken off before its window is gone.
             WM_NCDESTROY => {
@@ -685,6 +719,57 @@ mod tests {
         };
         // SAFETY: plain queries of this process.
         unsafe { GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) }
+    }
+
+    /// A window made and shown as the window library does it. In a process of
+    /// its own, as another test here counts this one's windows.
+    #[test]
+    fn a_window_opens_right_where_it_is_told_to() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, ShowWindow, WINDOW_EX_STYLE,
+            WS_POPUP,
+        };
+        const ALONE: &str = "POE2_PRICER_TEST_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            let name = std::thread::current().name().unwrap().to_owned();
+            let alone = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name])
+                .env(ALONE, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&alone.stdout);
+            assert!(
+                alone.status.success() && said.contains("1 passed"),
+                "{said}"
+            );
+            return;
+        }
+        // The hook is for a thread's whole life.
+        let shown = std::thread::spawn(|| {
+            take_frames_away();
+            // SAFETY: a window of this very thread, taken down here.
+            let show = || unsafe {
+                let class = windows::core::w!("Static");
+                let style = WINDOW_EX_STYLE::default();
+                let window = CreateWindowExW(
+                    style, class, None, WS_POPUP, 5, 6, 70, 80, None, None, None, None,
+                )
+                .unwrap();
+                _ = ShowWindow(window, SW_SHOWNOACTIVATE);
+                let mut r = RECT::default();
+                GetWindowRect(window, &mut r).unwrap();
+                DestroyWindow(window).unwrap();
+                (r.left, r.top, r.right, r.bottom)
+            };
+            next_opens_at((40, 50), (300, 200));
+            let told = show();
+            let next = show();
+            next_opens_at((40, 50), (300, 200));
+            opened();
+            [told, next, show()]
+        });
+        let own = (5, 6, 75, 86);
+        assert_eq!(shown.join().unwrap(), [(40, 50, 340, 250), own, own]);
     }
 
     #[test]
