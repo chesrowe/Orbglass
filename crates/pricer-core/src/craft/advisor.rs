@@ -448,7 +448,13 @@ impl<'a> Bench<'a> {
     pub fn moves(&self, session: &Session) -> Vec<Move> {
         use OmenKind as O;
         const TIERS: [Tier; 3] = [Tier::Normal, Tier::Greater, Tier::Perfect];
-        let known = |m: &Move| m.omens.iter().all(|&o| omen_name(o, &self.data).is_some());
+        // The omens nobody finds any more are still named with the orbs below,
+        // and taken out here: one place to change when one comes back.
+        let known = |m: &Move| {
+            m.omens
+                .iter()
+                .all(|&o| o.still_drops() && omen_name(o, &self.data).is_some())
+        };
         // Half way through a craft: that is finished first, or the item is
         // judged without the modifier it is about to have.
         let half_way = if session.can_reveal() {
@@ -867,13 +873,16 @@ pub fn currencies(kit: &Kit, session: &Session) -> Vec<String> {
             .omens
             .iter()
             .filter(|o| {
-                OmenKind::from_id(&o.id).is_some_and(|k| match k.target() {
-                    Target::Orb(orb) => orb != OrbKind::Vaal,
-                    Target::Essence => true,
-                    // Putrefaction corrupts the item: a last resort nobody
-                    // makes money by, as a Vaal Orb.
-                    Target::Desecration => k != OmenKind::Putrefaction,
-                    Target::Reveal => true,
+                OmenKind::from_id(&o.id).is_some_and(|k| {
+                    k.still_drops()
+                        && match k.target() {
+                            Target::Orb(orb) => orb != OrbKind::Vaal,
+                            Target::Essence => true,
+                            // Putrefaction corrupts the item: a last resort
+                            // nobody makes money by, as a Vaal Orb.
+                            Target::Desecration => k != OmenKind::Putrefaction,
+                            Target::Reveal => true,
+                        }
                 })
             })
             .map(|o| o.name.clone()),
@@ -1590,6 +1599,54 @@ pub(super) mod tests {
         }
         kit.coe.class_mods.insert(1, list);
         Kit::new(kit.data, kit.coe)
+    }
+
+    /// The game's files still have them, poe.ninja doesn't: a Rare item's
+    /// advice said a currency had no price for an omen gone since 0.4.0.
+    #[test]
+    fn omens_that_no_longer_drop_are_neither_tried_nor_priced() {
+        let mut kit = full();
+        kit.data.omens = OmenKind::ALL
+            .iter()
+            .map(|o| CurrencyDef {
+                id: o.id().into(),
+                name: format!("{o:?}"),
+                text: String::new(),
+            })
+            .collect();
+        // Named here, not asked of `still_drops`: a list that lost one would
+        // agree with itself.
+        let gone = |name: &String| {
+            [
+                "SinistralAlchemy",
+                "DextralAlchemy",
+                "SinistralCoronation",
+                "DextralCoronation",
+                "HomogenisingCoronation",
+                "HomogenisingExaltation",
+                "GreaterAnnulment",
+            ]
+            .contains(&name.as_str())
+        };
+        for (rarity, mods) in [
+            (Rarity::Normal, &[][..]),
+            (Rarity::Magic, &["F1T7"]),
+            (Rarity::Rare, &["F1T7", "F13T7"]),
+        ] {
+            let s = session(&kit, rarity, mods);
+            let asked = currencies(&kit, &s);
+            assert!(asked.iter().any(|n| n == "GreaterExaltation"));
+            assert!(!asked.iter().any(gone), "{asked:?}");
+            // Whatever is tried had its price asked for, so with those prices
+            // the note has nothing to say.
+            let tried: Vec<String> = Bench::new(&kit, &s, &kit.pool(&s.base))
+                .moves(&s)
+                .iter()
+                .flat_map(|m| m.uses(&kit.data))
+                .collect();
+            assert!(!tried.is_empty());
+            assert!(tried.iter().all(|n| asked.contains(n)), "{tried:?}");
+        }
     }
 
     #[test]
