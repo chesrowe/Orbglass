@@ -629,7 +629,12 @@ fn not_allowed(facts: &Facts) -> impl Iterator<Item = &str> {
         w.starts_with("You are exceeding ")
             || (w.starts_with("You have too many ") && w.contains("lineage support"))
     });
-    facts.forbidden.iter().chain(limits).map(String::as_str)
+    facts
+        .forbidden
+        .iter()
+        .chain(&facts.over_limits)
+        .chain(limits)
+        .map(String::as_str)
 }
 
 /// Why an item that scored well isn't an upgrade: what wearing it breaks,
@@ -720,6 +725,9 @@ mod tests {
         ];
         assert_eq!(breaks(&before, &after, None, None).len(), 3);
         assert!(breaks(&after, &after, None, None).is_empty());
+        // A limited rune in the other weapon set already (issue 413).
+        after.over_limits = vec!["Astrid's Creativity in A and B".into()];
+        assert_eq!(breaks(&before, &after, None, None).len(), 4);
     }
 
     fn watch(slots: &[&str]) -> Watch {

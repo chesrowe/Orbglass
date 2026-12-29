@@ -852,7 +852,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "compare_changes",
-            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (level or attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. Use it before recommending any change. A few seconds a variant.",
+            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (level or attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. On the build as it is now (the first one), it says which limited runes the character has too many of already: tell the player before anything else. Use it before recommending any change. A few seconds a variant.",
             object(
                 json!({
                     "variants": {

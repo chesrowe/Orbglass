@@ -4,7 +4,7 @@ What one item can take is for `item_can_take` to say, not for you to remember: r
 
 - **Some runes and soul cores are permanent**: they can never be taken out, replaced or extracted. An item that has one says so in the tools' answers (`permanent_rune`). Never tell the player to buy it and change that rune.
 - The only way to get another rune back out is an [[Orb of Extraction]], and it destroys the item: it returns the runes in it, all but the permanent ones. So a rune the player wears doesn't come along to a new item for free: count the price of another one, or of the orb and the old item.
-- "Limited to 1" on a rune, soul core or idol is one per character, over everything worn, not one per item.
+- "Limited to 1" on a rune, soul core or idol is one per character, over everything worn, both weapon sets included, not one per item. With one in each set, the game disables one of the weapons.
 - A listing's damage and defences include the runes in it now. Work out an item with another rune only when a socket is empty or its rune can be replaced.
 - The same support gem can be in several skills at once, with two exceptions that are one copy per character: Lineage supports (unless an item, like [[Solus Ipse]], allows more), and supports that give you something for as long as a persistent skill is on (Clarity, Vitality, Precision...).
 - A skill can't have two supports of one Category, and a support can have more than one Category: Burst Nova is both "Additional Projectiles" and "Nova Projectiles", so it goes with neither [[Multishot I]] nor Nova Projectiles.
