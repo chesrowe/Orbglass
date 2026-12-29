@@ -26,12 +26,15 @@ const POLL: Duration = Duration::from_millis(10);
 const RELEASE_DELAY: Duration = Duration::from_millis(10);
 /// How long Windows has to bring the game to the front when asked.
 const FRONT_WAIT: Duration = Duration::from_millis(300);
-/// How long the game gets, once brought to the front, before the copy: it has
-/// to notice that it has the keyboard again and what the pointer is over. The
-/// copy is sent only once (rule 1), so one sent too early would be lost. A
-/// guess (a few frames, too short to feel): how long the game really takes
-/// hasn't been measured.
-const SETTLE: Duration = Duration::from_millis(100);
+/// How long the game gets, once it has the keyboard back ([`win::has_keyboard`]),
+/// before the copy: it has to notice what the pointer is over. The copy is
+/// sent only once (rule 1), so one sent too early is lost.
+///
+/// It was 100 ms, counted from when the game came to the front. In Ches's log
+/// (2026-12-29, 0.1.340) one press of two was lost with that, the game never
+/// answering it at all, so waiting longer for the answer wouldn't have helped.
+/// 250 is still a guess, though a wider one.
+const SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
 pub struct Captured {
@@ -102,7 +105,10 @@ pub fn capture(
         Some((_, title)) => return Err(CaptureError::NotTheGame(title)),
         None => return Err(CaptureError::NotTheGame(String::new())),
     }
-    send_copy(key_down(VK_CONTROL), key_down(VK_MENU), brought.is_some())?;
+    let (ctrl_held, alt_held) = (key_down(VK_CONTROL), key_down(VK_MENU));
+    let keyboard = win::has_keyboard(game);
+    let settled = brought.map(|since| since.elapsed());
+    send_copy(ctrl_held, alt_held, brought.is_some())?;
 
     let started = Instant::now();
     let mut text = None;
@@ -121,6 +127,20 @@ pub fn capture(
         }
     }
     tracing::debug!(elapsed = ?started.elapsed(), copied = text.is_some(), "clipboard");
+    if text.is_none() {
+        // Ches's log had presses lost with the game in front all along, and
+        // nothing in it to tell why: no item there, one of the app's windows
+        // under the pointer, no keyboard, or Ctrl let go just as C went.
+        tracing::info!(
+            ctrl_held,
+            alt_held,
+            ctrl_after = key_down(VK_CONTROL),
+            keyboard,
+            over_game = win::under_cursor(window_title).is_some(),
+            ?settled,
+            "the game copied nothing"
+        );
+    }
     // SAFETY: a plain query. (Read again: a copy may have come late.)
     let moved = changed || unsafe { GetClipboardSequenceNumber() } != before;
     match previous {
@@ -161,6 +181,10 @@ pub fn capture(
 /// (rule 1). Windows allows it because the app holds the front itself. Whether
 /// it worked is for [`capture`]'s own look at the front window to say, which
 /// still decides whether any key is sent (rule 3).
+///
+/// Then it waits for the game to have the keyboard too. A game that doesn't
+/// say so in time gets the copy all the same: it may handle the keyboard its
+/// own way, and the press would otherwise be lost for certain.
 fn bring_game_back(window_title: &str) -> Option<Instant> {
     if !win::ours_in_front() {
         return None;
@@ -175,7 +199,16 @@ fn bring_game_back(window_title: &str) -> Option<Instant> {
         }
         sleep(POLL);
     }
-    tracing::info!(elapsed = ?asked.elapsed(), "the game brought back to the front");
+    let front = asked.elapsed();
+    while !win::has_keyboard(game) && asked.elapsed() < FRONT_WAIT {
+        sleep(POLL);
+    }
+    tracing::info!(
+        ?front,
+        keyboard = win::has_keyboard(game),
+        elapsed = ?asked.elapsed(),
+        "the game brought back to the front"
+    );
     Some(Instant::now())
 }
 
