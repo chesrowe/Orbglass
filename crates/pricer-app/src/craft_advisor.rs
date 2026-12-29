@@ -350,8 +350,8 @@ pub struct Advisor {
     /// What each base's items sell for, learned from real prices, and since
     /// when.
     markets: HashMap<String, (Market, Instant)>,
-    /// The item asked about: its number, base and score.
-    asking: Option<(u64, String, f64)>,
+    /// The item asked about: its number, base, score and itself.
+    asking: Option<(u64, String, f64, CraftItem)>,
     count: u64,
     /// Nothing is asked before this.
     not_before: Option<Instant>,
@@ -651,7 +651,7 @@ impl Advisor {
         // Each step of a craft brings the item back changed, and each new
         // base brings another: not one search each, but one for an item
         // worth clearly more or less than any priced within the hour.
-        if !b.own_asked && !self.market().knows(a.score) {
+        if !b.own_asked && !self.market().knows_item(&b.session.item, a.score) {
             return Some((a.score, b.session.item.clone()));
         }
         if self.market().searches() >= CHECKS {
@@ -683,11 +683,11 @@ impl Advisor {
         let b = self.item.as_mut()?;
         let entries = kit.entries(&b.pool);
         let tier = |id: &str| Some(orbs::tier(kit.find(id)?, &entries) as u32);
-        let item = priced::as_checked(&b.found, &item, tier);
+        let checked = priced::as_checked(&b.found, &item, tier);
         b.own_asked = true;
         self.count += 1;
-        self.asking = Some((self.count, b.session.base.name.clone(), score));
-        Some(Ask::Price(self.count, Box::new(item)))
+        self.asking = Some((self.count, b.session.base.name.clone(), score, item));
+        Some(Ask::Price(self.count, Box::new(checked)))
     }
 
     /// How long until it may ask again, to be woken then.
@@ -720,7 +720,7 @@ impl Advisor {
     /// What the item asked about as `n` sells for, in Exalted Orbs; `None`
     /// inside: nothing like it is on sale.
     pub fn price_answered(&mut self, n: u64, result: Result<Option<f64>, Refused>) {
-        let Some((_, base, score)) = self.asking.take_if(|(asked, ..)| *asked == n) else {
+        let Some((_, base, score, item)) = self.asking.take_if(|(asked, ..)| *asked == n) else {
             return;
         };
         let answered = match result {
@@ -749,10 +749,7 @@ impl Advisor {
                 self.markets.get_mut(&base).expect("just put in")
             }
         };
-        match answered {
-            Some(price) => market.learn(score, price),
-            None => market.no_price(score),
-        }
+        market.learn_item(&item, score, answered);
         self.not_before = Some(Instant::now() + self.pause);
         self.changed();
     }
@@ -974,6 +971,48 @@ pub(crate) mod tests {
         assert!(got.sell.is_none() && got.crafts[0].profit > 0.0);
         assert_eq!(got.crafts[0].uses, ["Exalted Orb"]);
         assert_eq!(a.state()["answer"]["crafts"][0]["name"], "Exalted Orb");
+    }
+
+    /// Ches's Exceptional Hexed Blade (2026-12-29): with no modifiers it sold
+    /// for 57 as a base to craft on, and nobody pays that for the same dagger
+    /// with a poor modifier on it. Its price was one more point of the curve,
+    /// so it was shown as selling for about half of it once a poor result was
+    /// priced, and every poor result as selling for what the base did before.
+    #[test]
+    fn a_plain_bases_price_is_its_own_and_not_what_poor_results_sell_for() {
+        let kit = kit();
+        let mut a = Advisor::new("1 divine", Duration::ZERO);
+        a.open = true;
+        a.bring(
+            pricer_core::parse(
+                "Item Class: Rings\nRarity: Normal\nIron Ring\n--------\nItem Level: 80\n",
+            )
+            .unwrap(),
+        );
+        a.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(a.ask(&kit), Some(Ask::Costs(_))));
+        let costs = [("Orb of Transmutation", 0.3), ("Exalted Orb", 1.0)];
+        let costs = costs.map(|(n, c)| (n.to_owned(), c));
+        a.costs_answered(Ok((Costs::from(costs), rates())));
+        settle(&mut a, &kit);
+        let Some(Ask::Price(n, item)) = a.ask(&kit) else {
+            panic!("its own price is due");
+        };
+        assert!(item.mods.is_empty(), "the ring itself first");
+        a.price_answered(n, Ok(Some(57.0)));
+        settle(&mut a, &kit);
+        let got = a.answer.as_ref().unwrap();
+        assert!((got.now - 57.0).abs() < 1e-9, "{}", got.now);
+        assert!(got.sell.is_some(), "{}", a.state());
+        while let Some(Ask::Price(n, item)) = a.ask(&kit) {
+            assert!(!item.mods.is_empty(), "the plain ring is asked for once");
+            a.price_answered(n, Ok(Some(1.0)));
+            settle(&mut a, &kit);
+        }
+        let got = a.answer.as_ref().unwrap();
+        assert!((got.now - 57.0).abs() < 1e-9, "{}", got.now);
+        // What an orb leaves sells for 1: all but that is lost.
+        assert!(got.crafts.iter().all(|c| c.profit < -50.0), "{}", a.state());
     }
 
     /// Every step of a craft brings the item back, and every base after it
