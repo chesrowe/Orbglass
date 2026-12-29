@@ -40,9 +40,11 @@ const WIDE: f32 = 0.056;
 const TALL: f32 = 0.035;
 /// Its number's size, and the smaller words'.
 const NUMBER: f32 = 0.0165;
-/// What is left clear at each side of them.
-const MARGIN: f32 = 0.005;
 const WORDS: f32 = 0.0115;
+/// The currency's picture's side.
+const ORB: f32 = 0.0185;
+/// What is left clear at each side of them, the box's edge included.
+const MARGIN: f32 = 0.007;
 
 pub(super) const TITLE: &str = "Orbglass reward prices";
 const GROUND: Color32 = Color32::from_rgba_premultiplied(17, 15, 11, 238);
@@ -155,8 +157,8 @@ pub struct RunePage {
     /// builder that changed with each frame would have egui size it too.
     window: Option<Window>,
     opened: egui::Vec2,
-    /// Whether some price was too wide for the window, when last drawn: for a
-    /// harness run, which can have the game's letters but no eyes.
+    /// Whether some price ran out of its box, or onto its edge, when last
+    /// drawn: for a harness run, which can have the game's letters but no eyes.
     cut_off: Option<bool>,
     /// The prices a harness run gave in place of the Market's, and where the
     /// window's picture goes once it asks for one.
@@ -316,9 +318,8 @@ impl RunePage {
                         for (reward, tag) in page.rewards.iter().zip(&tags) {
                             let middle = reward.middle - (list.y - spare) as f32;
                             let middle = middle / high * points;
-                            let line = paint(ui, middle, (wide, points), tag, icons);
-                            let room = ui.max_rect().x_range();
-                            cut_off |= !room.contains(line.min) || !room.contains(line.max);
+                            let fits = paint(ui, middle, (wide, points), tag, icons);
+                            cut_off |= !fits;
                         }
                     });
                 if let Some(shot) = &self.shot {
@@ -422,7 +423,7 @@ impl Line {
             Some(icon) => Line {
                 text: lay(amount_text(price.amount), NUMBER, color),
                 icon: Some(icon),
-                side: NUMBER * 1.3 * high,
+                side: ORB * high,
                 gap: 3.0,
             },
             // Without the currency's picture its name is said.
@@ -452,15 +453,9 @@ fn boxes_wide(ctx: &egui::Context, high: f32, tags: &[Tag], icons: &mut Icons) -
 }
 
 /// One price, its middle `middle` points down the window, in a box `wide`
-/// points wide; the screen is `high` points high. From where to where it goes
-/// across the window.
-fn paint(
-    ui: &Ui,
-    middle: f32,
-    (wide, high): (f32, f32),
-    tag: &Tag,
-    icons: &mut Icons,
-) -> egui::Rangef {
+/// points wide; the screen is `high` points high. Whether it fits:
+/// all of it inside the box's edge, and the box inside the window.
+fn paint(ui: &Ui, middle: f32, (wide, high): (f32, f32), tag: &Tag, icons: &mut Icons) -> bool {
     let room = ui.max_rect();
     let size = vec2(wide, TALL * high) - vec2(2.0, 0.0);
     let rect = Rect::from_center_size(pos2(room.center().x, room.top() + middle), size);
@@ -476,10 +471,14 @@ fn paint(
     );
     let line = Line::new(ui.ctx(), high, tag, icons);
     // Room for "best" below it.
-    let up = if best { size.y * 0.16 } else { 0.0 };
+    let up = if best { size.y * 0.13 } else { 0.0 };
     let across = rect.center().y - up;
     let left = rect.center().x - line.width() / 2.0;
-    let across_window = egui::Rangef::new(left, left + line.width());
+    // The words are measured across only: their height has room for accents.
+    let drawn =
+        Rect::from_center_size(pos2(rect.center().x, across), vec2(line.width(), line.side));
+    let fits = rect.shrink(thick).contains_rect(drawn) && room.x_range().contains(rect.left());
+    let fits = fits && room.x_range().contains(rect.right());
     let after = left + line.text.size().x + line.gap;
     let top = across - line.text.size().y / 2.0;
     // Its color is in it: this one is for text that has none.
@@ -491,11 +490,11 @@ fn paint(
         painter.image(icon.id(), at, whole, Color32::WHITE);
     }
     if best {
-        let at = pos2(rect.center().x, rect.bottom() - size.y * 0.21);
+        let at = pos2(rect.center().x, rect.bottom() - size.y * 0.2);
         let font = FontId::proportional(WORDS * high);
         painter.text(at, Align2::CENTER_CENTER, "best", font, GOLD);
     }
-    across_window
+    fits
 }
 
 /// Its part of the Settings.
