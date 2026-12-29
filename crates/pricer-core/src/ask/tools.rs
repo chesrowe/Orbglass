@@ -213,6 +213,12 @@ struct BuildPart {
 #[serde(deny_unknown_fields)]
 struct Compare {
     variants: Vec<Variant>,
+    /// One of the build's kept rotations (none: the one in use). The command
+    /// picks it for itself only: which one the player has in use, and so what
+    /// their upgrade advice goes by, stays as it is (issue 412: Claude had to
+    /// ask the player to switch, twice for each comparison).
+    #[serde(default)]
+    rotation: Option<String>,
     #[serde(default)]
     stats: Vec<String>,
 }
@@ -579,7 +585,9 @@ pub fn step(tool: &str, input: &Value) -> Result<Step, String> {
                 .into_iter()
                 .map(|v| Ok(json!({ "name": v.name, "changes": changes(v.changes)? })))
                 .collect::<Result<Vec<_>, String>>()?;
-            compare(Value::Array(variants), &a.stats)
+            // An empty name is the one in use, as leaving it out is.
+            let rotation = a.rotation.filter(|r| !r.trim().is_empty());
+            compare(Value::Array(variants), &a.stats).maybe("name", rotation)
         }
         "skill_rotation" => {
             let a: RotationAsk = take(input)?;
@@ -852,7 +860,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "compare_changes",
-            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (level or attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. On the build as it is now (the first one), it says which limited runes the character has too many of already: tell the player before anything else. Use it before recommending any change. A few seconds a variant.",
+            "Works out what changes would do to the character, without making them: damage, life, energy shield and effective HP (TotalEHP), now and with each variant, and the skill rotation's damage. not_allowed says what a variant has that the game doesn't allow (level or attributes too low, too many of a limited rune, a permanent rune taken out): never recommend it as it is. On the build as it is now (the first one), it says which limited runes the character has too many of already: tell the player before anything else. Use it before recommending any change. A few seconds a variant. To judge gear for bosses and for maps, call it once with each rotation.",
             object(
                 json!({
                     "variants": {
@@ -860,6 +868,7 @@ pub fn tools() -> Vec<Tool> {
                         "description": "One to six ideas to try, each worked out by itself against the build as it is.",
                         "items": object(json!({ "name": text("A short name for it."), "changes": change_list }), &["name", "changes"]),
                     },
+                    "rotation": text("Which of the build's own rotations to work out, by its name as build_part's rotations has it (left out: the one in use). It doesn't change which one is in use, so never ask the player to switch for a comparison."),
                     "stats": texts("More numbers to compare, by Path of Building's names: FireResist, ColdResist, LightningResist, ChaosResist, Mana, Spirit, PoisonDPS, MaxLife... Damage and survival are always there."),
                 }),
                 &["variants"],
@@ -1080,6 +1089,7 @@ mod tests {
             "build_part" => json!({ "part": "passives", "words": "poison" }),
             "compare_changes" => json!({
                 "variants": [{ "name": "a", "changes": [{ "kind": "alloc", "node": 7 }] }],
+                "rotation": "Mapping",
                 "stats": ["FireResist"],
             }),
             "skill_rotation" => {
@@ -1209,6 +1219,29 @@ mod tests {
         assert!(step("make_item", &json!({ "want": ["life"] })).is_err());
         let seven = json!({ "base": "Gold Ring", "want": ["life", "life", "life", "life", "life", "life", "life"] });
         assert!(step("make_item", &seven).is_err());
+    }
+
+    /// Gear compared on a rotation other than the one in use (issue 412).
+    #[test]
+    fn changes_are_compared_on_the_rotation_named() {
+        let args = |rotation: Value| {
+            let mut input = json!({ "variants": [{ "name": "a", "changes": [{ "kind": "alloc", "node": 7 }] }] });
+            input["rotation"] = rotation;
+            match step("compare_changes", &input).unwrap() {
+                Step::Run(run) => run.args,
+                other => panic!("{other:?}"),
+            }
+        };
+        let named = args(json!("Mapping"));
+        let at = named.iter().position(|a| a.contains("--name"));
+        assert!(
+            named[at.expect("the rotation's name")..]
+                .join(" ")
+                .contains("Mapping")
+        );
+        for in_use in [json!(""), Value::Null] {
+            assert!(!args(in_use).iter().any(|a| a.contains("--name")));
+        }
     }
 
     /// A proposal is held to the game's rules before anyone sees it: the
