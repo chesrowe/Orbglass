@@ -78,6 +78,9 @@ pub struct Config {
     pub skill_flash: bool,
     /// The places on the skill bar that don't flash (`skill_flash::NAMES`).
     pub skill_flash_skip: Vec<String>,
+    /// Whether the skills that are ready sit on the character's own life bar
+    /// (`life_bar`) rather than popping up at the cursor (Ches, 2026-12-29).
+    pub skill_flash_life_bar: bool,
     /// How long a popup stays before it fades, in seconds. Using the skill
     /// takes it down sooner.
     pub skill_flash_seconds: u32,
@@ -364,6 +367,7 @@ impl Default for Config {
             boss_timer_hotkey: String::new(),
             skill_flash: false,
             skill_flash_skip: Vec::new(),
+            skill_flash_life_bar: true,
             skill_flash_seconds: 4,
             skill_flash_x: SKILL_FLASH_AT,
             skill_flash_y: SKILL_FLASH_AT,
@@ -633,15 +637,19 @@ const KEYS: &[(&str, &str)] = &[
     ),
     (
         "skill_flash",
-        "shows a skill at the cursor when its cooldown ends, by the skill bar on the screen (true/false)",
+        "shows which skills are ready to use, by the skill bar on the screen (true/false)",
     ),
     (
         "skill_flash_skip",
         "skills that don't show, by their place on the bar (click them in Settings > In game)",
     ),
     (
+        "skill_flash_life_bar",
+        "true: on the character's life bar while they are ready; false: at the cursor when a cooldown ends",
+    ),
+    (
         "skill_flash_seconds",
-        "how long a skill shows, in seconds; using it takes it away sooner",
+        "at the cursor: how long a skill shows, in seconds; using it takes it away sooner",
     ),
     (
         "skill_flash_x",
@@ -1406,6 +1414,7 @@ mod tests {
             boss_timer_hotkey: "Ctrl+F12".into(),
             skill_flash: true,
             skill_flash_skip: vec!["top 1".into()],
+            skill_flash_life_bar: false,
             skill_flash_seconds: 5,
             skill_flash_x: -80,
             skill_flash_y: 120,

@@ -16,7 +16,7 @@ your copy's file is called) in its place.
   - [The price panel](#the-price-panel)
   - [How a price is worked out](#how-a-price-is-worked-out)
   - [The menu button and window hotkeys](#the-menu-button-and-window-hotkeys)
-  - [Skills that flash when they are ready](#skills-that-flash-when-they-are-ready)
+  - [Skills that are ready to use](#skills-that-are-ready-to-use)
   - [Market at a glance](#market-at-a-glance)
   - [My shop](#my-shop)
   - [Flips](#flips)
@@ -517,27 +517,36 @@ covered, the note has **Copy with names** for that one picture; the next one
 has them covered again. Words you wrote yourself, such as a build's notes, are
 only covered where they hold one of those names, so look before you send.
 
-### Skills that flash when they are ready
+### Skills that are ready to use
 
-Settings > In game, "Show a skill at the cursor when its cooldown ends (new)"
-(`skill_flash`, off to start with; new, and still being tested). When a skill
-comes off cooldown, its icon pops up beside your cursor, so you needn't look
-down at the skill bar. It fades after a few seconds, or goes at once when you
-use the skill. Clicks go through it.
+Settings > In game, "Show which skills are ready to use (new)"
+(`skill_flash`, off to start with; new, and still being tested) shows your
+skills where you look in a fight anyway, so you needn't look down at the skill
+bar. Clicks go through them. There are two ways (`skill_flash_life_bar`):
 
-- **How long:** four seconds, or what you set in the same place
-  (`skill_flash_seconds`).
-- **Where:** two sliders put it farther to the right, down, to the left or up
-  (`skill_flash_x`, `skill_flash_y`), for a big cursor, say. While you move
-  them, an example shows beside your real cursor.
+- **On your character's life bar** (the usual one): a small icon for each skill,
+  sitting on the small life and mana bar over your character for as long as the
+  skill is ready. It goes when you use the skill, and comes back with a short
+  glow. Each skill keeps its own place. The icons go along with the bar, and
+  hide while a menu or a tooltip covers it. They need that bar turned on in the
+  game's own options.
+- **At the cursor:** a skill's icon pops up beside your cursor when its cooldown
+  ends, and fades after four seconds (`skill_flash_seconds`), or goes at once
+  when you use the skill. Two sliders put it farther to the right, down, to the
+  left or up (`skill_flash_x`, `skill_flash_y`), for a big cursor, say. While
+  you move them, an example shows beside your real cursor.
+
+More about both:
+
 - **Which skills:** all of them, until you click some off in the same place.
   They are shown there as on your skill bar, once the app has seen it in the game
-  for a few seconds.
-- **Traps and other skills with several uses** flash once every use is back.
+  for a few seconds. A skill without a cooldown is always ready, so you may want
+  it off on the life bar.
+- **Traps and other skills with several uses** show once every use is back.
 - **How it knows:** ten times a second the app looks at the skill bar at the
   bottom right of the screen, where the game uncovers an icon clockwise as its
-  cooldown runs. A skill that is only dark (out of mana, for one) doesn't
-  flash. The first time it sees a skill it has to learn how it looks when
+  cooldown runs. A skill that is only dark (out of mana, for one) isn't
+  told of. The first time it sees a skill it has to learn how it looks when
   ready, which takes about a second of it not being on cooldown.
 - **The icon** is the game's own, from its files, so it looks right with HDR on.
   Until the app has read those (a few seconds, the first time it sees your
@@ -545,7 +554,8 @@ use the skill. Clicks go through it.
 - **In stealth** the game shows some skills with another icon and holds their
   cooldowns still; a cooldown is followed through that.
 - For trying it on pictures: `poe2-pricer skill-flash --pictures FOLDER
-  --height 2160` prints what it makes of a row of them, as JSON.
+  --height 2160` prints what it makes of a row of them, as JSON; with
+  `--life-bar`, where the life bar is in pictures of the middle of the screen.
 - It knows the mouse and keyboard skill bar, not a controller's, and needs the
   game Windowed or Windowed Fullscreen.
 
@@ -2856,9 +2866,10 @@ key (`alert_move_pct: invalid type …`).
 | `boss_timer_x`, `boss_timer_y` | `16`, `280` | Where it is; drag it to move it |
 | `boss_timer_auto` | `false` | Start and stop the boss timer by the boss's health bar on the screen |
 | `boss_timer_hotkey` | `""` | The key that starts and stops the boss timer, taken only while the game or one of the app's windows is in front; empty = none |
-| `skill_flash` | `false` | Flash a skill at the cursor when its cooldown ends, by the skill bar on the screen |
-| `skill_flash_skip` | `[]` | Skills that don't flash, by their place on the bar (`top 1` to `top 3`, `lower 1` to `lower 5`); click them in Settings > In game |
-| `skill_flash_seconds` | `4` | How long a skill shows before it fades, 1 to 15 seconds; using it takes it away sooner |
+| `skill_flash` | `false` | Show which skills are ready to use, by the skill bar on the screen |
+| `skill_flash_life_bar` | `true` | On your character's life bar while they are ready; `false`: at the cursor when a cooldown ends |
+| `skill_flash_skip` | `[]` | Skills that don't show, by their place on the bar (`top 1` to `top 3`, `lower 1` to `lower 5`); click them in Settings > In game |
+| `skill_flash_seconds` | `4` | At the cursor: how long a skill shows before it fades, 1 to 15 seconds; using it takes it away sooner |
 | `skill_flash_x`, `skill_flash_y` | `49` | Where it shows, from the cursor's tip: to the right and down; negative: to the left and up |
 | `rune_page` | `false` | Show each reward's price beside the game's Runeshape Combinations page, by looking for the page on the screen |
 | `menu_button` | `true` | Show the menu button, which opens the app's windows |

@@ -722,46 +722,64 @@ pub enum Popup {
     Down,
 }
 
-/// Which skills' popups may be up: from the end of a cooldown until the
-/// skill is used (Ches, 2026-12-28). They fade after a few seconds anyway,
-/// which is up to whoever draws them.
+/// What a row of looks makes of each skill: whether its popup may be up, from
+/// the end of a cooldown until the skill is used (Ches, 2026-12-28; it fades
+/// after a few seconds anyway, which is up to whoever draws it), and whether
+/// it is ready at all, for the life bar.
 #[derive(Debug, Default)]
 pub struct Popups {
     up: [Option<Doubts>; SLOTS],
+    ready: [Option<Doubts>; SLOTS],
 }
 
-/// How many looks in a row said that a popup's skill isn't ready any more.
+/// How many looks in a row said that a skill isn't ready any more.
 #[derive(Debug, Default)]
 struct Doubts {
     cooling: u32,
     missing: u32,
 }
 
+impl Doubts {
+    /// Whether the skill was used, or is out of sight, by one more look.
+    fn gone(&mut self, seen: Seen) -> bool {
+        match seen {
+            Seen::Cooling => self.cooling += 1,
+            Seen::Nothing => self.missing += 1,
+            // Dimmed (out of mana, or in the middle of another skill)
+            // isn't used.
+            Seen::Ready | Seen::Waiting | Seen::JustReady => *self = Doubts::default(),
+        }
+        // Twice, as one look can fall on a spell's shadow. Out of sight
+        // for two seconds: other weapons, or a loading screen.
+        self.cooling >= 2 || self.missing >= 2 * LOOKS_A_SECOND
+    }
+}
+
 impl Popups {
     /// A look at the bar at `LOOKS_A_SECOND`; what changes with it.
     pub fn look(&mut self, seen: &[Seen; SLOTS]) -> [Option<Popup>; SLOTS] {
         std::array::from_fn(|i| {
+            let ready = &mut self.ready[i];
+            if matches!(seen[i], Seen::Ready | Seen::JustReady) {
+                *ready = Some(Doubts::default());
+            } else if ready.as_mut().is_some_and(|r| r.gone(seen[i])) {
+                *ready = None;
+            }
             let up = &mut self.up[i];
             if seen[i] == Seen::JustReady {
                 *up = Some(Doubts::default());
                 return Some(Popup::Up);
             }
-            let doubts = up.as_mut()?;
-            match seen[i] {
-                Seen::Cooling => doubts.cooling += 1,
-                Seen::Nothing => doubts.missing += 1,
-                // Dimmed (out of mana, or in the middle of another skill)
-                // isn't used.
-                Seen::Ready | Seen::Waiting | Seen::JustReady => *doubts = Doubts::default(),
-            }
-            // Twice, as one look can fall on a spell's shadow. Out of sight
-            // for two seconds: other weapons, or a loading screen.
-            let gone = doubts.cooling >= 2 || doubts.missing >= 2 * LOOKS_A_SECOND;
-            gone.then(|| {
+            up.as_mut()?.gone(seen[i]).then(|| {
                 *up = None;
                 Popup::Down
             })
         })
+    }
+
+    /// Which skills are ready, by the looks so far.
+    pub fn ready(&self) -> [bool; SLOTS] {
+        std::array::from_fn(|i| self.ready[i].is_some())
     }
 }
 
@@ -1092,6 +1110,23 @@ mod tests {
         );
         assert!(game.slot4(8, |_, _| 0.56).is_empty());
         assert_eq!(game.ready(10), [0]);
+    }
+
+    #[test]
+    fn a_skill_is_ready_from_the_first_look_until_it_is_used() {
+        let mut popups = Popups::default();
+        let mut look = |now: Seen| {
+            popups.look(&[now; SLOTS]);
+            popups.ready()[2]
+        };
+        assert!(!look(Seen::Nothing) && !look(Seen::Waiting));
+        // No cooldown seen before: it is there to be used all the same.
+        assert!(look(Seen::Ready));
+        assert!(look(Seen::Waiting) && look(Seen::Cooling), "one look");
+        assert!(!look(Seen::Cooling));
+        // Dimmed for want of mana doesn't make it ready.
+        assert!(!look(Seen::Waiting));
+        assert!(look(Seen::JustReady));
     }
 
     #[test]

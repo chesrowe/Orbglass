@@ -40,6 +40,7 @@ pub mod item;
 pub mod item_rules;
 pub mod items;
 pub mod kalguuran;
+pub mod life_bar;
 pub mod links;
 pub mod live;
 pub mod long_search;
