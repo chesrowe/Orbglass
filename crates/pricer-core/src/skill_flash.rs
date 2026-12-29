@@ -50,15 +50,20 @@ pub const NAMES: [&str; SLOTS] = [
 // Where the icons are, as parts of the screen's *height*: the game sizes its
 // interface by that, and keeps this bar at the right side (`boss_watch` has
 // the same finding for the rest of it).
+//
+// Measured in the game itself, on Ches's 3840x2160 screen (2026-12-28), to
+// the pixel. The first numbers came from videos and were some 24 pixels too
+// far right and 17 too low there: each spot had a strip of the icon's frame
+// in it, which no cooldown darkens, so no hand was ever seen going round.
 
 /// An icon's side, its frame left out.
-const SIDE: f64 = 0.0378;
+const SIDE: f64 = 0.0400;
 /// From one icon to the next.
-const STEP: f64 = 0.0476;
+const STEP: f64 = 0.0475;
 /// The lower row's first icon, from the screen's right side.
-const FROM_RIGHT: f64 = 0.4394;
+const FROM_RIGHT: f64 = 0.4509;
 /// The top of each row.
-const ROWS: [f64; 2] = [0.8915, 0.9525];
+const ROWS: [f64; 2] = [0.8838, 0.9440];
 
 /// Where slot `i` is in the lower row's columns, and its row.
 fn place(i: usize) -> (usize, usize) {
@@ -141,9 +146,35 @@ fn turn(x: usize, y: usize) -> f64 {
 /// a long cooldown that would be a second too soon.
 const LAST: f64 = 15.0 / 16.0;
 
-/// One icon as it was seen: how light each of its squares is.
+/// A skill's picture, by how light each of its squares is: what it is known
+/// by, on the bar and in the game's own files ([`Face::among`]).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Icon([f32; GRID * GRID]);
+pub struct Face([f32; GRID * GRID]);
+
+/// One icon as it was seen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Icon {
+    face: Face,
+    /// The same in red, green and blue: what a cooldown is told by.
+    colours: [[f32; 3]; GRID * GRID],
+    /// Whether a colour of a square is as bright as a picture can have it.
+    ///
+    /// With HDR on, the game draws brighter than an ordinary picture of the
+    /// screen can say, and Windows cuts all of that off at 255: 10 to 41% of
+    /// a ready icon's pixels on Ches's screen (2026-12-28). A layer that
+    /// takes a quarter of the light leaves such a spot at 255 still, so a
+    /// trap lacking a use would look ready. The other colours of the same
+    /// square mostly still tell (a yellow has little blue), so only the one
+    /// that is cut off is left out ([`Icon::beside`]).
+    full: [[bool; 3]; GRID * GRID],
+}
+
+/// A colour this bright may have been cut off.
+const FULL: u8 = 250;
+
+/// The fewest colours of squares a part of the face is judged by. With
+/// fewer left (a skill that is white there), the cut off ones count too.
+const ENOUGH: usize = 6;
 
 /// Under this an icon's picture has next to nothing on it: an empty slot,
 /// or a black screen.
@@ -163,26 +194,100 @@ impl Icon {
         if w < GRID / 2 || left + w > width || (top + h) * width * 4 > rgba.len() {
             return None;
         }
-        let mut squares = [0.0; GRID * GRID];
-        for (i, square) in squares.iter_mut().enumerate() {
+        let mut icon = Icon {
+            face: Face([0.0; GRID * GRID]),
+            colours: [[0.0; 3]; GRID * GRID],
+            full: [[false; 3]; GRID * GRID],
+        };
+        for i in 0..GRID * GRID {
             // Every pixel the square covers, and at least one: on a small
             // screen an icon has hardly more pixels than squares.
             let span = |n: usize, size: usize| {
                 let from = n * size / GRID;
                 from..((n + 1) * size / GRID).max(from + 1)
             };
-            let (mut sum, mut pixels) = (0.0, 0.0);
+            let (mut sums, mut full, mut pixels) = ([0.0; 3], [0.0; 3], 0.0);
             for y in span(i / GRID, h) {
                 for x in span(i % GRID, w) {
                     let p = ((top + y) * width + left + x) * 4;
-                    let [r, g, b] = [rgba[p], rgba[p + 1], rgba[p + 2]].map(f32::from);
-                    sum += 0.3 * r + 0.59 * g + 0.11 * b;
+                    for c in 0..3 {
+                        sums[c] += f32::from(rgba[p + c]);
+                        full[c] += f32::from(rgba[p + c] >= FULL);
+                    }
                     pixels += 1.0;
                 }
             }
-            *square = sum / pixels;
+            let [r, g, b] = sums.map(|sum| sum / pixels);
+            icon.colours[i] = [r, g, b];
+            icon.face.0[i] = 0.3 * r + 0.59 * g + 0.11 * b;
+            // One pixel in ten moves the square's average too little to
+            // matter.
+            icon.full[i] = full.map(|n| n > 0.1 * pixels);
         }
-        Some(Icon(squares))
+        Some(icon)
+    }
+
+    /// The skill's picture, to know it by.
+    pub fn face(&self) -> &Face {
+        &self.face
+    }
+
+    /// How light it is beside `look`, the same skill's icon when ready: each
+    /// part of the clock's face, and the very last bit before 12 o'clock.
+    fn beside(&self, look: &Icon) -> Light {
+        // Now and when ready, of the squares `of` picks: those not cut off
+        // when ready ([`Icon::full`]), and all of them.
+        let compare = |of: &dyn Fn(usize) -> bool| {
+            let (mut told, mut all) = ((0.0, 0.0, 0), (0.0, 0.0, 0));
+            for i in (0..GRID * GRID).filter(|i| of(*i)) {
+                for c in 0..3 {
+                    let (now, ready) = (self.colours[i][c], look.colours[i][c]);
+                    let add = |sums: &mut (f32, f32, usize)| {
+                        *sums = (sums.0 + now, sums.1 + ready, sums.2 + 1);
+                    };
+                    add(&mut all);
+                    if !look.full[i][c] {
+                        add(&mut told);
+                    }
+                }
+            }
+            let (now, ready, n) = if told.2 >= ENOUGH { told } else { all };
+            // Where the picture itself is black, nothing can be told.
+            if n == 0 || ready / (n as f32) < LEAST_LIGHT {
+                1.0
+            } else {
+                now / ready
+            }
+        };
+        let part = |i: usize| part(i % GRID, i / GRID);
+        Light {
+            parts: std::array::from_fn(|p| compare(&|i| part(i) == Some(p))),
+            last: compare(&|i| part(i).is_some() && turn(i % GRID, i / GRID) >= LAST),
+        }
+    }
+}
+
+/// How alike a picture of the game's files must be to the one on the bar to
+/// be its skill's, and how much more than the next best. The right one was
+/// at 0.93 on Ches's screen, HDR and all (2026-12-28).
+const KNOWN: f32 = 0.7;
+const CLEARLY: f32 = 0.05;
+/// Two of the game's files this alike are the same picture.
+const SAME_PICTURE: f32 = 0.95;
+
+impl Face {
+    /// The one of `known` that is this picture, if one clearly is.
+    pub fn among<'a, T>(&self, known: &'a [(T, Face)]) -> Option<&'a T> {
+        let scored = || known.iter().map(|k| (self.alike(&k.1), k));
+        let by_score = |a: &(f32, _), b: &(f32, _)| a.0.total_cmp(&b.0);
+        let (best, found) = scored().max_by(by_score)?;
+        // The game has some pictures twice, under two names. Either will do:
+        // only another picture as near makes this a guess.
+        let next = scored()
+            .filter(|(_, other)| other.1.alike(&found.1) < SAME_PICTURE)
+            .map(|(score, _)| score)
+            .fold(-1.0, f32::max);
+        (best >= KNOWN && best - next >= CLEARLY).then_some(&found.0)
     }
 
     /// Every square of the skill's picture: its place, its part of the
@@ -210,7 +315,12 @@ impl Icon {
 
     /// Whether both are the same picture, however light or dark each part of
     /// the clock's face is: within a part, the same squares stand out.
-    fn like(&self, other: &Icon) -> bool {
+    pub fn like(&self, other: &Face) -> bool {
+        self.alike(other) > ALIKE
+    }
+
+    /// From -1 to 1, as [`ALIKE`] says.
+    fn alike(&self, other: &Face) -> f32 {
         let (mine, theirs) = (self.parts(), other.parts());
         let (mut both, mut a2, mut b2) = (0.0, 0.0, 0.0);
         for ((_, part, a), (_, _, b)) in self.squares().zip(other.squares()) {
@@ -220,35 +330,8 @@ impl Icon {
             a2 += a * a;
             b2 += b * b;
         }
-        both > ALIKE * (a2 * b2).sqrt()
-    }
-
-    /// How light it is beside `look`, the same skill's icon when ready: each
-    /// part of the clock's face, and the very last bit before 12 o'clock.
-    fn beside(&self, look: &Icon) -> Light {
-        let (now, ready) = (self.parts(), look.parts());
-        let mut parts = [1.0; PARTS];
-        for (i, light) in parts.iter_mut().enumerate() {
-            // Where the picture itself is black, nothing can be told.
-            if ready[i] >= LEAST_LIGHT {
-                *light = now[i] / ready[i];
-            }
-        }
-        let last = |icon: &Icon| -> f32 {
-            icon.squares()
-                .filter(|(i, ..)| turn(i % GRID, i / GRID) >= LAST)
-                .map(|(.., v)| v)
-                .sum()
-        };
-        let whole = last(look);
-        Light {
-            parts,
-            last: if whole >= LEAST_LIGHT {
-                last(self) / whole
-            } else {
-                1.0
-            },
-        }
+        // A picture of one flat colour is like no other.
+        both / (a2 * b2).sqrt().max(f32::EPSILON)
     }
 }
 
@@ -340,21 +423,23 @@ pub enum Seen {
 
 impl Slot {
     fn see(&mut self, at: Instant, icon: Option<Icon>) -> Seen {
-        let Some(icon) = icon.filter(|i| !i.is_empty()) else {
+        let Some(icon) = icon.filter(|i| !i.face.is_empty()) else {
             self.still = None;
             return Seen::Nothing;
         };
         let since = match &self.still {
             // Compared with the first of them, not the last: a slow change
             // is a change too.
-            Some((first, since)) if icon.like(first) && icon.beside(first).steady() => *since,
+            Some((first, since)) if icon.face.like(&first.face) && icon.beside(first).steady() => {
+                *since
+            }
             _ => {
                 self.still = Some((icon.clone(), at));
                 at
             }
         };
         let settled = at.saturating_duration_since(since) >= SETTLED;
-        let Some(look) = self.looks.iter_mut().find(|l| icon.like(&l.icon)) else {
+        let Some(look) = self.looks.iter_mut().find(|l| icon.face.like(&l.icon.face)) else {
             if settled {
                 if self.looks.len() == LOOKS {
                     // The one longest out of sight makes room.
@@ -613,6 +698,22 @@ mod tests {
     }
 
     #[test]
+    fn a_skill_is_known_by_the_games_own_picture() {
+        let icon = |skill, light: f64| {
+            let (width, rgba) = bar(H, |i, _| (i == 4).then_some((skill, light)));
+            Icon::of(icon_spot(4, H), width, &rgba).unwrap()
+        };
+        let known: Vec<(u32, Face)> = (0..30).map(|n| (n, icon(n, 1.0).face)).collect();
+        // Lighter on the screen than in the files, as with HDR.
+        assert_eq!(icon(9, 1.15).face().among(&known), Some(&9));
+        assert_eq!(icon(40, 1.0).face().among(&known), None);
+        // The same picture under two names is still that picture.
+        let twice = [known[9].clone(), (10, known[9].1.clone())];
+        assert!(icon(9, 1.0).face().among(&twice).is_some());
+        assert_eq!(icon(9, 1.0).face().among::<u32>(&[]), None);
+    }
+
+    #[test]
     fn an_empty_bar_and_a_picture_cut_short_show_nothing() {
         let mut game = Game::new(H);
         for _ in 0..20 {
@@ -622,21 +723,67 @@ mod tests {
         assert_eq!(seen, [Seen::Nothing; SLOTS]);
     }
 
-    /// Against Ches's own 4K picture of the bar (2026-12-28), which had its
-    /// first lower icon's left edge at 2891, and rows at 1926 and 2057.
+    /// Measured in the running game on Ches's 3840x2160 screen (2026-12-28):
+    /// the left and top edge of each icon's picture.
     #[test]
     fn the_icons_are_where_the_game_draws_them() {
+        let measured = [
+            (3071, 1909),
+            (3174, 1909),
+            (3276, 1909),
+            (2866, 2039),
+            (2969, 2039),
+            (3071, 2039),
+            (3174, 2039),
+            (3276, 2039),
+        ];
         let bar = bar_spot(3840, 2160);
-        let at = |i| {
+        for (i, (left, top)) in measured.into_iter().enumerate() {
             let s = icon_spot(i, 2160);
-            (bar.x + s.x, bar.y + s.y)
-        };
-        let near = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs() <= 2 && (a.1 - b.1).abs() <= 2;
-        assert!(near(at(3), (2891, 2057)), "{:?}", at(3));
-        assert!(near(at(7), (3302, 2057)), "{:?}", at(7));
-        assert!(near(at(0), (3096, 1926)), "{:?}", at(0));
+            let at = (bar.x + s.x, bar.y + s.y);
+            assert!(
+                (at.0 - left).abs() <= 1 && (at.1 - top).abs() <= 1,
+                "{}: {at:?}",
+                NAMES[i]
+            );
+            assert!((86..=87).contains(&s.width), "{}", s.width);
+        }
         // On a wider screen it stays at the right side.
         assert_eq!(bar_spot(5120, 2160).x - bar.x, 1280);
+    }
+
+    /// With HDR on, what the game draws brighter than white is cut off at
+    /// 255 in the picture ([`Icon::full`]): under a trap's last layer such a
+    /// spot is as bright as ever.
+    #[test]
+    fn a_picture_cut_off_by_hdr_still_tells_a_cooldown() {
+        // A yellow skill, up to twice as bright as white.
+        let look = |light: &dyn Fn(f64) -> f64| {
+            let spot = icon_spot(4, H);
+            let n = spot.width;
+            let half = f64::from(n) / 2.0;
+            let mut rgba = Vec::new();
+            for i in 0..n * n {
+                let (x, y) = (f64::from(i % n) - half, f64::from(i / n) - half);
+                let turn = (x.atan2(-y) / std::f64::consts::TAU).rem_euclid(1.0);
+                let v = 2.0 * drawn(4, x / half, y / half) * light(turn);
+                rgba.extend([v, 0.9 * v, 0.25 * v, 255.0].map(|v| v.min(255.0) as u8));
+            }
+            Icon::of(Spot { x: 0, y: 0, ..spot }, n as usize, &rgba)
+        };
+        let mut slot = Slot::default();
+        let mut at = Instant::now();
+        let mut told = Vec::new();
+        for n in 0..100 {
+            at += Duration::from_millis(100);
+            // Ready for two seconds, then one use short for seven.
+            let t = (f64::from(n) - 20.0) / 70.0;
+            let covered = |turn: f64| if t < 0.0 { 1.0 } else { hand(turn, t, 0.76) };
+            if slot.see(at, look(&covered)) == Seen::JustReady {
+                told.push(n);
+            }
+        }
+        assert!(told.len() == 1 && (87..=90).contains(&told[0]), "{told:?}");
     }
 
     /// The number, the key and the frame are nobody's; every part of the

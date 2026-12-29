@@ -138,6 +138,16 @@ pub fn use_skill_art(skills: &[crate::game_data::GemArt]) {
     *SKILL_ART.write().unwrap_or_else(|e| e.into_inner()) = Some(map);
 }
 
+/// Every skill's icon, once each: what the skill bar can show. None before
+/// the game's tables are read.
+pub fn all_skill_art() -> Vec<String> {
+    let guard = SKILL_ART.read().unwrap_or_else(|e| e.into_inner());
+    let mut all: Vec<String> = guard.iter().flat_map(|m| m.values().cloned()).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
 /// A skill's picture, by the name a window shows it under (Path of
 /// Building's, mostly): the game's own skill icon, the one its skill bar
 /// and skill menu show (`ActiveSkills`), which every active skill has,

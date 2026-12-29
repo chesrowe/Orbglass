@@ -125,6 +125,10 @@ impl ItemArt {
         if !self.files.as_ref().is_some_and(|f| f.contains(art)) {
             let game_dir = install(&self.game_dir)?;
             let mut wanted = pricer_core::items::index().all_art();
+            // Skills' icons too: each one missing here would have the whole
+            // index opened again for it.
+            let skills = pricer_core::items::all_skill_art();
+            wanted.extend(skills.iter().map(String::as_str));
             wanted.push(art);
             let files = GameFiles::open_for(&game_dir, &wanted)
                 .with_context(|| format!("reading the game's index in {}", game_dir.display()))?;
@@ -145,6 +149,39 @@ impl ItemArt {
         let bytes = files.read(art)?;
         Ok(dds::to_png(&dds::decode(&bytes)?)?)
     }
+}
+
+/// Every skill's icon as the skill bar's pictures are compared with it, by
+/// its art path (`gui/skill_flash.rs`). Takes a few seconds: hundreds of
+/// pictures are read. Empty before the game's tables are read.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn skill_faces(game_dir: &str) -> Result<Vec<(String, pricer_core::skill_flash::Face)>> {
+    use pricer_core::{boss_watch::Spot, skill_flash::Icon};
+    let arts = pricer_core::items::all_skill_art();
+    if arts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let game_dir = install(game_dir)?;
+    let names: Vec<&str> = arts.iter().map(String::as_str).collect();
+    let files = GameFiles::open_for(&game_dir, &names)
+        .with_context(|| format!("reading the game's index in {}", game_dir.display()))?;
+    let face = |art: &str| {
+        let image = dds::decode(&files.read(art).ok()?).ok()?;
+        // The bar shows the whole picture (measured, 2026-12-28).
+        let whole = Spot {
+            x: 0,
+            y: 0,
+            width: image.width as i32,
+            height: image.height as i32,
+        };
+        let icon = Icon::of(whole, image.width as usize, &image.rgba)?;
+        Some(icon.face().clone())
+    };
+    // The odd one that doesn't read is only a skill not known by its picture.
+    Ok(arts
+        .iter()
+        .filter_map(|art| Some((art.clone(), face(art)?)))
+        .collect())
 }
 
 /// The install `game_dir` names, or the Steam install found.

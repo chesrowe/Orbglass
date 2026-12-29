@@ -4,9 +4,10 @@
 //! [`watch`] looks at that bar on the screen, `pricer_core::skill_flash`
 //! says what a look means, and [`SkillFlash::show`] draws the flash. It goes
 //! up once and fades: an icon that stayed would cover the fight. What it
-//! draws is the icon as the bar itself just showed it, so it is the very
-//! picture the player knows, whatever the skill, with no need to find out
-//! which one it is.
+//! draws is the skill's own icon from the game's files, found by comparing
+//! the bar's picture with all of them ([`Known::faces`]). The bar's picture
+//! itself is washed out with HDR on (Ches, 2026-12-28), and only stands in
+//! for a skill not known by its icon.
 //!
 //! Only ordinary pictures of that corner of the screen are taken, with the
 //! game in front, and none is kept but the last look of each icon (in
@@ -18,8 +19,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Rect, Ui, pos2, vec2};
 use pricer_core::Config;
-use pricer_core::skill_flash::{self, LOWER, NAMES, SLOTS, Seen, TOP, Watch};
+use pricer_core::skill_flash::{self, Face, Icon, LOWER, NAMES, SLOTS, Seen, TOP, Watch};
 
+use super::gem_icons;
 use super::win::{self, Window};
 use crate::recap::Picture;
 
@@ -54,16 +56,28 @@ const BESIDE: f32 = 14.0;
 const TITLE: &str = "Orbglass skill ready";
 const GOLD: Color32 = Color32::from_rgb(233, 200, 119);
 
+/// A skill on the bar, to be drawn.
+#[derive(Clone)]
+struct Skill {
+    /// Its icon's path in the game's files, once it's known by that.
+    art: Option<String>,
+    /// The bar as it was, for one that isn't.
+    picture: Picture,
+}
+
 /// What the watching thread and the window share.
 #[derive(Default)]
 struct Known {
     /// The game's window title while the bar is to be looked at.
     watching: Option<String>,
+    game_dir: String,
     skip: [bool; SLOTS],
     /// Skills just ready, not yet on screen.
-    news: Vec<(Picture, Instant)>,
-    /// Each slot's icon as last seen ready, not yet made a texture.
-    pictures: [Option<Picture>; SLOTS],
+    news: Vec<(Skill, Instant)>,
+    /// Each slot's skill as last seen ready, not yet taken by the window.
+    skills: [Option<Skill>; SLOTS],
+    /// Every skill's icon in the game's files, once read.
+    faces: Option<Arc<Vec<(String, Face)>>>,
 }
 
 /// The watching thread's end.
@@ -79,6 +93,7 @@ pub fn watch(tell: Teller) {
     let looks = move || {
         let mut watch = Watch::default();
         let mut kept: [Option<Instant>; SLOTS] = [None; SLOTS];
+        let mut names = Names::default();
         // A slow picture would show in the game; said once, to be found.
         let mut slow = false;
         loop {
@@ -115,10 +130,13 @@ pub fn watch(tell: Teller) {
                 if !(seen == Seen::JustReady || seen == Seen::Ready && old) {
                     continue;
                 }
-                let art = skill_flash::art_spot(skill_flash::icon_spot(i, height));
-                if let Some(picture) = crate::recap::cut_spot(&bar, art) {
+                let spot = skill_flash::icon_spot(i, height);
+                let art = Icon::of(spot, bar.width as usize, &bar.rgba)
+                    .and_then(|icon| names.art_of(icon.face(), &tell));
+                if let Some(picture) = crate::recap::cut_spot(&bar, skill_flash::art_spot(spot)) {
                     kept[i] = Some(at);
-                    tell.tell(i, picture, (seen == Seen::JustReady).then_some(at));
+                    let skill = Skill { art, picture };
+                    tell.tell(i, skill, (seen == Seen::JustReady).then_some(at));
                 }
             }
         }
@@ -131,25 +149,138 @@ pub fn watch(tell: Teller) {
     }
 }
 
+/// Which skill a picture on the bar is, for the watching thread.
+#[derive(Default)]
+struct Names {
+    /// Whether the game's icons are being read, or were.
+    asked: bool,
+    /// Those looked up, each compared with hundreds only once.
+    found: Vec<(Face, Option<String>)>,
+}
+
+impl Names {
+    fn art_of(&mut self, face: &Face, tell: &Teller) -> Option<String> {
+        if let Some((_, art)) = self.found.iter().find(|(f, _)| f.like(face)) {
+            return art.clone();
+        }
+        let (faces, game_dir) = {
+            let k = tell.known.lock().unwrap();
+            (k.faces.clone(), k.game_dir.clone())
+        };
+        let Some(faces) = faces else {
+            // On a thread of its own: it takes seconds, and the bar is to be
+            // watched meanwhile. Not before the game's tables are read, which
+            // name the icons.
+            if !self.asked && !pricer_core::items::all_skill_art().is_empty() {
+                self.asked = true;
+                read_faces(game_dir, tell.clone());
+            }
+            return None;
+        };
+        let art = face.among(&faces).cloned();
+        tracing::debug!(?art, "a skill on the bar");
+        self.found.push((face.clone(), art.clone()));
+        art
+    }
+}
+
+fn read_faces(game_dir: String, tell: Teller) {
+    let read = move || {
+        let started = Instant::now();
+        let faces = crate::icons::skill_faces(&game_dir).unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "skills flash as the screen shows them");
+            Vec::new()
+        });
+        tracing::debug!(icons = faces.len(), took = ?started.elapsed(), "skills' icons read");
+        tell.known.lock().unwrap().faces = Some(Arc::new(faces));
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("skill-icons".into())
+        .spawn(read)
+    {
+        tracing::warn!(error = %e, "skills flash as the screen shows them");
+    }
+}
+
+/// `poe2-pricer skill-flash --pictures FOLDER`: what the watch makes of a row
+/// of pictures (PNG, by name, one each tenth of a second) of the bottom right
+/// corner of a screen `height` pixels high, as JSON. For trying a change on
+/// pictures of the real game without playing.
+pub fn replay(folder: &std::path::Path, height: i32, game_dir: &str) -> anyhow::Result<()> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)?
+        .filter_map(|f| Some(f.ok()?.path()))
+        .filter(|f| f.extension().is_some_and(|e| e == "png"))
+        .collect();
+    files.sort();
+    let faces = crate::icons::skill_faces(game_dir)?;
+    let mut watch = Watch::default();
+    let started = Instant::now();
+    let (mut before, mut changes) = ([Seen::Nothing; SLOTS], Vec::new());
+    let mut skills: Vec<std::collections::BTreeSet<Option<&String>>> =
+        vec![Default::default(); SLOTS];
+    for (n, file) in files.iter().enumerate() {
+        let ([width, high], rgba) =
+            super::textures::png_rgba(&std::fs::read(file)?).map_err(anyhow::Error::msg)?;
+        let corner = Picture {
+            width,
+            height: high,
+            rgba,
+        };
+        let mut spot = skill_flash::bar_spot(width as i32, height);
+        spot.y -= height - high as i32;
+        let Some(bar) = crate::recap::cut_spot(&corner, spot) else {
+            anyhow::bail!("{} is too small for the skill bar", file.display());
+        };
+        let at = started + LOOK_EVERY * n as u32;
+        let seen = watch.see(at, height, bar.width as usize, &bar.rgba);
+        for (i, now) in seen.into_iter().enumerate() {
+            if now != before[i] {
+                let name = file.file_stem().unwrap_or_default().to_string_lossy();
+                changes.push(serde_json::json!([name, NAMES[i], format!("{now:?}")]));
+            }
+            if matches!(now, Seen::Ready | Seen::JustReady)
+                && let Some(icon) = Icon::of(
+                    skill_flash::icon_spot(i, height),
+                    bar.width as usize,
+                    &bar.rgba,
+                )
+            {
+                skills[i].insert(icon.face().among(&faces));
+            }
+        }
+        before = seen;
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "pictures": files.len(),
+            "icons_known": faces.len(),
+            "skills": NAMES.iter().zip(&skills).collect::<Vec<_>>(),
+            "changes": changes,
+        })
+    );
+    Ok(())
+}
+
 impl Teller {
-    /// Slot `i` looks like `picture`; `ready`: since when, if its cooldown
-    /// just ended.
-    fn tell(&self, i: usize, picture: Picture, ready: Option<Instant>) {
+    /// Slot `i` shows `skill`; `ready`: since when, if its cooldown just
+    /// ended.
+    fn tell(&self, i: usize, skill: Skill, ready: Option<Instant>) {
         let mut k = self.known.lock().unwrap();
         if let Some(at) = ready
             && !k.skip[i]
         {
             tracing::debug!(slot = NAMES[i], "a skill is ready");
-            k.news.push((picture.clone(), at));
+            k.news.push((skill.clone(), at));
             self.ctx.request_repaint();
         }
-        k.pictures[i] = Some(picture);
+        k.skills[i] = Some(skill);
     }
 }
 
 /// One flash on screen.
 struct Flash {
-    icon: egui::TextureHandle,
+    icon: Drawn,
     since: Instant,
 }
 
@@ -163,7 +294,31 @@ pub struct SkillFlash {
     /// it as well.
     opened: egui::Pos2,
     /// Each slot's icon, for the Settings.
-    icons: Mutex<[Option<egui::TextureHandle>; SLOTS]>,
+    icons: Mutex<[Option<Drawn>; SLOTS]>,
+}
+
+/// A skill ready to be drawn.
+#[derive(Clone)]
+struct Drawn {
+    art: Option<String>,
+    /// As the bar showed it.
+    seen: egui::TextureHandle,
+}
+
+impl Drawn {
+    fn new(ctx: &egui::Context, name: &str, skill: Skill) -> Drawn {
+        Drawn {
+            seen: texture(ctx, name, &skill.picture),
+            art: skill.art,
+        }
+    }
+
+    /// The game's own icon, once the worker has it out of the game's files.
+    fn icon(&self, ctx: &egui::Context) -> egui::TextureHandle {
+        let art = self.art.as_deref();
+        art.and_then(|art| gem_icons::art_texture(ctx, art))
+            .unwrap_or_else(|| self.seen.clone())
+    }
 }
 
 impl SkillFlash {
@@ -191,6 +346,9 @@ impl SkillFlash {
         if k.watching.as_deref() != wanted {
             k.watching = wanted.map(str::to_owned);
         }
+        if k.game_dir != config.game_dir {
+            k.game_dir.clone_from(&config.game_dir);
+        }
         k.skip = NAMES.map(|name| config.skill_flash_skip.iter().any(|s| s == name));
     }
 
@@ -204,13 +362,20 @@ impl SkillFlash {
 
     /// Called every frame: draws the flashes that are up beside the cursor.
     pub fn show(&mut self, ctx: &egui::Context, over_game: bool) {
+        // Asked for as soon as a skill is seen, so that its icon is there by
+        // the time it flashes.
+        for i in 0..SLOTS {
+            if let Some(drawn) = self.drawn(ctx, i) {
+                _ = drawn.icon(ctx);
+            }
+        }
         let news = std::mem::take(&mut self.tell.known.lock().unwrap().news);
-        for (picture, at) in news {
+        for (skill, at) in news {
             // Not one that waited while no frame was drawn: it would tell of
             // a moment that is gone.
             if at.elapsed().as_secs_f32() < UP_FOR && self.up.len() < MOST {
                 self.up.push(Flash {
-                    icon: texture(ctx, "skill-ready", &picture),
+                    icon: Drawn::new(ctx, "skill-ready", skill),
                     since: Instant::now(),
                 });
             }
@@ -256,7 +421,8 @@ impl SkillFlash {
                         for (i, flash) in up.iter().enumerate() {
                             let left = ui.max_rect().left() + CELL * (i as f32 + 0.5);
                             let middle = pos2(left, ui.max_rect().top() + CELL / 2.0);
-                            paint(ui, middle, &flash.icon, flash.since.elapsed().as_secs_f32());
+                            let icon = flash.icon.icon(ui.ctx());
+                            paint(ui, middle, &icon, flash.since.elapsed().as_secs_f32());
                         }
                     });
                 ui.ctx().pixels_per_point()
@@ -282,12 +448,12 @@ impl SkillFlash {
         ctx.request_repaint();
     }
 
-    /// Slot `i`'s icon as last seen, if it was.
-    fn icon(&self, ctx: &egui::Context, i: usize) -> Option<egui::TextureHandle> {
-        let new = self.tell.known.lock().unwrap().pictures[i].take();
+    /// Slot `i`'s skill as last seen, if one was.
+    fn drawn(&self, ctx: &egui::Context, i: usize) -> Option<Drawn> {
+        let new = self.tell.known.lock().unwrap().skills[i].take();
         let icon = &mut self.icons.lock().unwrap()[i];
-        if let Some(picture) = new {
-            *icon = Some(texture(ctx, NAMES[i], &picture));
+        if let Some(skill) = new {
+            *icon = Some(Drawn::new(ctx, NAMES[i], skill));
         }
         icon.clone()
     }
@@ -365,7 +531,8 @@ pub fn section(ui: &mut Ui, c: &mut Config, flash: &SkillFlash) {
     if !c.skill_flash {
         return;
     }
-    let icons: [_; SLOTS] = std::array::from_fn(|i| flash.icon(ui.ctx(), i));
+    let icons: [_; SLOTS] =
+        std::array::from_fn(|i| flash.drawn(ui.ctx(), i).map(|d| d.icon(ui.ctx())));
     ui.label(if icons.iter().any(Option::is_some) {
         "Click a skill to turn its flash on or off. They are placed as on your skill bar."
     } else {
@@ -444,19 +611,22 @@ mod tests {
             ..Config::default()
         };
         flash.watch_for(&config);
-        let picture = Picture {
-            width: 1,
-            height: 1,
-            rgba: vec![255; 4],
+        let skill = Skill {
+            art: None,
+            picture: Picture {
+                width: 1,
+                height: 1,
+                rgba: vec![255; 4],
+            },
         };
         let told = |i| {
             let tell = flash.teller();
-            tell.tell(i, picture.clone(), Some(Instant::now()));
+            tell.tell(i, skill.clone(), Some(Instant::now()));
             std::mem::take(&mut tell.known.lock().unwrap().news).len()
         };
         assert_eq!(told(TOP), 1);
         assert_eq!(told(TOP + 1), 0, "turned off");
         // Its picture is still kept, to be turned on by.
-        assert!(flash.teller().known.lock().unwrap().pictures[TOP + 1].is_some());
+        assert!(flash.teller().known.lock().unwrap().skills[TOP + 1].is_some());
     }
 }

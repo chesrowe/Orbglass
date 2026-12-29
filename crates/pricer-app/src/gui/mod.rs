@@ -96,6 +96,7 @@ pub use harness::Harness;
 use panel::{Action, Bulk, Content, Failure};
 use placed::*;
 pub use preview::Preview;
+pub use skill_flash::replay as skill_flash_replay;
 pub(crate) use textures::png_rgba;
 use win::Window;
 pub use win::wait_for_exit;
