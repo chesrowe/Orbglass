@@ -749,6 +749,104 @@ mod tests {
         }
     }
 
+    /// The page as a brighter screen gives it: `gain` times the light, cut off
+    /// where a picture's colours end. An HDR screen's pictures come out so.
+    #[cfg(windows)]
+    fn brighter(p: &Picture, gain: f32) -> Picture {
+        let table: Vec<u8> = (0..=255u8)
+            .map(|v| {
+                let v = f32::from(v) / 255.0;
+                let light = if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                };
+                let light = (light * gain).min(1.0);
+                let v = if light <= 0.003_130_8 {
+                    light * 12.92
+                } else {
+                    1.055 * light.powf(1.0 / 2.4) - 0.055
+                };
+                (v * 255.0).round() as u8
+            })
+            .collect();
+        let mut p = p.clone();
+        for pixel in p.rgba.as_chunks_mut::<4>().0 {
+            for v in &mut pixel[..3] {
+                *v = table[usize::from(*v)];
+            }
+        }
+        p
+    }
+
+    /// Every page Ches sent, at every size and brightness: the amounts are
+    /// what Windows loses first ("x" for "1x").
+    #[cfg(windows)]
+    #[test]
+    fn the_runeshape_page_is_read_at_every_brightness() {
+        let pages: [(&str, &[u8], &[&str]); 5] = [
+            (
+                "two",
+                include_bytes!("../../../fixtures/rune_page/two-4k.png"),
+                &["Vorana's Saga", "3x Greater Exalted Orb"],
+            ),
+            (
+                "sagas",
+                include_bytes!("../../../fixtures/rune_page/sagas-4k.png"),
+                &[
+                    "Olroth's Saga",
+                    "Vorana's Saga",
+                    "Uhtred's Saga",
+                    "Medved's Saga",
+                ],
+            ),
+            (
+                "five",
+                include_bytes!("../../../fixtures/rune_page/five-4k.png"),
+                &[
+                    "The Greatwolf's Rune of Willpower",
+                    "The Greatwolf's Rune of Claws",
+                ],
+            ),
+            (
+                "five, the mouse on it",
+                include_bytes!("../../../fixtures/rune_page/five-hover-4k.png"),
+                &[
+                    "The Greatwolf's Rune of Willpower",
+                    "The Greatwolf's Rune of Claws",
+                ],
+            ),
+            // Its "1" was left of the part that was read.
+            (
+                "long",
+                include_bytes!("../../../fixtures/rune_page/long-4k.png"),
+                &["Hedgewitch Assandra's Rune of Wisdom"],
+            ),
+        ];
+        // All of them, not only the first that is wrong.
+        let mut wrong = Vec::new();
+        for (what, png, names) in pages {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let whole = Picture {
+                width,
+                height,
+                rgba,
+            };
+            for gain in [1.0, 1.5, 2.0, 3.0, 4.0] {
+                for by in [1.0, 0.6667, 0.5] {
+                    let high = (2160.0_f32 * by).round() as i32;
+                    let found = rune_page(&brighter(&whole, gain).scaled(by), high);
+                    let read: Option<Vec<_>> = (found.as_ref())
+                        .map(|f| f.iter().filter_map(|r| r.name.as_deref()).collect());
+                    if read.as_deref() != Some(names) {
+                        wrong.push(format!("{what} at {by}, {gain} times the light: {found:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     /// Another panel at the left of the screen isn't it.
     #[cfg(windows)]
     #[test]
