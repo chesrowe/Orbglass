@@ -10,9 +10,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
-use windows::Win32::UI::Shell::{
-    DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass,
-};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumThreadWindows, FindWindowExW, GWL_EXSTYLE, GetClientRect, GetCursorPos,
     GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
@@ -345,8 +343,11 @@ pub fn take_frames_away() {
     unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> windows::core::BOOL {
         // SAFETY: a window of this very thread, as subclassing needs.
         unsafe {
-            if !GetWindowSubclass(hwnd, Some(all_inside), NO_FRAME, None).as_bool()
-                && has_winits_strip(hwnd)
+            // Once done, the strip is gone, so this is done once a window.
+            // (Asking `GetWindowSubclass` instead would keep the program
+            // from starting: the comctl32.dll an exe without a manifest
+            // gets doesn't have it by name, though it has the others.)
+            if has_winits_strip(hwnd)
                 && SetWindowSubclass(hwnd, Some(all_inside), NO_FRAME, 0).as_bool()
             {
                 // Has Windows ask for the window's inside again.
