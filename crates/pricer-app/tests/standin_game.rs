@@ -1175,10 +1175,17 @@ fn the_overlay_against_a_stand_in_game() {
     // Windows shows a new window at a size and place of its own choosing for
     // an instant, before winit gives it its own: measured then (2 times in 40
     // on GitHub), the pointer below went to the middle of that one, beside
-    // the button.
+    // the button. winit gives it its size first and its place after that, so
+    // one with its own size may still be about to move: it has to stay where
+    // it is for a moment too.
     check(
         wait_for(Duration::from_secs(2), || {
-            shown("Orbglass menu button").is_some_and(|(_, b)| b.right - b.left < 200)
+            let Some((_, was)) = shown("Orbglass menu button") else {
+                return false;
+            };
+            std::thread::sleep(Duration::from_millis(100));
+            was.right - was.left < 200
+                && shown("Orbglass menu button").is_some_and(|(_, b)| b == was)
         }),
         "the menu button has its own size".into(),
     );
@@ -1195,7 +1202,11 @@ fn the_overlay_against_a_stand_in_game() {
         std::thread::sleep(Duration::from_millis(100));
         unsafe { SetCursorPos(x, y) }.unwrap();
         let up = wait_for(Duration::from_secs(3), || shown("Orbglass tip").is_some());
-        check(up, "the menu button's tip shows".into());
+        let now = shown("Orbglass menu button").map(|(_, b)| b);
+        check(
+            up,
+            format!("the menu button's tip shows (pointer at {x}, {y}; button {now:?})"),
+        );
         std::thread::sleep(Duration::from_millis(300));
         if let Some((h, t)) = shown("Orbglass tip") {
             check(
