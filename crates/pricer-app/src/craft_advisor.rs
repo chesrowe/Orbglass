@@ -85,6 +85,8 @@ pub struct Craft {
     /// What the first step uses up, by the game's names.
     pub uses: Vec<String>,
     pub cost: f64,
+    /// The first step is done several times: `cost` is each one's.
+    pub repeats: bool,
     /// The average profit over selling the item as it is.
     pub profit: f64,
     /// How often it ends worse off, 0 to 1.
@@ -125,7 +127,10 @@ struct Question {
     pool: Pool,
     costs: Arc<Costs>,
     market: Market,
+    /// What is left of it, in Exalted Orbs, and what went on the item before.
     budget: f64,
+    spent: f64,
+    rates: Rates,
     key: String,
 }
 
@@ -137,7 +142,15 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
     let got = advisor::advise(
         &bench, &q.session, &q.costs, &q.market, q.budget, SEED, stop,
     )?;
-    let sell = got.sell().then(|| words::sell_step(&q.session, got.now));
+    let sell = got.sell().then(|| {
+        // Nothing left that the budget pays for, because of what went before.
+        if got.crafts.is_empty() && got.over_budget > 0 && q.spent > 0.0 {
+            words::spent_step(&q.session, got.now)
+        } else {
+            words::sell_step(&q.session, got.now)
+        }
+    });
+    let say = |exalted: f64| shown(exalted, Some(&q.rates)).to_string();
     let to_price = got.to_price(&q.market).map(|item| {
         let item = advisor::worded(&item, kit);
         (bench.score(&item), item)
@@ -147,16 +160,25 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
         .iter()
         .map(|a| {
             let results = words::outcomes(a, &q.session, &bench, kit, &q.market, got.now);
+            let mut steps = words::steps(
+                &a.first, &q.session, &bench, kit, &q.costs, &results, &q.key,
+            );
+            let again = words::again_step(a, &q.session, &q.market, &say);
+            let mut name = words::short_name(&a.first, &kit.data);
+            let repeats = again.is_some();
+            if repeats {
+                name += ", several times";
+            }
+            steps.extend(again);
             Craft {
-                name: words::short_name(&a.first, &kit.data),
+                name,
                 uses: a.uses.clone(),
                 cost: a.cost,
+                repeats,
                 profit: a.profit,
                 losing: a.losing,
                 spend_most: a.spend_most,
-                steps: words::steps(
-                    &a.first, &q.session, &bench, kit, &q.costs, &results, &q.key,
-                ),
+                steps,
                 results,
             }
         })
@@ -182,6 +204,10 @@ struct Brought {
     own_asked: bool,
     /// Changed since by a result picked in the window: the copy is older.
     by_hand: bool,
+    /// What the steps done on it have cost so far, in Exalted Orbs. The
+    /// budget is for one item altogether: without this every orb of a row of
+    /// them would find it whole again, and the row would never end.
+    spent: f64,
 }
 
 /// An answer being worked out on a thread of its own.
@@ -445,9 +471,27 @@ impl Advisor {
         self.picking = None;
     }
 
+    /// What was done on the item so far, by the steps shown each time it came
+    /// back changed, in Exalted Orbs.
+    pub fn spent(&self) -> f64 {
+        self.item.as_ref().map_or(0.0, |b| b.spent)
+    }
+
+    /// What the step on screen costs: what the player used when the item
+    /// comes back changed. (They may have done something else. The game's
+    /// copy doesn't say, and the step they were told is the best guess.)
+    fn step_cost(&self) -> f64 {
+        self.answer
+            .as_ref()
+            .and_then(|a| a.crafts.get(a.doing(self.shown)?))
+            .map_or(0.0, |c| c.cost)
+    }
+
     /// The player says which result came up, instead of copying the item.
     pub fn got(&mut self, item: CraftItem) {
+        let cost = self.step_cost();
         if let Some(b) = &mut self.item {
+            b.spent += cost;
             b.session = Session::new(item, b.session.base.clone());
             b.own_asked = false;
             b.by_hand = true;
@@ -511,12 +555,9 @@ impl Advisor {
             if let Some(answer) = answer {
                 // The same craft stays open when the order changed under it.
                 let open = self.answer.as_ref().and_then(|a| a.crafts.get(self.shown?));
-                self.shown = open.and_then(|c| {
-                    answer
-                        .crafts
-                        .iter()
-                        .position(|n| n.uses == c.uses && n.name == c.name)
-                });
+                // By what it uses, not its name: whether it is done once or
+                // several times can change with the prices.
+                self.shown = open.and_then(|c| answer.crafts.iter().position(|n| n.uses == c.uses));
                 self.answer = Some(answer);
             }
         }
@@ -535,7 +576,9 @@ impl Advisor {
             pool: b.pool.clone(),
             costs: Arc::clone(&p.costs),
             market: self.market(),
-            budget,
+            budget: (budget - b.spent).max(0.0),
+            spent: b.spent,
+            rates: p.rates.clone(),
             key: key.to_owned(),
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -559,6 +602,7 @@ impl Advisor {
 
     fn open_item(&mut self, kit: &Kit, item: ParsedItem) {
         self.problem = None;
+        let cost = self.step_cost();
         self.shown = None;
         match kit.open(&item) {
             Ok((session, pool)) => {
@@ -572,12 +616,23 @@ impl Advisor {
                 }
                 self.answer = None;
                 self.picking = None;
+                // The one being crafted, by what `Follow` knows it by; a
+                // Craft button can bring any other.
+                let spent = self
+                    .item
+                    .as_ref()
+                    .filter(|b| {
+                        b.session.base.name == session.base.name
+                            && b.session.item.item_level == session.item.item_level
+                    })
+                    .map_or(0.0, |b| b.spent + cost);
                 self.item = Some(Brought {
                     found: item,
                     session,
                     pool,
                     own_asked: false,
                     by_hand: false,
+                    spent,
                 });
                 self.changed();
             }
@@ -733,6 +788,7 @@ impl Advisor {
         let step = |s: &Step| serde_json::json!({"title": s.title, "note": s.note, "cost": s.cost});
         serde_json::json!({
             "budget": self.budget,
+            "spent": self.spent(),
             "problem": self.problem,
             "note": self.note,
             "checks": self.checks(),
@@ -1000,6 +1056,79 @@ pub(crate) mod tests {
         // Put away, any item is the next one.
         a.put_away();
         assert_eq!(a.follow(), Some(Follow::Any));
+    }
+
+    /// "Spend at most" is for the item altogether: each step that brings it
+    /// back takes from it, and with nothing left it says to stop.
+    #[test]
+    fn what_was_used_on_the_item_comes_off_the_budget() {
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        // An orb is 1 Exalted Orb here.
+        a.set_budget("2 exalted".into());
+        settle(&mut a, &kit);
+        a.show(Some(0));
+        assert_eq!(a.spent(), 0.0);
+        a.bring(ring(80, ""));
+        settle(&mut a, &kit);
+        assert_eq!(a.spent(), 0.0, "copied again as it was");
+        // (That closed the steps opened by hand.)
+        a.show(Some(0));
+        a.bring(ring(80, CHAOS));
+        settle(&mut a, &kit);
+        assert_eq!(a.spent(), 1.0);
+        a.show(Some(0));
+        let landed = a.answer.as_ref().unwrap().crafts[0].results[0].landed[0]
+            .item
+            .clone();
+        a.got(landed);
+        settle(&mut a, &kit);
+        assert_eq!(a.spent(), 2.0);
+        let got = a.answer.as_ref().unwrap();
+        assert!(got.crafts.is_empty() && got.over_budget > 0);
+        assert!(got.sell.as_ref().unwrap().note.contains("Spend at most"));
+        // More to spend, and it goes on; another item starts anew.
+        a.set_budget("5 exalted".into());
+        settle(&mut a, &kit);
+        assert!(!a.answer.as_ref().unwrap().crafts.is_empty());
+        a.bring(ring(79, CHAOS));
+        settle(&mut a, &kit);
+        assert_eq!(a.spent(), 0.0);
+    }
+
+    /// A row of Chaos Orbs comes with the step that says where it ends.
+    #[test]
+    fn chaos_orbs_in_a_row_say_where_to_stop() {
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        a.bring(ring(
+            80,
+            "{ Suffix Modifier \"Kill1\" (Tier: 1) }\n+12 Life gained on Kill\n",
+        ));
+        settle(&mut a, &kit);
+        let now = a.answer.as_ref().unwrap().score;
+        a.costs_asked = Some("Iron Ring".into());
+        let costs = Costs::from([("Chaos Orb".to_owned(), 1.0)]);
+        a.costs_answered(Ok((costs, rates())));
+        // The ring it has sells for little, one with the good suffix for a lot.
+        let (market, _) = a
+            .markets
+            .entry("Iron Ring".into())
+            .or_insert_with(|| (Market::default(), Instant::now()));
+        market.learn(now, 1.0);
+        market.learn(now + 6.0, 200.0);
+        settle(&mut a, &kit);
+        let got = a.answer.as_ref().unwrap();
+        let c = &got.crafts[0];
+        assert_eq!(c.name, "Chaos Orb, several times");
+        assert!(c.repeats);
+        let last = c.steps.last().unwrap();
+        assert!(
+            last.title
+                .starts_with("Do it again until it sells for about")
+        );
+        assert!(last.note.contains("Stop after"), "{}", last.note);
+        assert!(got.sell.is_none());
     }
 
     #[test]

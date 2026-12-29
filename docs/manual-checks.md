@@ -934,6 +934,11 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       Augmentation nothing is searched until "Look up the price" is
       pressed; Undo and the same mod again ask nothing more. Needs the
       game's files.
+- [ ] In game: with "What should I do?" open, a Rare item with one bad
+      modifier: when it says to use Chaos Orbs several times, the last step
+      says when to stop, and after each orb and price check key press "used
+      so far" grows and it says to go on or to stop. Not automated: needs a
+      person crafting in game.
 - [ ] In game: with "What should I do?" open, a Rare item with "-1 Prefix
       Modifier allowed" (a Gloam Ring, a Lament Amulet) that is full isn't
       told to use an Exalted Orb. Not automated: needs such an item.
