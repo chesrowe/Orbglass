@@ -28,9 +28,9 @@ use crate::upgrade_watch::{Ask, Held, Looked, held_after_sign_in, keep, kept, lo
 
 /// The note's window. Never shown (it has no title bar): it is how the
 /// window is found.
-const NOTE_TITLE: &str = "Orbglass: an upgrade";
+pub const NOTE_TITLE: &str = "Orbglass: an upgrade";
 /// How wide the note is, in points.
-const NOTE_WIDTH: f32 = 420.0;
+pub const NOTE_WIDTH: f32 = 420.0;
 /// The least pause after a look the trade site's limits had no room for.
 const BUSY_WAIT: Duration = Duration::from_secs(60);
 /// The pause after one the PC had no memory for.
@@ -748,16 +748,6 @@ pub fn note(ui: &mut Ui, u: &mut Upgrades) -> Option<Press> {
     });
     super::travel::note(ui, [f.listing.id.as_str()]);
     u.news.stay(ui);
-    press
-}
-
-/// The note in its own small window at the top of the game's screen.
-pub fn note_window(ctx: &egui::Context, u: &mut Upgrades, game_title: &str) -> Option<Press> {
-    let mut on = u.news.on;
-    let press = super::placed::top_note(ctx, NOTE_TITLE, NOTE_WIDTH, &mut on, game_title, |ui| {
-        note(ui, u)
-    });
-    u.news.on = on;
     press
 }
 

@@ -457,8 +457,11 @@ crates/
                                        the Market's Stash search tab; shop.rs: the Market's My
                                        shop tab (read, then priced an item each half
                                        minute, only while shown); flips.rs: the Market's Flips
-                                       tab and its note; charts.rs: the Market's Price charts tab; news_note.rs: when a background watch's
-                                       note is up (the upgrade watch's too); calcs.rs: the Calcs window; checkup.rs:
+                                       tab and its note; charts.rs: the Market's Price charts tab; game_alerts.rs:
+                                       every alert over the game (flips, upgrades, patch day, new versions):
+                                       when the way is free, where, one at a time; a new alert goes there;
+                                       news_note.rs: how long one waits and stays; new_version.rs: the
+                                       alert that a newer version is out; calcs.rs: the Calcs window; checkup.rs:
                                        the Check-up window; pob_config.rs:
                                        the Configuration window; skills.rs: the Skills
                                        window (gem_icons.rs: gems'

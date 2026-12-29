@@ -280,6 +280,11 @@ fn version(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) {
                 "Looks for a new release on GitHub at start and every 30 minutes, \
                  installs it, and restarts into it once no panel or window is open.",
             );
+        ui.checkbox(&mut s.config.update_alert, "Tell me about new versions")
+            .on_hover_text(
+                "A note at the top of the game's screen, once for each version, only in a town \
+                 or your hideout. It lists what's new, with a button to update.",
+            );
     });
     if let Some((note, url)) = &s.update_note {
         ui.horizontal_wrapped(|ui| {

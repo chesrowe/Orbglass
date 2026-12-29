@@ -1,7 +1,7 @@
 //! When a background watch's note over the game is up: what it has still to
-//! tell, and how long it stays. The upgrade watch and the flip finder each
-//! have one and draw their own words in it; these are the manners they
-//! share.
+//! tell, and how long it stays. Each alert (`super::game_alerts`, which says
+//! when the way is free and where the note goes) has one and draws its own
+//! words in it; these are the manners they share.
 //!
 //! **It keeps out of the way.** News waits until the caller says the way is
 //! `free` (a town or a hideout, and nothing else on screen), since buying
@@ -12,8 +12,6 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Ui};
-
-use super::win::Area;
 
 /// How long a note stays when nobody points at it.
 const NOTE_FOR: Duration = Duration::from_secs(45);
@@ -33,8 +31,6 @@ pub struct NewsNote<P> {
     /// Finds not told of on screen yet, best first.
     waiting: Vec<String>,
     up: Option<Up>,
-    /// The screen the note is on (see `placed::top_note`).
-    pub on: Option<Area>,
     press: Option<P>,
 }
 
@@ -43,7 +39,6 @@ impl<P> Default for NewsNote<P> {
         NewsNote {
             waiting: Vec::new(),
             up: None,
-            on: None,
             press: None,
         }
     }
@@ -105,8 +100,6 @@ impl<P: Copy> NewsNote<P> {
 
     pub fn close(&mut self) {
         self.up = None;
-        // The next note finds the game's screen anew.
-        self.on = None;
     }
 
     pub fn pressed(&mut self, press: Option<P>) {

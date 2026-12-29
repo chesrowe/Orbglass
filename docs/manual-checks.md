@@ -594,6 +594,12 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       pass `--updated-from`) shows only the new release's own notes.
       Partly automated: `scripts/harness/update_notes.json` against the
       stand-in GitHub; the real restart needs a release after this one.
+- [ ] **The new version alert** (2026-12-29): with "Install updates
+      automatically" off and an older release's exe, a note in the hideout
+      says the new version is out; "Update now" downloads it and restarts.
+      With it on and a window left open, the note says it is ready, and
+      "Restart now" starts it. Automated: `scripts/harness/version_note.json`
+      (the note itself), not the download or the restart.
 - [ ] "Update now" in Settings after "Check for updates" finds a newer
       release: it downloads, installs and restarts at once.
 - [x] The updater on the Google Drive copy (`F:\Google Drive\My Drive\`):

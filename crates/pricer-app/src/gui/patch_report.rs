@@ -27,8 +27,8 @@ use crate::patch_report::{Ask, Making};
 use crate::pob_copy::Versions;
 
 /// How the note's window is found; never seen.
-const NOTE_TITLE: &str = "Orbglass: after a patch";
-const NOTE_WIDTH: f32 = 420.0;
+pub const NOTE_TITLE: &str = "Orbglass: after a patch";
+pub const NOTE_WIDTH: f32 = 420.0;
 
 /// Causes the note names; the tab has them all.
 const NOTED: usize = 2;
@@ -360,16 +360,6 @@ pub fn note(ui: &mut Ui, p: &mut PatchDay) -> Option<Press> {
         });
     }
     p.news.stay(ui);
-    press
-}
-
-/// The note in its own small window at the top of the game's screen.
-pub fn note_window(ctx: &egui::Context, p: &mut PatchDay, game_title: &str) -> Option<Press> {
-    let mut on = p.news.on;
-    let press = super::placed::top_note(ctx, NOTE_TITLE, NOTE_WIDTH, &mut on, game_title, |ui| {
-        note(ui, p)
-    });
-    p.news.on = on;
     press
 }
 
