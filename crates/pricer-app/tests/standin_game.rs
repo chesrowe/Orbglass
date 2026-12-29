@@ -1049,7 +1049,7 @@ fn the_overlay_against_a_stand_in_game() {
         while started.elapsed() < lasts {
             let t = started.elapsed().as_secs_f64() / lasts.as_secs_f64();
             draw_bar(game, from + (to - from) * t);
-            up = up.or_else(&flashing);
+            up = up.or_else(flashing);
             std::thread::sleep(Duration::from_millis(30));
         }
         up
