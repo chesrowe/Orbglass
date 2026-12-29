@@ -12,6 +12,10 @@
 //! [`Rest`] says where the icons go: still through a shake, and along with it
 //! on anything more, as icons left behind would belong to nothing.
 //!
+//! A panel at the side of the screen (the inventory, the character) moves the
+//! camera, so that the character stands in the middle of what is left, and
+//! the bar's home with it: [`View`]. [`Camera`] tells which one it is.
+//!
 //! What it is known by is what no other bar near the character has: a life
 //! bar right over a mana bar, in frames of just that size. A monster's, a
 //! minion's and a boss's have no mana bar under them. Colours are only
@@ -50,9 +54,56 @@ const INSIDE: f64 = 3.0 / H;
 /// The farthest it was seen: 206 and 95.
 const REACH: (f64, f64) = (230.0 / H, 110.0 / H);
 
-/// The part of a screen of this size to look for the bar in.
-pub fn search_spot(width: i32, height: i32) -> Spot {
+/// How far a panel at the side moves the bar's home: half the panel's width,
+/// which goes by the screen's height as all of the interface does. Measured
+/// with the inventory open in Ches's screenshot (2026-12-29): 665 pixels.
+const PANEL: f64 = 665.0 / H;
+
+/// What the game leaves of the screen for the world.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// All of it. With a panel at both sides the middle is the same.
+    #[default]
+    Middle,
+    /// A panel is open at the right: the inventory.
+    Left,
+    /// A panel is open at the left. Taken to mirror the one at the right: no
+    /// screenshot of it yet, and the Runeshape page there moves nothing.
+    Right,
+}
+
+impl View {
+    fn others(self) -> [View; 2] {
+        match self {
+            View::Middle => [View::Left, View::Right],
+            View::Left => [View::Middle, View::Right],
+            View::Right => [View::Middle, View::Left],
+        }
+    }
+}
+
+/// Where the bar is in this view while nothing moves it.
+pub fn home(width: i32, height: i32, view: View) -> Spot {
+    let by = (PANEL * f64::from(height)).round() as i32;
     let usual = usual(width, height);
+    Spot {
+        x: match view {
+            View::Middle => usual.x,
+            View::Left => usual.x - by,
+            View::Right => usual.x + by,
+        },
+        ..usual
+    }
+}
+
+/// The part of a screen of this size to look for the bar in, with no panel
+/// open.
+pub fn search_spot(width: i32, height: i32) -> Spot {
+    around(usual(width, height), height)
+}
+
+/// The part of the screen to look for a bar in whose home is there.
+pub fn around(usual: Spot, height: i32) -> Spot {
     let h = f64::from(height);
     let (across, down) = ((REACH.0 * h) as i32, (REACH.1 * h) as i32);
     Spot {
@@ -71,7 +122,7 @@ fn bottom_and_height(height: i32) -> (usize, usize) {
     (bottom, ((HEIGHT * h).round() as usize).max(bottom + 1))
 }
 
-/// Where the bar is while nothing moves it.
+/// Where the bar is while nothing moves it and no panel is open.
 pub fn usual(width: i32, height: i32) -> Spot {
     let h = f64::from(height);
     let wide = (WIDTH * h).round() as i32;
@@ -91,6 +142,12 @@ const LINE: f32 = 0.8;
 /// The bar in a picture of [`search_spot`] on a screen `height` pixels high:
 /// its place in that picture. Of several, the one nearest `near`, the bar's
 /// last place: another player's bar looks the same.
+///
+/// It has to have some mana to be seen. Green over dark ground passes for one
+/// without: a bystander in the hideout, and maps done on the atlas, had the
+/// icons on them in Ches's game (2026-12-29), where no bar was. In four whole
+/// screenshots every such place in the world was one without mana. So a bar
+/// that is out of it has no icons until a little is back.
 pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<Spot> {
     let h = f64::from(height);
     let rows = rgba.len() / 4 / width.max(1);
@@ -109,8 +166,6 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
     let green = |[r, g, b]: [f32; 3]| g > 60.0 && g > 1.25 * r && g > 1.15 * b;
     let blue = |[r, g, b]: [f32; 3]| b > 60.0 && b > 1.25 * g && b > 1.6 * r;
     let mut fits: Vec<(i32, i32)> = Vec::new();
-    // How many of the fits have mana to be seen.
-    let mut full = 0;
     for y in 0..=rows - high {
         for x in 0..=width - wide {
             // Both begin at the left however little of them is left, so only
@@ -123,7 +178,7 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
             }
             let frame = |v: [f32; 3]| light(v) < FRAME * light(life);
             let mana = at(first, y + px(MANA));
-            if !(blue(mana) || frame(mana)) {
+            if !blue(mana) {
                 continue;
             }
             // The left end: frame outside of the colour, on both bars.
@@ -141,15 +196,6 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
             if !(line(y + px(BETWEEN)) && line(y + bottom)) {
                 continue;
             }
-            // Moss over dark ground can pass for a bar out of mana, and did in
-            // recorded play. So such a one counts only while there is none
-            // with mana: then something covers the bar's end, or it is out.
-            if blue(mana) && full == 0 {
-                fits.clear();
-            } else if !blue(mana) && full > 0 {
-                continue;
-            }
-            full += usize::from(blue(mana));
             fits.push((x as i32, y as i32));
         }
     }
@@ -169,6 +215,70 @@ pub fn find(height: i32, width: usize, rgba: &[u8], near: (i32, i32)) -> Option<
         width: wide as i32,
         height: high as i32,
     })
+}
+
+/// How close to its home the bar has to be for another view to be believed:
+/// it shakes by 15 there. Another player's bar in reach of that home is
+/// hardly ever right on it.
+const AT_HOME: f64 = 20.0 / H;
+/// How many looks in a row a bar has to be at another view's home while there
+/// is one in this view too, only not at home: thrown aside in a fight, or
+/// another player's, with one's own gone where a panel sent it.
+const SURE: u8 = 3;
+
+/// Which view the bar is in, from look to look. It looks round one home as
+/// long as the bar is there, and at one of the others as well when it isn't:
+/// a picture of the whole width each time would take far longer.
+#[derive(Debug, Default)]
+pub struct Camera {
+    view: View,
+    /// Which of the other two views is looked at next.
+    other: usize,
+    /// For how many looks a bar was at that one's home.
+    looks: u8,
+}
+
+impl Camera {
+    /// A look for the bar on a screen this big, `last` its place at the last
+    /// one. `see` looks at a part of the screen, for the bar nearest a place
+    /// (both on the screen, as is its answer, the bar's top left corner).
+    pub fn look(
+        &mut self,
+        (width, height): (i32, i32),
+        last: Option<(i32, i32)>,
+        mut see: impl FnMut(Spot, (i32, i32)) -> Option<(i32, i32)>,
+    ) -> Option<(i32, i32)> {
+        let close = ((AT_HOME * f64::from(height)).round() as i32).max(2);
+        let at_home = |at: (i32, i32), view| {
+            let home = home(width, height, view);
+            (at.0 - home.x).abs() <= close && (at.1 - home.y).abs() <= close
+        };
+        let mut see = |view, last: Option<(i32, i32)>| {
+            let home = home(width, height, view);
+            see(around(home, height), last.unwrap_or((home.x, home.y)))
+        };
+        let here = see(self.view, last);
+        if here.is_some_and(|at| at_home(at, self.view)) {
+            self.looks = 0;
+            return here;
+        }
+        let view = self.view.others()[self.other];
+        let there = see(view, None).filter(|at| at_home(*at, view));
+        if there.is_none() {
+            self.looks = 0;
+            self.other = 1 - self.other;
+            return here;
+        }
+        self.looks += 1;
+        if here.is_some() && self.looks < SURE {
+            return here;
+        }
+        *self = Camera {
+            view,
+            ..Camera::default()
+        };
+        there
+    }
 }
 
 /// Moves this small, across and down, leave the icons where they are: the
@@ -347,7 +457,7 @@ mod tests {
         let (width, whole) = picture(LIGHT, 1.0);
         // Rows of the life (44 on) and of the mana (60 on), emptied from some
         // way in.
-        for (life, mana) in [(8, 160), (160, 0), (8, 0)] {
+        for (life, mana) in [(8, 160), (160, 8), (8, 8)] {
             let mut rgba = whole.clone();
             for (rows, left) in [(44..57, life), (60..70, mana)] {
                 for y in rows {
@@ -422,6 +532,92 @@ mod tests {
             assert_eq!(find(2160, width, &rgba, (74, 42)), None);
         }
         assert_eq!(find(2160, 0, &[], (0, 0)), None);
+    }
+
+    const PANEL_OPEN: &[u8] = include_bytes!("../../../fixtures/life_bar/inventory.png");
+    const BYSTANDER: &[u8] = include_bytes!("../../../fixtures/life_bar/bystander.png");
+    const ATLAS: &[u8] = include_bytes!("../../../fixtures/life_bar/atlas.png");
+
+    /// Ches's screenshot with the inventory open: the bar is at that view's
+    /// home, and what the icons sat on instead isn't taken for it.
+    #[test]
+    fn with_the_inventory_open_the_bar_is_found_and_no_bystander() {
+        let left = home(3838, 2158, View::Left);
+        let (width, rgba) = picture(PANEL_OPEN, 1.0);
+        let found = find(2158, width, &rgba, (left.x - 1094, left.y - 680)).unwrap();
+        assert!((found.x + 1094 - left.x).abs() <= 1, "{found:?}");
+        assert!((found.y + 680 - left.y).abs() <= 1, "{found:?}");
+
+        let middle = home(3838, 2158, View::Middle);
+        let (width, rgba) = picture(BYSTANDER, 1.0);
+        let near = (middle.x - 1800, middle.y - 610);
+        assert_eq!(find(2158, width, &rgba, near), None);
+        // Nor a map done, on the atlas, wherever the bar was.
+        let (width, rgba) = picture(ATLAS, 1.0);
+        assert_eq!(find(2160, width, &rgba, (25, 57)), None);
+    }
+
+    /// Bars on a screen, looked for as `gui/skill_flash.rs` does.
+    fn seen(camera: &mut Camera, last: &mut Option<(i32, i32)>, bars: &[(i32, i32)]) -> usize {
+        let mut pictures = 0;
+        *last = camera.look((3840, 2160), *last, |spot, near| {
+            pictures += 1;
+            let inside = |b: &&(i32, i32)| {
+                (spot.x..=spot.x + spot.width - 172).contains(&b.0)
+                    && (spot.y..=spot.y + spot.height - 31).contains(&b.1)
+            };
+            let far = |b: &&(i32, i32)| (b.0 - near.0).abs() + (b.1 - near.1).abs();
+            bars.iter().filter(inside).min_by_key(far).copied()
+        });
+        pictures
+    }
+
+    #[test]
+    fn the_camera_follows_a_panel_opening_at_either_side() {
+        let [middle, left, right] = [View::Middle, View::Left, View::Right].map(|view| {
+            let home = home(3840, 2160, view);
+            (home.x, home.y)
+        });
+        assert_eq!((middle.0, left.0, right.0), (1834, 1169, 2499));
+        let (mut camera, mut last) = (Camera::default(), None);
+        // Home: a single picture a look.
+        assert_eq!(seen(&mut camera, &mut last, &[middle]), 1);
+        for to in [left, middle, right, left, right, middle] {
+            // Sooner than the icons are taken away (250 ms, a look each 40).
+            let looks = (1..=3).find(|_| {
+                seen(&mut camera, &mut last, &[to]);
+                last == Some(to)
+            });
+            assert!(looks.is_some(), "{to:?}");
+            assert_eq!(seen(&mut camera, &mut last, &[to]), 1);
+        }
+        // Thrown aside with the inventory open, as in any fight.
+        seen(&mut camera, &mut last, &[left]);
+        for x in [left.0, left.0 + 60, left.0 + 200, left.0 + 90, left.0] {
+            for _ in 0..3 {
+                seen(&mut camera, &mut last, &[(x, left.1)]);
+            }
+            assert_eq!(last, Some((x, left.1)));
+        }
+        seen(&mut camera, &mut last, &[]);
+        assert_eq!(last, None);
+    }
+
+    #[test]
+    fn another_players_bar_does_not_pass_for_a_panel() {
+        let (mut camera, mut last) = (Camera::default(), None);
+        let own = |x| (1834 + x, 722);
+        seen(&mut camera, &mut last, &[own(0)]);
+        // Standing near the other view's home, or running through it.
+        for x in [1100, 1169, 1240] {
+            seen(&mut camera, &mut last, &[own(90), (x, 722)]);
+            assert_eq!(last, Some(own(90)));
+        }
+        // One left in the middle doesn't hold the icons back for long.
+        for _ in 0..6 {
+            seen(&mut camera, &mut last, &[own(90), (1169, 722)]);
+        }
+        assert_eq!(last, Some((1169, 722)));
     }
 
     #[test]

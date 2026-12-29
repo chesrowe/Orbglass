@@ -1476,7 +1476,11 @@ Its list is a tab of Progress, beside the Road to 100.
       ready skill's icon sits on the bar over the character, goes within a
       quarter second of its use and comes back with a glow. The icons go along
       when the bar is thrown aside in a fight, without shaking, and hide under
-      the Escape menu. The game's frame rate is as before.
+      the Escape menu. With the inventory open they follow the bar to the left
+      at once, and with a panel at the left (the stash, the character) to the
+      right; with both, and with none again, they are back in the middle. None
+      show on the atlas, the passive tree or a loading screen. The game's frame
+      rate is as before.
 - [ ] Skills that flash (2026-12-28): with "At the cursor" picked
       there, stand a few seconds in the hideout: the
       skills show in Settings > In game, each in its place. In a map, each

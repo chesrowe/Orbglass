@@ -54,6 +54,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use pricer_core::life_bar::View;
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, ClientToScreen, CreateCompatibleBitmap,
@@ -490,12 +491,17 @@ fn draw_bar(hwnd: HWND, turn: f64) {
 /// Draws the character's life and mana bar where the game has it, `aside`
 /// pixels to the right of that; `None`: the ground there instead.
 fn draw_life_bar(hwnd: HWND, aside: Option<i32>) {
-    use pricer_core::life_bar::{search_spot, usual};
+    draw_life_bar_in(hwnd, View::Middle, aside);
+}
+
+/// The same where the game has it with a panel open at a side.
+fn draw_life_bar_in(hwnd: HWND, view: View, aside: Option<i32>) {
+    use pricer_core::life_bar::{around, home};
     let mut r = RECT::default();
     // SAFETY: a window of this test's and a valid out-pointer.
     unsafe { GetClientRect(hwnd, &mut r) }.unwrap();
-    let around = search_spot(r.right, r.bottom);
-    let bar = usual(r.right, r.bottom);
+    let bar = home(r.right, r.bottom, view);
+    let around = around(bar, r.bottom);
     let left = bar.x - around.x + aside.unwrap_or(0);
     let top = bar.y - around.y;
     let pixels: Vec<u32> = (0..around.width * around.height)
@@ -1478,6 +1484,29 @@ fn the_overlay_against_a_stand_in_game() {
         at.is_some_and(|(x, _)| (28..=32).contains(&x))
     });
     check(followed, format!("it goes along with the bar: {at:?}"));
+    // The inventory opens and closes: the bar goes left and back with it.
+    let side = |view| {
+        let mut inside = RECT::default();
+        // SAFETY: a window of this test's and a valid out-pointer.
+        unsafe { GetClientRect(game, &mut inside) }.unwrap();
+        let home = |view| pricer_core::life_bar::home(inside.right, inside.bottom, view).x;
+        home(view) - home(View::Middle)
+    };
+    for view in [View::Left, View::Middle] {
+        let mut at = None;
+        let moved = wait_for(Duration::from_secs(3), || {
+            draw_bar(game, 1.0);
+            for other in [View::Left, View::Middle] {
+                draw_life_bar_in(game, other, (other == view).then_some(0));
+            }
+            at = on_bar();
+            at.is_some_and(|(x, _)| (x - side(view)).abs() <= 2)
+        });
+        check(
+            moved,
+            format!("it goes along with a panel ({view:?}): {at:?}"),
+        );
+    }
     // The bar covered, or turned off in the game's options.
     check(
         wait_for(Duration::from_secs(5), || {
