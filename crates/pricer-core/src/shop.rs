@@ -215,7 +215,7 @@ pub struct Worth {
     pub unsure: bool,
     /// The listings compared are of lesser items: worth at least this.
     pub at_least: bool,
-    /// `fair` is what a better one asks right now, for anyone to buy: a
+    /// `fair` is what a better one (or the same item) asks right now, for anyone to buy: a
     /// firm top, however far apart the other prices are.
     #[serde(default)]
     pub capped: bool,

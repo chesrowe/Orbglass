@@ -126,6 +126,9 @@ pub struct Estimate {
     /// one now, so this one is worth no more ([`estimate`] caps `fair` and
     /// `fast` at its price).
     pub capped: bool,
+    /// That one is the very same item, not a better one: this kind has no
+    /// rolls to differ in ([`crate::query::QueryPlan::finds_only_its_like`]).
+    pub same_item: bool,
 }
 
 impl Estimate {
@@ -139,7 +142,12 @@ impl Estimate {
             n => format!("{n} sellers"),
         };
         if self.capped {
-            format!("{sellers}, a better one on sale for {}", self.fair)
+            let one = if self.same_item {
+                "the same item"
+            } else {
+                "a better one"
+            };
+            format!("{sellers}, {one} on sale for {}", self.fair)
         } else {
             sellers
         }
@@ -216,9 +224,14 @@ pub fn estimate(
     });
 
     // An item at least as good as this one that anyone can buy right now
-    // is no bait: its price is the most this one is worth.
+    // is no bait: its price is the most this one is worth. An item without
+    // rolls has nothing to compare, so no listing of it is ever called better
+    // or the same; but each of them *is* the item. (Ches, 2026-12-29: a
+    // Wombgift was "worth 10 ex" with one unsold at 6.81 for a day.)
+    let same_item = facts.plan.is_some_and(|p| p.finds_only_its_like());
     let ceiling = counted.iter().position(|&i| {
-        !facts.relaxed && at_least_as_good_now(&listings[i]) && settled(&listings[i])
+        let l = &listings[i];
+        !facts.relaxed && l.instant && settled(l) && (same_item || at_least_as_good(l))
     });
     let cap = ceiling.map(|p| all[counted[p]]);
 
@@ -314,17 +327,17 @@ pub fn estimate(
         one_price,
         at_least: facts.relaxed,
         capped: fair < median,
+        same_item,
     })
 }
 
-/// Whether a buyer can take this listing right now (instant buyout) and its
-/// rolls are at least the item's over every stat the search used.
-fn at_least_as_good_now(l: &Listing) -> bool {
+/// Whether this listing's rolls are at least the item's over every stat the
+/// search used.
+fn at_least_as_good(l: &Listing) -> bool {
     use crate::versus::Verdict;
-    l.instant
-        && l.versus
-            .as_ref()
-            .is_some_and(|v| matches!(v.verdict, Some(Verdict::Better | Verdict::Same)))
+    l.versus
+        .as_ref()
+        .is_some_and(|v| matches!(v.verdict, Some(Verdict::Better | Verdict::Same)))
 }
 
 /// Whether a listing has been up at least [`FRESH`] (an unknown age hasn't).
@@ -743,6 +756,95 @@ mod tests {
         let e = estimate_all(&mut s, relaxed);
         assert_eq!(e.fair.to_string(), "1 div");
         assert!(!e.capped);
+    }
+
+    /// The plan of a check of this item text.
+    fn plan_of(text: &str) -> crate::query::QueryPlan {
+        let item = crate::parse::parse(text).unwrap();
+        let config = crate::Config::default();
+        crate::query::build(
+            &item,
+            &crate::query::QueryOptions::from_config(&config, None),
+        )
+    }
+
+    const WOMBGIFT: &str = include_str!("../../../fixtures/items/signet_wombgift.txt");
+
+    /// As Ches saw it (2026-12-29): a Signet Wombgift "worth 10 ex" with two
+    /// on instant buyout for 6.81, one of them up for a day. A Wombgift has
+    /// no rolls, so those are the very same item, and still unsold.
+    #[test]
+    fn the_same_item_unsold_for_less_caps_the_price() {
+        let plan = plan_of(WOMBGIFT);
+        let facts = SearchFacts {
+            plan: Some(&plan),
+            ..SearchFacts::default()
+        };
+        let prices = [6.81, 6.81, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 11.0, 12.0];
+        // The cheap two listed at `cheap`, on instant buyout or not; the
+        // rest a day ago.
+        let check = |cheap: &str, instant: bool, facts: SearchFacts| {
+            let l: Vec<String> = prices
+                .iter()
+                .enumerate()
+                .map(|(i, &p)| {
+                    let (at, fee) = if i < 2 {
+                        (cheap, instant)
+                    } else {
+                        ("2026-12-09T20:00:00Z", true)
+                    };
+                    offer(&format!("s{i}"), (p, "exalted"), at, fee, ONLINE)
+                })
+                .collect();
+            sum_up(&l, facts).estimate.unwrap()
+        };
+        let day = "2026-12-09T20:00:00Z";
+        let e = check(day, true, facts);
+        assert_eq!(
+            (e.fast.to_string(), e.fair.to_string()),
+            ("6.81 ex".to_owned(), "6.81 ex".to_owned()),
+            "nobody pays 10 for what is on sale for 6.81"
+        );
+        assert!(e.capped);
+        assert_eq!(e.basis(), "10 sellers, the same item on sale for 6.81 ex");
+
+        // Only just listed: maybe a bargain about to go. In person: the
+        // seller may never answer. A search without one of the item's stats:
+        // not the same item. None of them says what this one is worth.
+        assert_eq!(check(JUST_NOW, true, facts).fair.to_string(), "10 ex");
+        assert_eq!(check(day, false, facts).fair.to_string(), "10 ex");
+        let relaxed = SearchFacts {
+            relaxed: true,
+            ..facts
+        };
+        assert_eq!(check(day, true, relaxed).fair.to_string(), "10 ex");
+    }
+
+    /// Nothing compared is not the same as nothing to compare: gear with its
+    /// mods off the search, and a gem (its quality and sockets aren't always
+    /// searched), can be better than a cheaper listing.
+    #[test]
+    fn an_item_with_more_to_it_than_the_search_is_not_capped() {
+        let mut rare = plan_of(include_str!("../../../fixtures/items/ee2_rare_item.txt"));
+        rare.stats.iter_mut().for_each(|s| s.enabled = false);
+        rare.dps.iter_mut().for_each(|d| d.enabled = false);
+        let gem = plan_of(include_str!(
+            "../../../fixtures/items/kalguuran_skill_gem.txt"
+        ));
+        let tiered = plan_of(include_str!(
+            "../../../fixtures/items/ee2_unidentified_tier.txt"
+        ));
+        for plan in [rare, gem, tiered] {
+            let facts = SearchFacts {
+                plan: Some(&plan),
+                ..SearchFacts::default()
+            };
+            let e = summary(&ex(&[6.0, 6.0, 10.0, 10.0, 10.0, 10.0, 10.0]), facts)
+                .estimate
+                .unwrap();
+            assert_eq!(e.fair.to_string(), "10 ex", "{:?}", plan.base_type);
+            assert!(!e.capped);
+        }
     }
 
     #[test]

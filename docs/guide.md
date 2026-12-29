@@ -375,7 +375,9 @@ trade site shows asking prices, not sales:
   whose rolls are at least yours on every stat searched, up for at least
   an hour, is never left out (anyone can buy it now), and the estimate is never above its
   price: nobody pays more for yours. The line under the price then says
-  "a better one on sale for ...".
+  "a better one on sale for ...". An item without any rolls (a Wombgift, say)
+  is the same whoever sells it, so there the cheapest instant buyout up for at
+  least an hour is the price: "the same item on sale for ...".
 - **A worthless item isn't price fixing:** a low-level item (item level
   under 45, not a unique) whose listings mostly ask the least anyone asks
   (2 exalted or less) is called worthless ("Vendor it"), and those cheap

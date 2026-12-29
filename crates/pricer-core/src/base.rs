@@ -156,6 +156,7 @@ mod tests {
                 one_price: true,
                 at_least: false,
                 capped: false,
+                same_item: false,
             }),
             total,
             inexact: false,
