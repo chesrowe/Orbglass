@@ -1312,10 +1312,46 @@ fn calc_build(skills: &[(&str, u32, u32)]) -> CalcBuild {
                     group: *group,
                     active: *active,
                 },
+                only_set: None,
             })
             .collect(),
         ..CalcBuild::default()
     }
+}
+
+/// The optimizer searches both weapon sets for a rotation played over both
+/// (driver.lua's `one_goal`): Ches's, whose traps are thrown from set 2.
+#[test]
+fn a_rotation_over_both_weapon_sets_names_what_set_2_does() {
+    let mut build = calc_build(&[
+        ("Viper Strike", 1, 1),
+        ("Poison Trap", 2, 1),
+        ("Shrapnel Trap", 3, 1),
+    ]);
+    build.skills[1].only_set = Some(2);
+    build.skills[2].only_set = Some(2);
+    let step = |s: &str| Step::parse(s).unwrap();
+    let mut rotation = Rotation {
+        steps: vec![step("Viper Strike")],
+        fight: Some(10.0),
+        opener: Some(Opener::parse("Poison Trap x3, Shrapnel Trap x4").unwrap()),
+        ..Rotation::default()
+    };
+    assert_eq!(
+        rotation.set2_skills(&build),
+        ["Poison Trap", "Shrapnel Trap"]
+    );
+    // Traps switched off are no part of the fight.
+    rotation.opener.as_mut().unwrap().off = true;
+    assert!(rotation.set2_skills(&build).is_empty());
+    // As steps, each named once.
+    rotation
+        .steps
+        .extend(["Poison Trap", "Poison Trap"].map(step));
+    assert_eq!(rotation.set2_skills(&build), ["Poison Trap"]);
+    // All in set 2: one set, not both.
+    rotation.steps.remove(0);
+    assert!(rotation.set2_skills(&build).is_empty());
 }
 
 #[test]

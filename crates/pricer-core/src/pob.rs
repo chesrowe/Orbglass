@@ -869,6 +869,10 @@ pub struct CalcSkill {
     pub name: String,
     #[serde(flatten)]
     pub at: SkillAt,
+    /// The weapon set it is used in, when that can't be set 1 (a trap
+    /// thrown from set 2, whichever set is in use). None: set 1 will do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_set: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

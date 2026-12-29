@@ -731,6 +731,17 @@ impl Optimizer {
                 .is_some_and(|r| r.steps.iter().any(|s| skill.is(&s.skill)))
     }
 
+    /// The skills the rotation goal uses from weapon set 2, when it uses
+    /// both sets: the search then goes over both by the rotation alone
+    /// (Ches, 2026-12-29, whose traps are thrown from set 2 before the boss
+    /// wakes), so there is no goal to pick for set 2. Empty: any other goal.
+    fn set2_skills(&self) -> Vec<String> {
+        match (&self.facts, self.rotation()) {
+            (Some(Ok(f)), Some(r)) if self.ask.goal == ROTATION_GOAL => r.set2_skills(&f.build),
+            _ => Vec::new(),
+        }
+    }
+
     /// Weapon set 2's settings for the build in use, read from what's
     /// kept when the build changed since they were last read.
     fn sync_weapon_sets(&mut self) {
@@ -914,8 +925,10 @@ impl Optimizer {
         // Weapon set 2's side as kept for the build in use (what the
         // set-up shows once drawn; read here so a search started before
         // the set-up was drawn for this build has it too).
+        // Not for a rotation over both sets: it is set 2's goal as well.
         ask.weapon_sets = self
             .build_key()
+            .filter(|_| self.set2_skills().is_empty())
             .and_then(|k| self.kept.weapon_sets.get(&k).cloned());
         // The skill the numbers are of, so a long search stays that skill's
         // (a rotation's number is the same whatever skill is picked).
@@ -1627,6 +1640,7 @@ impl Optimizer {
             "pack": self.pack_shown(),
             "fight": self.rotation().and_then(Rotation::fight_given),
             "weapon_sets": self.ask.weapon_sets,
+            "rotation_set2": self.set2_skills(),
         });
         // (One more in there and the macro gives up.)
         v["boss_life"] = json!(self.rotation().and_then(|r| r.boss_life));
@@ -2244,6 +2258,24 @@ fn recovery_row(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
 /// and skill, and how much each set counts. Kept for each build.
 fn weapon_sets_line(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo) {
     o.sync_weapon_sets();
+    // A rotation over both sets says what set 2 is for: nothing to pick,
+    // and what was picked for the other goals stays kept for them.
+    let skills = o.set2_skills();
+    if !skills.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Weapon set 2 is searched too. This rotation uses it for")
+                .on_hover_text(
+                    "Everything is judged by the rotation's DPS, so set 2 needs no goal of its \
+                     own. Its weapons, its skills' supports and its passives count for what they \
+                     add to the whole fight. A passive can go to one set when that's worth more: \
+                     a set 1 passive and a set 2 one share a point, up to 24 each.",
+                );
+            for name in &skills {
+                super::gem_icons::skill_label(ui, name, name.as_str());
+            }
+        });
+        return;
+    }
     let was = o.ask.weapon_sets.clone();
     let mut on = was.is_some();
     let tick = ui.checkbox(&mut on, "Weapon set 2 too").on_hover_text(
@@ -2801,7 +2833,7 @@ fn slots_card(ui: &mut Ui, o: &mut Optimizer) {
         // Weapon set 2's weapons, when both sets are searched: the
         // inventory shows set 1's. With no budget of their own they take
         // set 1's weapon's (the helper falls back on it).
-        if o.ask.weapon_sets.is_some() {
+        if o.ask.weapon_sets.is_some() || !o.set2_skills().is_empty() {
             for (slot, label) in [
                 ("Weapon 1 Swap", "Weapon set 2's main hand"),
                 ("Weapon 2 Swap", "Weapon set 2's off hand"),

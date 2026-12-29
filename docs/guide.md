@@ -2014,6 +2014,12 @@ A skill kept to one weapon set in the Skills tab (a Duelist's Cyclone on
 set 2 only) is worked out in that set: searched alone, its set's weapons
 are the ones tried, and a skill rotation step with it uses that set's
 weapons and passives, as the Skill rotation window does.
+With a skill rotation that uses both weapon sets as the goal (traps thrown
+from set 2 before the boss wakes, the fight in set 1), both sets are
+searched by that rotation alone. There is nothing to pick for set 2: the
+set-up names the skills the rotation uses it for in place of the "Weapon
+set 2 too" tick. Set 2's weapons, its skills' supports and its own passives
+then count for what they add to the whole fight.
 Optional
 hotkey: `optimizer_hotkey`.
 

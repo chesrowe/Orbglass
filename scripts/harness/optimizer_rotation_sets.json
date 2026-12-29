@@ -1,0 +1,216 @@
+{
+  "about": "A rotation over both weapon sets in the build optimizer (Ches, 2026-12-29: his traps are thrown from weapon set 2 before the boss wakes, and set 2's goals had no rotation among them): with such a rotation as the goal, set 2 is searched by it too. The set-up names what set 2 is used for in place of the \"Weapon set 2 too\" tick, and shows set 2's weapon slots; with another goal the tick is back. The results tell one number, none of set 2 apart.",
+  "needs": [
+    "pob"
+  ],
+  "steps": [
+    "rotation",
+    {
+      "wait": "ready"
+    },
+    {
+      "pob_plan": {
+        "kind": "equip",
+        "slot": "Weapon 1 Swap",
+        "item": "Rarity: RARE\nDoom Snare\nLead Trap\nImplicits: 1\nGrants Skill: Level 12 Shrapnel Trap\nAdds 20 to 34 Physical Damage"
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "click": "Add a step..."
+    },
+    {
+      "wait_for": "High Velocity Rounds"
+    },
+    {
+      "click": {
+        "label": "High Velocity Rounds",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "click": {
+        "label": "The fight",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "My bosses die in about",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "click": {
+        "label": "Traps set before the boss wakes",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/rotation/opener/traps/0/skill",
+        "equals": "Shrapnel Trap"
+      }
+    },
+    "optimizer",
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/rotation_set2",
+        "equals": []
+      }
+    },
+    {
+      "expect_text": "Weapon set 2 too"
+    },
+    {
+      "click": {
+        "label": "Damage (the skill's DPS)",
+        "exact": true
+      }
+    },
+    {
+      "wait_for": "Skill rotation DPS (\"Rotation\")"
+    },
+    {
+      "click": "Skill rotation DPS (\"Rotation\")"
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/goal",
+        "equals": "rotation"
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/rotation_set2",
+        "equals": [
+          "Shrapnel Trap"
+        ]
+      }
+    },
+    {
+      "expect_text": "Weapon set 2 is searched too. This rotation uses it for"
+    },
+    {
+      "expect_text": "Weapon set 2's main hand"
+    },
+    {
+      "shot": "optimizer-rotation-sets-setup.png"
+    },
+    {
+      "click": {
+        "label": "Support gems",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Uniques",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Rares",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Anoints",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Jewels",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Socketables",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Flasks and charms",
+        "role": "CheckBox",
+        "exact": true
+      }
+    },
+    {
+      "click": {
+        "label": "Find improvements",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "wait_for": "Best so far, still searching"
+    },
+    {
+      "click": {
+        "label": "Stop and keep the best so far",
+        "role": "Button",
+        "exact": true
+      }
+    },
+    {
+      "wait": "ready"
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/running",
+        "equals": false
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/error",
+        "exists": false
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/weapon_set2",
+        "equals": null
+      }
+    },
+    {
+      "expect_state": {
+        "path": "/optimizer/moves/0/kind",
+        "equals": "passive"
+      }
+    },
+    {
+      "shot": "optimizer-rotation-sets-done.png"
+    }
+  ]
+}
