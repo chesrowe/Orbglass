@@ -711,6 +711,44 @@ mod tests {
         }
     }
 
+    /// Rows of five runes have the reward's name right beside the last one.
+    /// Ches saw no price at "Claws" until the mouse was on it, which draws a
+    /// light around the row (the second picture).
+    #[cfg(windows)]
+    #[test]
+    fn a_name_right_beside_five_runes_is_read_with_the_mouse_there_or_not() {
+        for (what, png) in [
+            (
+                "no mouse",
+                &include_bytes!("../../../fixtures/rune_page/five-4k.png")[..],
+            ),
+            (
+                "the mouse on it",
+                &include_bytes!("../../../fixtures/rune_page/five-hover-4k.png")[..],
+            ),
+        ] {
+            let ([width, height], rgba) = crate::gui::png_rgba(png).unwrap();
+            let whole = Picture {
+                width,
+                height,
+                rgba,
+            };
+            for by in [1.0, 0.6667, 0.5] {
+                let high = (2160.0_f32 * by).round() as i32;
+                let found = rune_page(&whole.scaled(by), high)
+                    .unwrap_or_else(|| panic!("the page isn't seen at {by}, {what}"));
+                let read: Vec<_> = found.iter().map(|r| r.name.as_deref()).collect();
+                let mut names = vec![
+                    Some("The Greatwolf's Rune of Willpower"),
+                    Some("The Greatwolf's Rune of Claws"),
+                ];
+                // Six random uniques, which have no price.
+                names.resize(8, None);
+                assert_eq!(read, names, "at {by}, {what}");
+            }
+        }
+    }
+
     /// Another panel at the left of the screen isn't it.
     #[cfg(windows)]
     #[test]
