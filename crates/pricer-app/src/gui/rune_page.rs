@@ -23,6 +23,7 @@ use pricer_core::rune_page::{self, PRICES_LEFT, Reward};
 use pricer_net::pricer::MarketQuote;
 
 use super::panel::{MUTED, PRICE};
+use super::shell::WindowShot;
 use super::textures::Icons;
 use super::win::{self, Window};
 
@@ -43,7 +44,7 @@ const NUMBER: f32 = 0.0165;
 const MARGIN: f32 = 0.005;
 const WORDS: f32 = 0.0115;
 
-const TITLE: &str = "Orbglass reward prices";
+pub(super) const TITLE: &str = "Orbglass reward prices";
 const GROUND: Color32 = Color32::from_rgba_premultiplied(17, 15, 11, 238);
 const EDGE: Color32 = Color32::from_rgb(92, 78, 54);
 const GOLD: Color32 = Color32::from_rgb(233, 200, 119);
@@ -154,6 +155,13 @@ pub struct RunePage {
     /// builder that changed with each frame would have egui size it too.
     window: Option<Window>,
     opened: egui::Vec2,
+    /// Whether some price was too wide for the window, when last drawn: for a
+    /// harness run, which can have the game's letters but no eyes.
+    cut_off: Option<bool>,
+    /// The prices a harness run gave in place of the Market's, and where the
+    /// window's picture goes once it asks for one.
+    given: Option<Vec<Tag>>,
+    shot: Option<WindowShot>,
 }
 
 impl RunePage {
@@ -165,7 +173,56 @@ impl RunePage {
             },
             window: None,
             opened: egui::Vec2::ZERO,
+            cut_off: None,
+            given: None,
+            shot: None,
         }
+    }
+
+    /// A harness run's `rune_prices` step: the page as if it were open on a
+    /// screen `height` pixels high whose corner is `corner`, with these
+    /// prices from the top down (`None`: no price), the first the best.
+    pub fn give(&mut self, corner: (i32, i32), height: i32, prices: Vec<Option<Money>>) {
+        let list = rune_page::list_spot(height);
+        // As far apart as the game's rows are (measured on Ches's page).
+        let apart = 0.044 * height as f32;
+        let rewards = (0..prices.len()).map(|i| Reward {
+            name: None,
+            middle: list.y as f32 + apart * (i as f32 + 0.5),
+        });
+        let page = Page {
+            rewards: rewards.collect(),
+            corner,
+            height,
+        };
+        self.tell.known.lock().unwrap().page = Some(page);
+        let tag = |(i, price): (usize, Option<Money>)| match price {
+            Some(price) => Tag::Price {
+                price,
+                unsure: false,
+                best: i == 0,
+            },
+            None => Tag::None,
+        };
+        self.given = Some(prices.into_iter().enumerate().map(tag).collect());
+        self.cut_off = None;
+    }
+
+    /// Whether a harness run has given it prices to show.
+    pub fn given(&self) -> bool {
+        self.given.is_some()
+    }
+
+    /// The window as painted: asked for by the first call, there a frame or
+    /// so later (`App::window_picture`, for a harness run).
+    pub fn picture(&mut self) -> Option<egui::ColorImage> {
+        let shot = self.shot.get_or_insert_with(WindowShot::default);
+        let picture = shot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()?;
+        self.shot = None;
+        Some(picture)
     }
 
     pub fn teller(&self) -> Teller {
@@ -191,6 +248,7 @@ impl RunePage {
         serde_json::json!({
             "watching": k.watching.is_some(),
             "rewards": k.page.as_ref().map(|p| &p.rewards),
+            "cut_off": self.cut_off,
         })
     }
 
@@ -212,7 +270,10 @@ impl RunePage {
         };
         let rates = prices.ok().flatten().and_then(|q| q.key_rates);
         let board = prices.map(|q| q.map(|q| &q.board));
-        let tags = tags(&page.rewards, board, rates.as_ref());
+        let tags = match &self.given {
+            Some(given) => given.clone(),
+            None => tags(&page.rewards, board, rates.as_ref()),
+        };
         let high = page.height as f32;
         // The page is in pixels, whatever the app's own size.
         let wide = boxes_wide(ctx, high / ctx.pixels_per_point(), &tags, icons);
@@ -240,6 +301,7 @@ impl RunePage {
             // The page's scroll bar and its edge are under it.
             .with_mouse_passthrough(true)
             .with_inner_size(self.opened);
+        let mut cut_off = false;
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of(TITLE),
             builder,
@@ -254,11 +316,17 @@ impl RunePage {
                         for (reward, tag) in page.rewards.iter().zip(&tags) {
                             let middle = reward.middle - (list.y - spare) as f32;
                             let middle = middle / high * points;
-                            paint(ui, middle, (wide, points), tag, icons);
+                            let line = paint(ui, middle, (wide, points), tag, icons);
+                            let room = ui.max_rect().x_range();
+                            cut_off |= !room.contains(line.min) || !room.contains(line.max);
                         }
                     });
+                if let Some(shot) = &self.shot {
+                    super::shell::read_painted(ui.ctx(), shot);
+                }
             },
         );
+        self.cut_off = Some(cut_off);
         if self.window.is_none() {
             self.window = win::find(TITLE);
         }
@@ -384,8 +452,15 @@ fn boxes_wide(ctx: &egui::Context, high: f32, tags: &[Tag], icons: &mut Icons) -
 }
 
 /// One price, its middle `middle` points down the window, in a box `wide`
-/// points wide; the screen is `high` points high.
-fn paint(ui: &Ui, middle: f32, (wide, high): (f32, f32), tag: &Tag, icons: &mut Icons) {
+/// points wide; the screen is `high` points high. From where to where it goes
+/// across the window.
+fn paint(
+    ui: &Ui,
+    middle: f32,
+    (wide, high): (f32, f32),
+    tag: &Tag,
+    icons: &mut Icons,
+) -> egui::Rangef {
     let room = ui.max_rect();
     let size = vec2(wide, TALL * high) - vec2(2.0, 0.0);
     let rect = Rect::from_center_size(pos2(room.center().x, room.top() + middle), size);
@@ -404,6 +479,7 @@ fn paint(ui: &Ui, middle: f32, (wide, high): (f32, f32), tag: &Tag, icons: &mut 
     let up = if best { size.y * 0.16 } else { 0.0 };
     let across = rect.center().y - up;
     let left = rect.center().x - line.width() / 2.0;
+    let across_window = egui::Rangef::new(left, left + line.width());
     let after = left + line.text.size().x + line.gap;
     let top = across - line.text.size().y / 2.0;
     // Its color is in it: this one is for text that has none.
@@ -419,6 +495,7 @@ fn paint(ui: &Ui, middle: f32, (wide, high): (f32, f32), tag: &Tag, icons: &mut 
         let font = FontId::proportional(WORDS * high);
         painter.text(at, Align2::CENTER_CENTER, "best", font, GOLD);
     }
+    across_window
 }
 
 /// Its part of the Settings.

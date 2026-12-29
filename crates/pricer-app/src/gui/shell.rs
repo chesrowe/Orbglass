@@ -986,6 +986,10 @@ impl App {
     /// app paints, not from the screen, which is white while the monitors
     /// are asleep (so were the first pictures, on Ches's PC).
     pub(super) fn window_picture(&mut self, name: &str) -> Option<egui::ColorImage> {
+        // The prices beside the game's page are a window without a tab.
+        if name == super::rune_page::TITLE {
+            return self.rune_page.picture();
+        }
         let window = if name == menu::Entry::Market.label() {
             menu::Entry::Market
         } else {

@@ -79,6 +79,10 @@
 //!   {"fold_real_window": "My character"},   // its arrow: folds it, or opens it out
 //!   {"move_real_window": {"window": "My character", "to": [40, 500]}},  // dragged there
 //!   {"window_shot": {"tab": "Items", "to": "items.png"}},  // that window as drawn (no screen needed)
+//!   {"rune_prices": {"height": 2160, "prices": [{"amount": 0.048, "currency": "chaos"}, null]}},
+//!                                     // the prices beside the game's Runeshape page, as if it
+//!                                     // were open on a screen this high (null: no price). Their
+//!                                     // window's `window_shot` tab is "Orbglass reward prices"
 //!   {"tree": "widgets.json"},         // every labelled or clickable widget: role, label, value, bounds
 //!                                     // (`.txt`: one line a widget, easier to read)
 //!   {"state": "state.json"},          // the app's own state: item, content, plan, quotes, market
@@ -345,6 +349,12 @@ pub enum Step {
     WindowShot {
         tab: String,
         to: PathBuf,
+    },
+    /// The prices beside the game's Runeshape page, in their real window on
+    /// the run's screen, as on a game screen this high.
+    RunePrices {
+        height: i32,
+        prices: Vec<Option<pricer_core::price::Money>>,
     },
     Tree(PathBuf),
     State(PathBuf),
@@ -2023,6 +2033,10 @@ impl Harness {
                 } else {
                     self.fail(app, ctx, format!("no window {window:?} is up"));
                 }
+            }
+            Step::RunePrices { height, prices } => {
+                app.rune_page.give(app.stage, height, prices);
+                self.next(&height.to_string());
             }
             Step::CloseRealWindow(name) => {
                 if app.close_real_window(&name) {

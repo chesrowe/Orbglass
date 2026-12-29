@@ -1456,9 +1456,11 @@ impl App {
         self.rune_page.watch_for(title);
         // The next frame's `show_market` asks for them.
         self.market.page_open = self.rune_page.open();
-        // A preview or harness run has no game under it.
-        if self.preview.is_none() && self.harness.is_none() {
-            let over_game = self.shared.game_in_front.load(Ordering::Relaxed);
+        // A preview or harness run has no game under it: only what such a run
+        // gives it is shown.
+        let given = self.rune_page.given();
+        if given || (self.preview.is_none() && self.harness.is_none()) {
+            let over_game = given || self.shared.game_in_front.load(Ordering::Relaxed);
             let prices = self.market.rewards();
             self.rune_page.show(ctx, over_game, prices, &mut self.icons);
         }
