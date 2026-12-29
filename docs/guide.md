@@ -517,6 +517,13 @@ second, so you needn't look down at the skill bar. Clicks go through it.
   cooldown runs. A skill that is only dark (out of mana, for one) doesn't
   flash. The first time it sees a skill it has to learn how it looks when
   ready, which takes about a second of it not being on cooldown.
+- **The icon** is the game's own, from its files, so it looks right with HDR on.
+  Until the app has read those (a few seconds, the first time it sees your
+  bar), or for a skill it can't match, it shows the piece of your screen instead.
+- **In stealth** the game shows some skills with another icon and holds their
+  cooldowns still; a cooldown is followed through that.
+- For trying it on pictures: `poe2-pricer skill-flash --pictures FOLDER
+  --height 2160` prints what it makes of a row of them, as JSON.
 - It knows the mouse and keyboard skill bar, not a controller's, and needs the
   game Windowed or Windowed Fullscreen.
 

@@ -1302,6 +1302,18 @@ enum Command {
         #[arg(long, value_name = "PNG", conflicts_with = "character")]
         picture: Option<PathBuf>,
     },
+    /// What "Skill cooldowns" makes of pictures of the game, as JSON: which
+    /// skills are on the bar, and when each was on cooldown or ready again
+    /// (Windows only).
+    SkillFlash {
+        /// A folder of pictures (PNG), one each tenth of a second in order of
+        /// their names, of the screen's bottom right corner.
+        #[arg(long, value_name = "FOLDER")]
+        pictures: PathBuf,
+        /// The height of the whole screen they were cut from.
+        #[arg(long, value_name = "PIXELS")]
+        height: i32,
+    },
     /// The map tracker as JSON: a character's maps, newest first (time,
     /// deaths, experience, the waystone's mods where known), and the
     /// averages by map and by waystone mod. Reads the game's log and what
@@ -2527,6 +2539,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 None => boss_times::run(&paths.cache_dir, character.as_deref())?,
             }
             Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(windows)]
+        Some(Command::SkillFlash { pictures, height }) => {
+            let config = load_config(&config_path)?.config;
+            gui::skill_flash_replay(&pictures, height, &config.game_dir, &paths.cache_dir)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(not(windows))]
+        Some(Command::SkillFlash { pictures, height }) => {
+            anyhow::bail!("{} ({height}): only on Windows", pictures.display())
         }
         Some(Command::Maps { file, character }) => {
             let config = load_config(&config_path)?.config;

@@ -347,6 +347,7 @@ crates/
                                        the picture as the clipboard has them
     clip_watch.rs                      which clipboard changes are the app's own (not priced)
     icons.rs                           currency and item icons: game files -> cache PNGs
+                                       (and every skill's, to know the skill bar's pictures by)
     game_ui.rs                         the game's fonts and tooltip art -> cache `ui/`
     ui_art.rs, ui_art.txt              the list of the game's art for windows (buttons, tabs,
                                        frames, icons), by name: look there first when a window
