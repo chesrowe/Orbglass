@@ -553,7 +553,7 @@ mod tests {
             best: false,
         };
         let high = 1080.0;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let ctx = ui.ctx();
             let short = boxes_wide(ctx, high, &[price(3.0), Tag::Waiting], &mut icons);
             assert_eq!(short, WIDE * high);
@@ -565,5 +565,7 @@ mod tests {
                 assert!(line + 2.0 * MARGIN * high <= wide, "{tag:?}: {line}");
             }
         });
+        // egui panics when a frame's textures are dropped unlooked at.
+        output.textures_delta.clear();
     }
 }
