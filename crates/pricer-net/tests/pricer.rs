@@ -1405,8 +1405,11 @@ async fn the_flip_finder_leaves_room_for_a_price_check() {
         json(search_answer(id, found, found.len() as u64))
             .insert_header("X-Rate-Limit-Policy", "trade-search-request-limit")
             .insert_header("X-Rate-Limit-Rules", "Ip")
-            .insert_header("X-Rate-Limit-Ip", "10:10:60")
-            .insert_header("X-Rate-Limit-Ip-State", format!("{used}:10:0"))
+            // A window far longer than the test takes. With one of 10 seconds,
+            // a machine a second slower than usual waited up to 10 seconds for
+            // room before the last look, which then had room to go.
+            .insert_header("X-Rate-Limit-Ip", "10:300:60")
+            .insert_header("X-Rate-Limit-Ip-State", format!("{used}:300:0"))
     };
     Mock::given(method("POST"))
         .and(path(SEARCH))
