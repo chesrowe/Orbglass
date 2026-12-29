@@ -40,6 +40,7 @@ rare_cultist_gauntlets.txt: Trade
 rare_es_chest_low_quality.txt: Trade
 rare_jewel_multiline_stat.txt: Trade
 rare_ruby_ring.txt: Trade
+signet_wombgift.txt: Exchange { name: "Signet Wombgift", types: ["Currency"] }
 unidentified_unique_ring.txt: Trade
 unique_andvarius.txt: Unique { name: "Andvarius", base: Some("Gold Ring"), types: ["UniqueAccessories"] }
 unique_corrupted_headhunter.txt: Unique { name: "Headhunter", base: Some("Heavy Belt"), types: ["UniqueAccessories"] }

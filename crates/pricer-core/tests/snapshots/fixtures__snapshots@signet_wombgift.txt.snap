@@ -1,0 +1,27 @@
+---
+source: crates/pricer-core/tests/fixtures.rs
+expression: item
+input_file: fixtures/items/signet_wombgift.txt
+---
+{
+  "class": "Wombgifts",
+  "rarity": "Currency",
+  "name": "Signet Wombgift",
+  "base_type": "Signet Wombgift",
+  "item_level": 78,
+  "flags": {
+    "corrupted": false,
+    "twice_corrupted": false,
+    "mirrored": false,
+    "unidentified": false,
+    "sanctified": false,
+    "fractured": false,
+    "unmodifiable": false,
+    "cannot_use": false
+  },
+  "properties": {},
+  "text_sections": [
+    "Provide 150 Graftblood to the Genesis Tree to birth a Ring",
+    "Can be used at the Genesis Tree. Shift click to unstack."
+  ]
+}

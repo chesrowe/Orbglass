@@ -1,0 +1,9 @@
+Item Class: Wombgifts
+Rarity: Currency
+Signet Wombgift
+--------
+Item Level: 78
+--------
+Provide 150 Graftblood to the Genesis Tree to birth a Ring
+--------
+Can be used at the Genesis Tree. Shift click to unstack.

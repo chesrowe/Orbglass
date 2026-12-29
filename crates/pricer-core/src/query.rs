@@ -975,6 +975,27 @@ fn dps_filters(item: &ParsedItem) -> Vec<DpsFilter> {
 }
 
 impl QueryPlan {
+    /// Whether every listing the search finds is as good as the item: one
+    /// that is only its base (a Wombgift, a Breachstone), with no roll that
+    /// one copy could have better than another, or whose one number (the
+    /// area a trial opens) the search asks for in full.
+    ///
+    /// Said only when sure, as the estimate takes a cheaper listing for the
+    /// item's own price on the strength of it. So never for gear, uniques
+    /// and gems (`build` gives each a corrupted filter, and nothing else
+    /// one): their quality, sockets or unidentified tier may be better than
+    /// a listing's without the search saying so. Nor for an item with mods,
+    /// whether they are off the search or no stat was found for them.
+    pub fn finds_only_its_like(&self) -> bool {
+        self.base_type.is_some()
+            && self.corrupted.is_none()
+            && self.stats.is_empty()
+            && self.unmatched.is_empty()
+            && self
+                .area_level
+                .is_none_or(|a| a.enabled && a.min >= a.value)
+    }
+
     /// Turns off the enabled mod of the lowest tier (the highest tier number),
     /// all of its lines: what to try when a search finds nothing. Mods
     /// without a tier (of any kind: an implicit too) go only when no tiered
