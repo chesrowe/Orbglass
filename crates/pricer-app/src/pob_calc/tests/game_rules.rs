@@ -278,6 +278,131 @@ fn an_item_or_gem_above_the_characters_level_is_told() {
     );
 }
 
+/// A weapon with one socket, and Astrid's Creativity ("Limited to: 1") in it.
+fn with_astrids(name: &str, base: &str) -> String {
+    format!(
+        "Rarity: RARE\n{name}\n{base}\nSockets: S\nRune: Astrid's Creativity\nImplicits: 0\n\
+         +30 to maximum Life\n"
+    )
+}
+
+/// The game counts a limited rune over both weapon sets: a player bought a
+/// dagger with a second Astrid's Creativity on the agent's advice, and the
+/// weapon of the other set stopped working (issue 413, 2026-12-29). Path of
+/// Building looks at one weapon set at a time and says nothing.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_limited_rune_in_each_weapon_set_is_told() {
+    use pricer_core::checkup::not_allowed;
+    let mut p = Player::new(|x| x);
+    let plain = "Rarity: RARE\nPlain Edge\nGlass Shank\nImplicits: 0\n+30 to maximum Life\n";
+    p.wears("Weapon 1", plain);
+    p.wears("Weapon 1 Swap", &with_astrids("Other Edge", "Glass Shank"));
+    let before = p.calc.checkup(None).unwrap();
+
+    // The Items window greys the rune out for the first set's weapon.
+    let runes = p.calc.item_runes(plain, None).unwrap().runes;
+    let astrids = runes.iter().find(|r| r.name == "Astrid's Creativity");
+    assert_eq!(astrids.unwrap().elsewhere, Some(1));
+
+    p.wears("Weapon 1", &with_astrids("New Edge", "Glass Shank"));
+    let after = p.calc.checkup(None).unwrap();
+    let told = not_allowed(&before, &after);
+    assert_eq!(told, after.over_limits);
+    assert_eq!(told.len(), 1, "{told:?}");
+    for word in ["Astrid's Creativity", "New Edge", "Other Edge"] {
+        assert!(told[0].contains(word), "{word}: {told:?}");
+    }
+
+    // One weapon held in both sets is one rune, not two.
+    p.wears("Weapon 1", &with_astrids("Other Edge", "Glass Shank"));
+    let one = p.calc.checkup(None).unwrap();
+    assert_eq!(not_allowed(&before, &one), Vec::<String>::new());
+}
+
+/// What is offered for sale is held to the same: the Trader says that a
+/// listing's rune is one too many, and copies none onto a listing that the
+/// other set's weapon already has; the optimizer doesn't buy such a listing,
+/// though without the other weapon it does.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_listing_with_a_limited_rune_of_the_other_set_is_told_and_not_bought() {
+    use crate::pob_calc::RareListings;
+    use pricer_core::trader::{Augments, SearchOptions};
+    let mut p = Player::new(|x| x);
+    let plain = "Rarity: RARE\nPlain Edge\nGlass Shank\nSockets: S\nImplicits: 0\n\
+                 +30 to maximum Life\n";
+    // The same weapon in both sets.
+    let mine = with_astrids("My Edge", "Glass Shank");
+    p.wears("Weapon 1", &mine);
+    p.wears("Weapon 1 Swap", &mine);
+    let options = SearchOptions {
+        augments: Augments::CopyCurrent,
+        ..crate::trader::options(&pricer_core::Config::default(), None)
+    };
+    let sold = with_astrids("Sold Edge", "Glass Shank");
+    let score = |p: &mut Player, item: &str| {
+        p.calc
+            .trade_score("Weapon 1", &[item.to_owned()], &options, None, None)
+            .unwrap()
+            .remove(0)
+    };
+    let one = score(&mut p, &sold);
+    assert!(one.error.is_none(), "{one:?}");
+    let told = |s: &pricer_core::trader::Score| {
+        s.lines
+            .first()
+            .is_some_and(|l| !l.good && l.text.contains("already wear Astrid's Creativity"))
+    };
+    assert!(told(&one), "{:?}", one.lines);
+    let two = score(&mut p, plain);
+    assert!(two.error.is_none() && !told(&two), "{two:?}");
+    assert!(!two.text.unwrap().contains("Astrid's"));
+
+    // A far better dagger, with the rune in it.
+    let at = p.uses("Viper Strike", &[]);
+    let listing: pricer_core::trade::FetchResult = serde_json::from_value(serde_json::json!({
+        "id": "sold",
+        "listing": {
+            "account": { "name": "seller" },
+            "price": { "amount": 1.0, "currency": "exalted", "type": "~price" },
+        },
+        "item": {
+            "name": "Sold Edge", "typeLine": "Glass Shank", "baseType": "Glass Shank",
+            "rarity": "Rare", "ilvl": 80, "identified": true,
+            "sockets": [{ "group": 0, "type": "rune" }],
+            // (A listing names no rune: PoB knows it by its line.)
+            "runeMods": ["Can have 1 additional Crafted Modifier"],
+            "explicitMods": ["Adds 100 to 200 Physical Damage"],
+        },
+    }))
+    .unwrap();
+    let req = OptimizeRequest {
+        items: false,
+        rares: true,
+        rares_from: pricer_core::optimize::RareSource::Trade,
+        ..ask(&["Weapon 1"])
+    };
+    let bought = |p: &mut Player| {
+        let mut search = |_: &serde_json::Value, _: Option<f64>| {
+            Ok(RareListings {
+                listings: vec![(listing.clone(), Some(1.0))],
+                url: "https://example.invalid/search".into(),
+            })
+        };
+        let info = p
+            .calc
+            .optimize_with(&req, Some(at), &mut |_| {}, Some(&mut search))
+            .unwrap();
+        println!("{:#?} {:?}", info.moves, info.notes);
+        info.moves.len()
+    };
+    assert_eq!(bought(&mut p), 0);
+    p.wears("Weapon 1 Swap", plain);
+    p.wears("Weapon 1", plain);
+    assert_eq!(bought(&mut p), 1);
+}
+
 /// "You can Socket 2 additional copies of each Lineage Support Gem, in
 /// different Skills" (Solus Ipse): a second and a third may be had then.
 #[test]

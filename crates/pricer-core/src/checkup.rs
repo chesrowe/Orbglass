@@ -82,6 +82,12 @@ pub struct Facts {
     /// supports than the level allows. Only a plan can, never a character.
     #[serde(default)]
     pub forbidden: Vec<String>,
+    /// Limited runes past their limit over the weapon sets together, which
+    /// Path of Building doesn't count. Apart from `forbidden`, as a character
+    /// can really have this: the game lets the second one be socketed, then
+    /// disables the weapon of the set not in use (issue 413).
+    #[serde(default)]
+    pub over_limits: Vec<String>,
     #[serde(default)]
     pub edits: Edits,
 }
@@ -1143,6 +1149,7 @@ pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
     let known: Vec<String> = before
         .forbidden
         .iter()
+        .chain(&before.over_limits)
         .chain(&before.warnings)
         .chain(&too_high(before))
         .map(|l| kind(l))
@@ -1154,6 +1161,7 @@ pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
     let mut out: Vec<String> = after
         .forbidden
         .iter()
+        .chain(&after.over_limits)
         .chain(said)
         .filter(|l| !known.contains(&kind(l)))
         .cloned()
@@ -1162,6 +1170,18 @@ pub fn not_allowed(before: &Facts, after: &Facts) -> Vec<String> {
     out.extend(high.into_iter().filter(|l| !known.contains(&kind(l))));
     out.extend(runes_taken_out(before, after));
     out
+}
+
+/// The limited runes the build has too many of as it stands, before any
+/// change. Told with a comparison, since [`not_allowed`] says only what a
+/// change brings: every number would otherwise be of a build that doesn't
+/// work in the game, and nobody would hear of it.
+pub fn past_limits(facts: &Facts) -> Vec<String> {
+    let said = facts
+        .warnings
+        .iter()
+        .filter(|w| w.starts_with("You are exceeding augment limit"));
+    facts.over_limits.iter().chain(said).cloned().collect()
 }
 
 /// What the character's level is too low for. Path of Building warns of
@@ -1247,6 +1267,19 @@ fn warnings(facts: &Facts, r: &mut Report) {
                 place: Some(Place::Skills),
             });
         }
+    }
+    // This one a character can have, so it is told of an imported one too.
+    for line in &facts.over_limits {
+        r.findings.push(Finding {
+            id: format!("over-limit:{line}"),
+            weight: Weight::Broken,
+            title: "A limited rune is in too many of your items".into(),
+            details: vec![Detail::plain(line.clone())],
+            fix: "The game disables one of these weapons. Wear another weapon in one of the \
+                  weapon sets: some limited runes can never be taken out."
+                .into(),
+            place: Some(Place::Items),
+        });
     }
     const SAID: [&str; 4] = [
         "You do not meet the ",
@@ -1405,6 +1438,30 @@ mod tests {
         assert!(not_allowed(&after, &after).is_empty());
         after.level = 75;
         assert!(not_allowed(&before, &after).is_empty());
+    }
+
+    /// Two of a limited rune, one in each weapon set (issue 413): unlike the
+    /// rest of what the game doesn't allow, a real character can have it.
+    #[test]
+    fn a_limited_rune_in_both_weapon_sets_is_told_of_a_character_too() {
+        let before = sound();
+        let after = Facts {
+            over_limits: vec!["Astrid's Creativity in A and B".into()],
+            ..sound()
+        };
+        assert!(!after.edits.unsaved);
+        assert_eq!(not_allowed(&before, &after), after.over_limits);
+        assert!(not_allowed(&after, &after).is_empty());
+        assert_eq!(past_limits(&after), after.over_limits);
+        assert!(past_limits(&before).is_empty());
+        let report = check(&after, &[]);
+        let found = report
+            .findings
+            .iter()
+            .find(|f| f.id.starts_with("over-limit:"))
+            .expect("told in the Check-up");
+        assert_eq!(found.weight, Weight::Broken);
+        assert_eq!(found.details[0].text, after.over_limits[0]);
     }
 
     /// The dagger Claude said to put another rune in (Ches, 2026-12-27).

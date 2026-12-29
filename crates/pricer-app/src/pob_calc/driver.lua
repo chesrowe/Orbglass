@@ -1184,6 +1184,9 @@ function ops.compare(req)
 	return build_facts(b, { ok = true, slots = slots })
 end
 
+-- Counting the limited socketables worn: filled in after augment_limit.
+local worn_augments = {}
+
 -- How many weapon sets the build has (PoB 0.27's third comes with a
 -- passive), for the import below and the Trader's picker.
 local function weapon_set_count(b)
@@ -2429,7 +2432,9 @@ trade_score_in = function(b, req)
 			-- "Copy Current": the worn item's anoint and augments, as the
 			-- Trader puts them on each result.
 			if req.augments == "Copy Current" and itemsTab.CopyAnointsAndAugments then
+				local had = copyTable(item.runes or {}, true)
 				itemsTab:CopyAnointsAndAugments(item, true, true, slot.slotName)
+				worn_augments.uncopy(b, slot.slotName, item, had)
 				item = new_item(item:BuildRaw())
 			end
 			entry.text = item.raw or item:BuildRaw()
@@ -2476,6 +2481,15 @@ trade_score_in = function(b, req)
 				if text ~= "" and text ~= "Player:" and text ~= "Minion:" then
 					lines[#lines + 1] = { text = text, good = good }
 				end
+			end
+			-- Said first, as the numbers count a rune the game wouldn't let
+			-- work beside the one worn already.
+			local rune, limit = worn_augments.too_many(b, slot.slotName, item)
+			if rune then
+				table.insert(lines, 1, {
+					text = string.format("You already wear %s: only %d can be worn, both weapon sets counted", rune, limit),
+					good = false,
+				})
 			end
 			entry.lines = lines
 		end)
@@ -5013,31 +5027,151 @@ local function bound_sockets(item)
 	return bound
 end
 
--- How many socketables of each limit (augment_limit's key) the build's
--- worn items hold: the slots in use (not the weapon swap set PoB isn't
--- counting, nor a hidden slot), as PoB counts them, and the runes the
--- character itself holds (PoB's rune slots, for builds that have them).
--- The item `except_id` is left out: the Items window's edited item,
--- whose own sockets it counts itself.
-local function augments_worn(b, except_id)
-	local counts = {}
-	local function add(name)
-		local key = augment_limit(name)
-		if key then counts[key] = (counts[key] or 0) + 1 end
-	end
-	local itemsTab = b.itemsTab
-	for _, slot in ipairs(itemsTab.orderedSlots or {}) do
-		local visible = not slot.inactive and (not slot.shown or slot.shown())
-		local worn = itemsTab.items[slot.selItemId or 0]
-		if visible and worn and worn.id ~= except_id and not slot.slotName:match("Swap") then
-			for i = 1, (worn.itemSocketCount or 0) do add(worn.runes[i]) end
+-- Counting the limited socketables the character has on, in one place for
+-- the Items window, the optimizer, the Trader and the Check-up.
+--
+-- The game counts them over *every* weapon set, and disables a weapon of the
+-- set not in use that goes past a limit (issue 413, 2026-12-29: a second
+-- Astrid's Creativity bought on the agent's advice; the official forum's
+-- threads 3907501 and 3906280 say the same). PoB counts only the set it
+-- works the numbers out in, so its own warning misses it. (The table is
+-- made beside weapon_set_count, as the Trader above uses it too.)
+
+-- The items worn, each once, with the slots they are in and the socketables
+-- they hold. A weapon held in both sets is one item in the game, but may be
+-- two in the build (the optimizer edits a copy for one slot): two alike, by
+-- name and base, in different sets are taken as one. Two of the same set
+-- never are, as one item isn't in both hands. `try` = { slot, item }: that
+-- item in that slot, for a purchase not made yet.
+function worn_augments.items(b, try)
+	local itemsTab, things = b.itemsTab, {}
+	local function find(item, set)
+		if not set then return nil end
+		-- The very same item first, then one like it.
+		for _, thing in ipairs(things) do
+			if thing.sets[set] == nil and next(thing.sets) and thing.ids[item.id or false] then return thing end
+		end
+		for _, thing in ipairs(things) do
+			if thing.sets[set] == nil and next(thing.sets)
+				and thing.name == item.name and thing.base == item.baseName then
+				return thing
+			end
 		end
 	end
-	for _, slot in pairs(itemsTab.runeSlots or {}) do
+	for _, slot in ipairs(itemsTab.orderedSlots or {}) do
+		local set = slot.weaponSet
+		-- A weapon slot is worn whichever set is in use, which is all that
+		-- hides it; a third set only with the passive that gives one.
+		local worn = not slot.inactive and (set or not slot.shown or slot.shown())
+			and (set or 1) <= weapon_set_count(b)
+		local item = itemsTab.items[slot.selItemId or 0]
+		if try and try.slot == slot.slotName then item = try.item end
+		if worn and item then
+			local thing = find(item, set)
+			if not thing then
+				thing = { ids = {}, sets = {}, name = item.name, base = item.baseName, slot = slot.slotName, holds = {} }
+				things[#things + 1] = thing
+			end
+			if set then thing.sets[set] = true end
+			if item.id then thing.ids[item.id] = true end
+			local here = {}
+			for i = 1, (item.itemSocketCount or 0) do
+				local key = augment_limit(item.runes[i])
+				if key then
+					here[key] = here[key] or { n = 0, name = item.runes[i] }
+					here[key].n = here[key].n + 1
+				end
+			end
+			-- Of two copies of one item, the one with more: the rune is on
+			-- the item however the other copy is written.
+			for key, h in pairs(here) do
+				if not thing.holds[key] or thing.holds[key].n < h.n then thing.holds[key] = h end
+			end
+		end
+	end
+	return things
+end
+
+-- How many count against each limit (augment_limit's key), the runes the
+-- character itself holds included (PoB's rune slots, for builds that have
+-- them). The item `except_id` is left out: the Items window's edited item,
+-- whose own sockets it counts itself.
+function worn_augments.count(b, except_id, try)
+	local counts = {}
+	for _, thing in ipairs(worn_augments.items(b, try)) do
+		if not (except_id and thing.ids[except_id]) then
+			for key, h in pairs(thing.holds) do counts[key] = (counts[key] or 0) + h.n end
+		end
+	end
+	for _, slot in pairs(b.itemsTab.runeSlots or {}) do
 		local ok, rune = pcall(slot.GetSelValue, slot)
-		if ok and type(rune) == "table" then add(rune.name) end
+		local key = ok and type(rune) == "table" and augment_limit(rune.name)
+		if key then counts[key] = (counts[key] or 0) + 1 end
 	end
 	return counts
+end
+
+-- The first socketable of `item` that would go past its limit with the item
+-- worn in the slot, or nil: only what the item makes worse, as a build may
+-- be past a limit already.
+function worn_augments.too_many(b, slot_name, item)
+	local now, with = worn_augments.count(b), nil
+	for i = 1, (item.itemSocketCount or 0) do
+		local key, limit = augment_limit(item.runes[i])
+		if key then
+			with = with or worn_augments.count(b, nil, { slot = slot_name, item = item })
+			if (with[key] or 0) > math.max(limit, now[key] or 0) then return item.runes[i], limit end
+		end
+	end
+end
+
+-- Takes back out of `item` what was copied onto it (`had`: its runes before)
+-- and can't be worn beside the rest: the old weapon may stay in the other
+-- weapon set and keep its rune. Says whether anything was taken out.
+function worn_augments.uncopy(b, slot_name, item, had)
+	local changed = false
+	for i = 1, (item.itemSocketCount or 0) do
+		local rune = item.runes[i]
+		if rune and rune ~= "None" and rune ~= (had[i] or "None") and augment_limit(rune) then
+			-- The item without its other limited ones, so that one rune too
+			-- many doesn't cost another its place.
+			if worn_augments.too_many(b, slot_name, item) == rune then
+				item.runes[i] = "None"
+				changed = true
+			end
+		end
+	end
+	if changed then item:UpdateRunes() end
+	return changed
+end
+
+-- What is past its limit over the weapon sets together, a line each. One
+-- past it within the set PoB worked out is left to PoB's own warning.
+function worn_augments.lines(b, in_use)
+	local lines = setmetatable({}, { __jsontype = "array" })
+	local by_key, order = {}, {}
+	for _, thing in ipairs(worn_augments.items(b)) do
+		local beside = not next(thing.sets) or thing.sets[in_use]
+		for key, h in pairs(thing.holds) do
+			local k = by_key[key]
+			if not k then
+				k = { all = 0, now = 0, where = {}, limit = select(2, augment_limit(h.name)) }
+				by_key[key], order[#order + 1] = k, key
+			end
+			k.all = k.all + h.n
+			if beside then k.now = k.now + h.n end
+			k.where[#k.where + 1] = string.format("%s in %s", h.name, StripEscapes(tostring(thing.name or thing.slot)))
+		end
+	end
+	table.sort(order)
+	for _, key in ipairs(order) do
+		local k = by_key[key]
+		if k.all > k.limit and k.now <= k.limit then
+			lines[#lines + 1] = string.format("%s: only %d can be worn, both weapon sets counted",
+				table.concat(k.where, " and "), k.limit)
+		end
+	end
+	return lines
 end
 
 -- What can go in the item's sockets, as PoB's rune lists offer it (each
@@ -5051,7 +5185,7 @@ function ops.item_runes(req)
 	local b = build()
 	local item = item_from_text(req.item)
 	local runes = setmetatable({}, { __jsontype = "array" })
-	local worn = augments_worn(b, tonumber(req.id))
+	local worn = worn_augments.count(b, tonumber(req.id))
 	-- PoB lists every weapon's runes for a Bejewelled sword.
 	local takes = not item_rules.bejewelled(item)
 	for _, rune in ipairs(takes and b.itemsTab:GetValidRunesForItem(item) or {}) do
@@ -6571,6 +6705,7 @@ function ops.checkup(req)
 		set_points = { sets[1], sets[2] },
 		warnings = warnings,
 		forbidden = gem_rules.forbidden(b),
+		over_limits = worn_augments.lines(b, in_use),
 		edits = edit_state(),
 	}
 	-- Whether any of the weapons worn can use each skill. Last: PoB works
@@ -10220,7 +10355,7 @@ function full_rage.optimize(req)
 			-- unless it goes in place of one counting against the same
 			-- limit (that frees its place). Ches (2026-12-19): the
 			-- optimizer put two of a "Limited to: 1" in one item.
-			local worn_limited = augments_worn(b)
+			local worn_limited = worn_augments.count(b)
 			local function within_limit(name, now)
 				local key, limit = augment_limit(name)
 				if not key then return true end
@@ -10864,7 +10999,9 @@ function full_rage.optimize(req)
 					local worn = itemsTab.items[slots_saved[name] or slot.selItemId or 0]
 					local fresh_ok, fresh = pcall(new_item, b, { source = "text", item = l.text })
 					if worn and fresh_ok and fresh then
+						local had = copyTable(fresh.runes or {}, true)
 						pcall(itemsTab.CopyAnointsAndAugments, itemsTab, fresh, true, true, name)
+						worn_augments.uncopy(b, name, fresh, had)
 						local again, copied = pcall(new_item, b, { source = "text", item = fresh:BuildRaw() })
 						if again and copied and copied.base then
 							local extra = copied_cost(item, copied)
@@ -10920,7 +11057,10 @@ function full_rage.optimize(req)
 						local where = long_fns.wears_listing(l.id)
 						-- (Listed when the slot was first searched: a weapon
 						-- put on since may leave no hand for it.)
-						if (not where or where == name) and W.fits(l.item, name) then
+						-- Nor one with a limited rune worn elsewhere already, the
+						-- other weapon set included.
+						if (not where or where == name) and W.fits(l.item, name)
+							and not worn_augments.too_many(b, name, l.item) then
 							local out = calc({ repSlotName = name, repItem = l.item })
 							tried = tried + 1
 							local ok_out, why = false, nil

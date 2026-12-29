@@ -329,6 +329,8 @@ pub struct VariantOut {
     pub edit_lines: Vec<String>,
     /// With `--rules`: what the changes bring that the game doesn't allow
     /// (`checkup::not_allowed`). The numbers are worked out all the same.
+    /// On the build itself, the limited runes it has too many of already
+    /// (`checkup::past_limits`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_allowed: Vec<String>,
 }
@@ -491,7 +493,11 @@ pub fn run(req: Request) -> Result<ExitCode> {
             let facts = calc.checkup(main)?;
             match &base_facts {
                 Some(base) => out.not_allowed = checkup::not_allowed(base, &facts),
-                None if spec.name == base_spec.name => base_facts = Some(facts),
+                // A fault the build has already is said on the build itself.
+                None if spec.name == base_spec.name => {
+                    out.not_allowed = checkup::past_limits(&facts);
+                    base_facts = Some(facts);
+                }
                 // The base couldn't be worked out: nothing to hold it to.
                 None => {}
             }
