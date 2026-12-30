@@ -689,6 +689,24 @@ whispers is left out.
   announced), the item is still asked about, marked "Ange announced a sale".
   This works with the game in English, once the tab has read your shop.
 
+- **Compare with what I really sold** is off until you tick it. The trade
+  site keeps your last sales (about 100), and only shows them to you, so this
+  uses your trade site login: press **Log in** if the app has none. Then:
+  - **Did these sell?** is answered for you when the item is in that list.
+  - **What you really sold** shows each sale beside what the app had said the
+    item would go for: in My shop, in a price check, or as a flip. A sale of
+    the last week the app had never priced is priced afterwards (with **Price
+    them by itself** on, after everything you have for sale), and says so.
+  - Above them is how far off the app was: "Half sold for 64% of it or less",
+    and the same for each kind of item you sold three or more of. An item
+    sells for what you asked, so one you listed cheap counts as under too.
+  - A flip you bought and sold gets its real price in the **Flips** tab.
+  - Sales the app had priced in your shop count towards the prices suggested
+    here, as a **Sold** does. Nothing else changes by itself.
+
+  The list is read about once an hour while the tab is open (the site allows
+  very few readings), and stays on your PC, without who bought what.
+
 It finds your shop by the account you're signed in to GGG with (Settings,
 "Character import"), or asks for your account name, like `Name#1234`. The
 search is a public one, so it needs no password or session, and works while
@@ -918,8 +936,8 @@ tools; it's your account and your call. It is stored encrypted for your
 Windows account (DPAPI, `session.dat` beside the cache folder), never in
 the config or the logs, and sent only to the trade site's live search (the
 socket, and the fetch of each listing it announces, which the site refuses
-without the session that received it) and with Travel to Hideout's
-presses; "Forget" deletes it, with the login window's own login, and stops the alerts opened with it (so does saving a
+without the session that received it), with Travel to Hideout's
+presses, and for your own sales if you tick that in My shop; "Forget" deletes it, with the login window's own login, and stops the alerts opened with it (so does saving a
 different session; "Reopen" uses the new one). "Live alert" again on a
 search being watched just shows it (on an ended one, it reopens it). At
 most 5 alerts run at once. Listings an alert couldn't fetch (rate limited,
@@ -2668,7 +2686,7 @@ It keeps filling itself in from what the other tabs already keep:
 - **Biggest upgrade:** the change of build that helped most, from level 65
   on, by the numbers in My character's History tab. Open that tab once so
   they get worked out.
-- **Best sale:** the most expensive item you said was sold in the Market's My shop,
+- **Best sale:** the most expensive item sold from the Market's My shop,
   by its asking price.
 - **Fastest boss:** the quickest kill you timed (Boss times).
 
@@ -2917,6 +2935,7 @@ key (`alert_move_pct: invalid type …`).
 | `market_window_x`, `market_window_y` | `400`, `120` | Where Market at a glance opens (its top left, in pixels; kept on the nearest screen); moving the window sets them |
 | `market_window_width`, `market_window_height` | `0`, `0` | Its size in pixels (0: its own size); resizing the window sets them |
 | `shop_account` | `""` | Whose shop the Market's My shop tab shows (`Name#1234`); empty = the account signed in to GGG |
+| `shop_sales` | `false` | Read what you really sold from the trade site and compare it with the app's prices, in the My shop tab (needs your trade site login) |
 | `shop_auto_price` | `true` | Price what's in your shop by itself while the My shop tab is open; `false` = only an item you press |
 | `character_window_x`, `character_window_y`, `character_window_width`, `character_window_height` | `420`, `90`, `0`, `0` | Where the My character window opens and its size, in pixels (0: its own size); saved when you move or resize it |
 | `sheet_sidebar` | `true` | Show the character's stats beside My character's tabs |

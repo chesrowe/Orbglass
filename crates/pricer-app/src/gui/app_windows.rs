@@ -1652,7 +1652,9 @@ impl App {
             return;
         }
         let typed = config.shop_account.trim();
-        let account = if typed.is_empty() {
+        // Who is signed in: whose shop it is with none typed, and whose sales
+        // the site tells of.
+        let signed_in = if typed.is_empty() || config.shop_sales {
             // Opening the sign-in's file is slow for every frame. Looked at
             // again now and then: the user may be signing in just now.
             if self
@@ -1665,11 +1667,27 @@ impl App {
             }
             self.shop_signed_in.as_ref().and_then(|(_, n)| n.clone())
         } else {
+            None
+        };
+        let other = !typed.is_empty()
+            && (signed_in.as_ref()).is_some_and(|name| !name.eq_ignore_ascii_case(typed));
+        let account = if typed.is_empty() {
+            signed_in
+        } else {
             Some(typed.to_owned())
         };
         let league = config.league.trim().to_owned();
         self.market.shop.configure(account, &league);
         self.market.shop.auto = config.shop_auto_price;
+        // The history is of whoever is logged in to the trade site. Another
+        // account's shop, typed to be looked at, must not be given it.
+        let sales = &mut self.market.shop.sales;
+        sales.on = config.shop_sales && !other;
+        sales.other = other;
+        sales.session = self.session.is_some();
+        if std::mem::take(&mut sales.log_in) {
+            self.open_login(ctx);
+        }
         for (press, reply) in presses {
             let how = self.market.shop.press(&press);
             self.phone.answer(reply, how);
@@ -1684,6 +1702,12 @@ impl App {
         }
         match self.market.shop.next_ask(std::time::SystemTime::now()) {
             Some(shop::Ask::Read(account)) => self.worker.read_shop(account, league, false),
+            Some(shop::Ask::Sales(account)) => match self.session.clone() {
+                Some(session) => self.worker.read_sales(account, league, session),
+                // Forgotten since it was last looked at: asked for again
+                // once there is one.
+                None => self.market.shop.sales.asked = false,
+            },
             Some(shop::Ask::Price(listing)) => {
                 let pressed = self.market.shop.pressed();
                 self.worker.price_shop_item(listing, pressed);

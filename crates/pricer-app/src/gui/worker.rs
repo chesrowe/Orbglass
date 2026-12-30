@@ -129,6 +129,12 @@ pub enum ToUi {
         setting: String,
         result: Result<Box<pricer_net::pricer::ShopQuote>, NetError>,
     },
+    /// What the user sold lately, by the trade site's history.
+    SalesRead {
+        account: String,
+        setting: String,
+        result: Result<Box<pricer_net::pricer::SalesQuote>, NetError>,
+    },
     /// One of them priced: what it is worth, and its search's page.
     ShopPriced {
         id: String,
@@ -709,6 +715,33 @@ impl Worker {
                 Err(message) => Err(NetError::NotReady(message)),
             };
             worker.send(ToUi::ShopRead {
+                account,
+                setting,
+                result,
+            });
+        });
+    }
+
+    /// Reads what the user sold lately, with their session, beside any
+    /// check. Nobody presses for it, so it goes only when it is such a look's
+    /// turn: else [`NetError::RateLimited`], with nothing sent.
+    pub fn read_sales(
+        self: &Arc<Self>,
+        account: String,
+        setting: String,
+        session: pricer_net::live::Session,
+    ) {
+        let pricer = self.pricer();
+        let worker = Arc::clone(self);
+        self.runtime.spawn(async move {
+            let result = match pricer {
+                Ok(p) => match p.watch_room() {
+                    Err(e) => Err(e),
+                    Ok(()) => p.sales(&session).await.map(Box::new),
+                },
+                Err(message) => Err(NetError::NotReady(message)),
+            };
+            worker.send(ToUi::SalesRead {
                 account,
                 setting,
                 result,

@@ -515,7 +515,14 @@ fn shop_view(shop: Option<&Shop>, account: bool, asked: u64, now: u64) -> ShopVi
                 ask: sale
                     .ask
                     .map_or_else(String::new, |a| s.shown(a).to_string()),
-                when: format!("{}, after {} on sale", ago(sale.at, now), clock(sale.took)),
+                when: match sale.up_for() {
+                    Some(up) => format!(
+                        "{}, after {} on sale",
+                        ago(sale.at, now),
+                        clock(up.as_secs())
+                    ),
+                    None => ago(sale.at, now),
+                },
             })
             .collect(),
         read: if coming {

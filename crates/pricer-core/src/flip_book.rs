@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::flips::Find;
 use crate::price::{Money, Rates};
-use crate::shop::same_thing;
+use crate::sales::{self, Guess, Known, Reported};
+use crate::shop::{self, same_thing};
 use crate::trade::{FetchResult, FetchedItem};
 
 /// The book's file, in the cache folder. Not in the finds' own: that one is
@@ -160,6 +161,44 @@ impl Book {
             s.in_shop = true;
         }
         true
+    }
+
+    /// The trade site's own history says `sale` was made ([`crate::sales`]):
+    /// if it is of an item waiting to be sold, that is the flip's answer.
+    /// Whether it was one.
+    pub fn sold_on_site(&mut self, sale: &Reported, rates: Option<&Rates>) -> bool {
+        let Some(key) = sales::key_of(&sale.item) else {
+            return false;
+        };
+        // Not one just like it sold before this was bought.
+        let same =
+            |b: &&Bought| b.at <= sale.at && sales::key_of(&b.listing.item).as_ref() == Some(&key);
+        let Some(id) = self.holding.iter().find(same).map(|b| b.listing.id.clone()) else {
+            return false;
+        };
+        self.sell(&id, sale.price.clone(), rates, sale.at);
+        if let Some(s) = self.sold.last_mut() {
+            s.in_shop = true;
+        }
+        true
+    }
+
+    /// What each flip was said to sell for, for its sale to be held against
+    /// ([`crate::sales`]).
+    pub fn known(&self, rates: &Rates) -> Vec<Known> {
+        let sold = self.sold.iter().map(|s| &s.bought);
+        let said = |b: &Bought| {
+            let guess = shop::exalted(&b.guess, rates)?;
+            Some(Known {
+                key: sales::key_of(&b.listing.item)?,
+                guess: Guess {
+                    soon: guess,
+                    fair: guess,
+                    at: b.at,
+                },
+            })
+        };
+        self.holding.iter().chain(sold).filter_map(said).collect()
     }
 
     /// The shop took `item` for sold and it wasn't: nor is the flip. Whether

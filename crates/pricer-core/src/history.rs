@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::estimate::Estimate;
 use crate::item::ParsedItem;
-use crate::price::Money;
+use crate::price::{Money, Rates};
+use crate::sales::{self, Guess, Known};
+use crate::shop;
 
 /// How many checks are kept.
 pub const KEEP: usize = 50;
@@ -136,6 +138,29 @@ impl History {
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a History always serializes")
+    }
+
+    /// What these checks said each item sells for, for its sale to be held
+    /// against ([`crate::sales`]). One that found no price said nothing.
+    pub fn known(&self, rates: &Rates) -> Vec<Known> {
+        let said = |e: &Entry| {
+            let (soon, fair) = match &e.found {
+                Found::Ninja { each, stack } => {
+                    let price = stack.as_ref().unwrap_or(each);
+                    (price, price)
+                }
+                Found::Trade { fast, fair, .. } => (fast.as_ref()?, fair.as_ref()?),
+            };
+            Some(Known {
+                key: sales::key(&crate::parse(&e.text).ok()?),
+                guess: Guess {
+                    soon: shop::exalted(soon, rates)?,
+                    fair: shop::exalted(fair, rates)?,
+                    at: e.at,
+                },
+            })
+        };
+        self.entries.iter().filter_map(said).collect()
     }
 
     /// Puts a check first, in place of an earlier check of the same item.

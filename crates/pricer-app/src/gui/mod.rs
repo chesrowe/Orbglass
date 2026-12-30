@@ -63,6 +63,7 @@ mod settings;
 mod sheet;
 mod shell;
 mod shop;
+mod shop_sales;
 mod skill_flash;
 mod skills;
 mod stash_search;
@@ -1299,6 +1300,7 @@ impl App {
             self.stop_all_live("stopped: a new session was saved (Reopen uses it)");
         }
         self.session = Some(session);
+        self.market.shop.sales.logged_in();
         if let Some(settings) = &mut self.settings {
             settings.session_saved = true;
             settings.session_unreadable = None;
@@ -1468,6 +1470,25 @@ impl App {
                 result.map(|q| *q),
                 std::time::SystemTime::now(),
             ),
+            ToUi::SalesRead {
+                account,
+                setting,
+                result,
+            } => {
+                // What the app had said of these items, wherever it did.
+                let mut known = Vec::new();
+                if let Ok(q) = &result {
+                    known.extend(self.market.history.known(&q.rates));
+                    known.extend(self.market.flips.said(&q.rates));
+                }
+                self.market.shop.sales_read(
+                    &account,
+                    &setting,
+                    result.map(|q| *q),
+                    &known,
+                    std::time::SystemTime::now(),
+                );
+            }
             ToUi::FlipLooked { watch, result } => self.market.flips.looked(*watch, result),
             ToUi::CurrencyFlips { made_for, result } => {
                 self.market.flips.currency_came(&made_for, result);
@@ -3371,6 +3392,9 @@ impl App {
                 self.change_config("whether the shop is priced by itself", |c| {
                     c.shop_auto_price = on;
                 });
+            }
+            market::MarketUse::ShopSales(on) => {
+                self.change_config("whether your sales are read", |c| c.shop_sales = on);
             }
             market::MarketUse::CopySearch(text) => {
                 let done = self.copy_out(text);

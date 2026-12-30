@@ -19,7 +19,8 @@
 //! ([`Shop::gone`]): only the user knows whether it sold, unless the game's
 //! log shows a buyer coming and going ([`Shop::take_signs`]). These sales
 //! ([`Sale`]) are the one place the app sees real sales, not asking prices,
-//! and move its suggestions ([`Shop::lean`]).
+//! and move its suggestions ([`Shop::lean`]). With the player's login the
+//! trade site tells of them itself ([`crate::sales`], [`Shop::take_history`]).
 
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -31,6 +32,7 @@ use crate::category;
 use crate::estimate::{Confidence, SURE_SHARE};
 use crate::item::ParsedItem;
 use crate::price::{Money, Rates, Summary};
+use crate::sales::{self, Compared, Guess, Known, OnSite, Reported};
 use crate::trade::{FetchResult, FetchedItem, Price, plain_text};
 
 /// The most listings one search answers.
@@ -178,6 +180,8 @@ const SITE_LAG: Duration = Duration::from_secs(15 * 60);
 /// long, so that its sign stays known while the log's end still has it.
 const NOTICED_SHOWN: Duration = Duration::from_secs(24 * 3600);
 const NOTICED_KEPT: Duration = Duration::from_secs(48 * 3600);
+/// Ange's line and the site's time for one sale are this close at most.
+const SAME_SALE: Duration = Duration::from_secs(3 * 60);
 /// Sales kept.
 const SALES_KEPT: usize = 500;
 
@@ -433,6 +437,19 @@ pub struct Sale {
     /// say it hadn't sold ([`Shop::unsell`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub noticed: Option<Box<Item>>,
+    /// What the trade site's own history says of it ([`crate::sales`]):
+    /// then its price and time are the real ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<Box<OnSite>>,
+}
+
+impl Sale {
+    /// How long it was up at that price, at most; `None` for a sale only the
+    /// site told of.
+    pub fn up_for(&self) -> Option<Duration> {
+        let known = self.site.as_ref().is_none_or(|s| s.from_shop);
+        known.then(|| Duration::from_secs(self.took))
+    }
 }
 
 /// What to say of an asking price.
@@ -511,6 +528,9 @@ pub struct Shop {
     /// must not be taken for another item's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<u64>,
+    /// When the trade site's sales history was last read, Unix seconds.
+    #[serde(default)]
+    pub history_read: u64,
     /// Read since only instant buyouts are asked for ([`request`]). Before
     /// that (0.1.284 and older) a shop also held its whispers' tabs.
     #[serde(default)]
@@ -597,6 +617,172 @@ impl Shop {
         if reading.divine.is_some() {
             self.divine = reading.divine;
         }
+        // The history may have told of the sale before the shop missed it.
+        self.settle_gone();
+    }
+
+    /// Takes the trade site's own list of what sold, each with its price in
+    /// exalted orbs; `known`: what the app said of items elsewhere. Those not
+    /// known before are returned, for whoever else follows them (the flips).
+    ///
+    /// The site is believed over the player's answer and the log's signs: it
+    /// is the one that took the money.
+    pub fn take_history(
+        &mut self,
+        history: Vec<(Reported, Option<f64>)>,
+        known: &[Known],
+        now: SystemTime,
+    ) -> Vec<Reported> {
+        let mut new = Vec::new();
+        for (told, ask) in history {
+            let is_it = |s: &Sale| {
+                let site = s.site.as_ref();
+                site.is_some_and(|o| o.id == told.id) && s.at == told.at
+            };
+            if self.sales.iter().any(is_it) {
+                continue;
+            }
+            let Some(mut site) = OnSite::new(&told) else {
+                continue;
+            };
+            site.guess = sales::guess_before(known, &site.key, told.at);
+            let title = told.item.details().title;
+            // Known already, from the player's answer or the log? It is the
+            // same sale when it is the same item in the time it left in.
+            let same = |s: &Sale| {
+                let lag = SITE_LAG.as_secs();
+                let from = s.at.saturating_sub(s.took + lag);
+                s.site.is_none() && s.title == title && (from..=s.at + lag).contains(&told.at)
+            };
+            if let Some(sale) = self.sales.iter_mut().find(|s| same(s)) {
+                site.from_shop = true;
+                if let Some(item) = sale.noticed.take() {
+                    // Its sign stays used up ([`Self::known_signs`]).
+                    self.refused.push(sale.at);
+                    site.guess = guess_of(&item, told.at).or(site.guess);
+                }
+                sale.took = sale.took.saturating_sub(sale.at.saturating_sub(told.at));
+                sale.at = told.at;
+                sale.ask = ask.or(sale.ask);
+                sale.site = Some(Box::new(site));
+                continue;
+            }
+            self.sales.push(Sale {
+                title,
+                ask,
+                fair: None,
+                took: 0,
+                at: told.at,
+                noticed: None,
+                site: Some(Box::new(site)),
+            });
+            new.push(told);
+        }
+        self.settle_gone();
+        self.history_read = unix(now);
+        self.tidy_sales();
+        new
+    }
+
+    /// Items asked about ("Did these sell?") that the trade site says sold:
+    /// answered, and what the shop knew of each put with its sale.
+    fn settle_gone(&mut self) {
+        let lag = SITE_LAG.as_secs();
+        let open = |s: &Sale| s.site.as_ref().is_some_and(|o| !o.from_shop);
+        if self.gone.is_empty() || !self.sales.iter().any(open) {
+            return;
+        }
+        // Read once each, not once a sale.
+        let keys: Vec<Option<String>> = (self.gone.iter())
+            .map(|g| sales::key_of(&g.item.listing.item))
+            .collect();
+        let mut gone: Vec<Option<Gone>> = self.gone.drain(..).map(Some).collect();
+        // By the listing's own id first: of two items alike, the one that
+        // sold must not be answered for by its twin.
+        for by_id in [true, false] {
+            for sale in self.sales.iter_mut().filter(|s| open(s)) {
+                let Some(site) = sale.site.as_deref_mut() else {
+                    continue;
+                };
+                let is_it = |(g, key): (&Option<Gone>, &Option<String>)| {
+                    g.as_ref().is_some_and(|g| {
+                        let up = g.item.since.saturating_sub(lag)..=g.missed + lag;
+                        let same = if by_id {
+                            g.item.listing.id == site.id
+                        } else {
+                            key.as_ref() == Some(&site.key)
+                        };
+                        same && up.contains(&sale.at)
+                    })
+                };
+                let Some(at) = gone.iter().zip(&keys).position(is_it) else {
+                    continue;
+                };
+                let Some(g) = gone[at].take() else { continue };
+                site.from_shop = true;
+                if let Some(guess) = guess_of(&g.item, sale.at) {
+                    // What was said last before the sale, wherever.
+                    let later = site.guess.as_ref().is_some_and(|b| b.at > guess.at);
+                    if !later {
+                        site.guess = Some(guess);
+                    }
+                }
+                sale.took = sale.at.saturating_sub(g.item.since);
+                sale.fair = taught(&g.item);
+            }
+        }
+        self.gone = gone.into_iter().flatten().collect();
+    }
+
+    /// The sales in the order they were made (the latest are the ones that
+    /// count), no more than are kept, whole items only of the latest.
+    fn tidy_sales(&mut self) {
+        self.sales.sort_by_key(|s| s.at);
+        let over = self.sales.len().saturating_sub(SALES_KEPT);
+        self.sales.drain(..over);
+        let sites = self.sales.iter_mut().rev().filter_map(|s| s.site.as_mut());
+        for site in sites.skip(sales::ITEMS_KEPT) {
+            site.item = None;
+        }
+    }
+
+    /// A sale to price now, as nothing was said of the item before it sold:
+    /// the latest first, whose market is most like today's. As a listing,
+    /// for the check the shop's own items get.
+    pub fn next_sold(&self, now: SystemTime, skip: impl Fn(&str) -> bool) -> Option<FetchResult> {
+        let from = unix(now).saturating_sub(sales::LATE_WITHIN.as_secs());
+        self.sales
+            .iter()
+            .rev()
+            .take_while(|s| s.at >= from)
+            .filter_map(|s| s.site.as_deref())
+            .filter(|site| site.guess.is_none() && !site.tried)
+            .filter_map(|site| sales::listing(site, &self.account))
+            .find(|l| !skip(&l.id))
+    }
+
+    /// Keeps the price check [`Self::next_sold`] asked for, by that listing's
+    /// id. It never counts for the suggestions ([`Self::lean`]): it says what
+    /// others ask after the sale, not what this one was priced by.
+    pub fn sold_priced(&mut self, id: &str, worth: Option<&Worth>, now: SystemTime) {
+        let Some(id) = sales::sold_id(id) else { return };
+        let site = self.sales.iter_mut().rev().filter_map(|s| s.site.as_mut());
+        let waiting = |o: &&mut Box<OnSite>| o.id == id && o.guess.is_none() && !o.tried;
+        if let Some(site) = site.into_iter().find(waiting) {
+            site.tried = true;
+            site.guess = worth.map(|w| Guess::of(w, unix(now)));
+        }
+    }
+
+    /// The sales the trade site told of, the latest first.
+    pub fn site_sales(&self) -> impl Iterator<Item = (&Sale, &OnSite)> {
+        let sales = self.sales.iter().rev();
+        sales.filter_map(|s| Some((s, s.site.as_deref()?)))
+    }
+
+    /// How those sales went beside what the app had said.
+    pub fn compared(&self) -> Option<Compared> {
+        sales::compared(&self.sales)
     }
 
     /// The item to price next: one never priced, the dearest first (a wrong
@@ -658,7 +844,7 @@ impl Shop {
             let known: Vec<u64> = self.known_signs().collect();
             let mut about: Vec<Sign> = (signs.iter().copied())
                 .filter(|s| (seen.saturating_sub(SITE_LAG.as_secs())..=missed).contains(&s.at))
-                .filter(|s| !known.contains(&s.at))
+                .filter(|s| !known.contains(&s.at) && !self.told_by_site(s.at))
                 .collect();
             if about.is_empty() {
                 continue;
@@ -695,6 +881,14 @@ impl Shop {
         noticed.map(|s| s.at).chain(self.refused.iter().copied())
     }
 
+    /// Whether the site itself told of a sale at about that time: Ange's
+    /// line was of that one, and says nothing of another item gone since.
+    fn told_by_site(&self, sign: u64) -> bool {
+        let told = self.site_sales().map(|(s, _)| s.at);
+        told.into_iter()
+            .any(|at| at.abs_diff(sign) <= SAME_SALE.as_secs())
+    }
+
     /// The sales the log gave away that the user may still take back, the
     /// latest first.
     pub fn noticed(&self, now: SystemTime) -> impl Iterator<Item = (&Item, u64)> {
@@ -722,20 +916,16 @@ impl Shop {
         for s in self.sales.iter_mut().filter(|s| s.at < old) {
             s.noticed = None;
         }
-        let worth = item.worth.clone().flatten();
         self.sales.push(Sale {
             title: item.title(),
             ask: item.ask,
-            // An unsure figure would teach nothing about real sales.
-            fair: worth
-                .filter(|w| !w.unsure && !w.at_least && !w.worthless)
-                .map(|w| w.fair),
+            fair: taught(&item),
             took: at.saturating_sub(item.since),
             at,
             noticed: noticed.then(|| Box::new(item)),
+            site: None,
         });
-        let over = self.sales.len().saturating_sub(SALES_KEPT);
-        self.sales.drain(..over);
+        self.tidy_sales();
     }
 
     /// What the user's sales went for, as a share of the app's fair price
@@ -847,6 +1037,19 @@ impl Shop {
     pub fn shown(&self, value: f64) -> Money {
         shown(value, self.divine)
     }
+}
+
+/// The fair price an item's sale teaches something about ([`Shop::lean`]).
+/// An unsure figure would teach nothing.
+fn taught(item: &Item) -> Option<f64> {
+    let worth = item.worth.as_ref()?.as_ref()?;
+    (!worth.unsure && !worth.at_least && !worth.worthless).then_some(worth.fair)
+}
+
+/// What the shop had said of an item that sold `at`, if it was priced before.
+fn guess_of(item: &Item, at: u64) -> Option<Guess> {
+    let worth = item.worth.as_ref()?.as_ref()?;
+    (item.priced <= at).then(|| Guess::of(worth, item.priced))
 }
 
 /// When a listing went up: the site's own time for it.
@@ -1290,6 +1493,7 @@ mod tests {
             took,
             at: NOW,
             noticed: None,
+            site: None,
         }
     }
 

@@ -8,6 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use pricer_core::Config;
+use pricer_core::flip_book::Book;
+use pricer_core::history::History;
 use pricer_core::price::{age_text, listing_age};
 use pricer_core::shop::{Reading, Shop, Shops};
 use pricer_net::NetError;
@@ -130,6 +132,72 @@ pub fn run(
     }
     eprintln!("({} requests sent)", pricer.requests_sent());
     Ok(())
+}
+
+/// What the player really sold, beside what the app had said of each: how
+/// far off its prices are, for whoever tunes them. Read with the login saved
+/// in the app, and with the overlay's own files; those are left as they are,
+/// as the overlay may be writing them.
+pub fn run_sales(config: &Config, cache_dir: &Path, league: Option<String>) -> Result<()> {
+    let Some(session) = saved_session(cache_dir) else {
+        bail!("no trade site login is saved: log in under Settings in the app first");
+    };
+    let mut pricer = Pricer::new(config, cache_dir, &crate::check::endpoints())
+        .context("can't read the sales")?;
+    if let Some(league) = league {
+        pricer = pricer.with_league(league);
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let quote = runtime.block_on(pricer.sales(&session))?;
+    let read = |name: &str| std::fs::read_to_string(cache_dir.join(name)).unwrap_or_default();
+    let history = History::from_json(&read("history.json"));
+    let book: Book = serde_json::from_str(&read(pricer_core::flip_book::FILE)).unwrap_or_default();
+    let mut known = history.known(&quote.rates);
+    known.extend(book.known(&quote.rates));
+    // Only the signed-in account's shop may hold these sales.
+    let mut shops = Shops::from_json(&read(pricer_core::shop::FILE)).unwrap_or_default();
+    let account = signed_in_account(cache_dir).unwrap_or_default();
+    let shop = shops.of(&account, &quote.league);
+    let unread = quote.unread;
+    shop.take_history(quote.sales, &known, SystemTime::now());
+    let sales: Vec<_> = shop
+        .site_sales()
+        .map(|(sale, site)| {
+            serde_json::json!({
+                "title": sale.title,
+                "kind": site.kind,
+                "at": sale.at,
+                "price": site.price.to_string(),
+                "price_exalted": sale.ask,
+                "guess": site.guess,
+                "from_shop": site.from_shop,
+                "mods": site.item.as_ref().map(|i| {
+                    i.details().mods.into_iter().map(|m| m.text).collect::<Vec<_>>()
+                }),
+            })
+        })
+        .collect();
+    let out = serde_json::json!({
+        "league": quote.league,
+        "unread": unread,
+        "compared": shop.compared(),
+        "sales": sales,
+    });
+    println!("{}", serde_json::to_string_pretty(&out)?);
+    Ok(())
+}
+
+/// The trade site session saved in the app, which only Windows can open.
+#[cfg(windows)]
+fn saved_session(cache_dir: &Path) -> Option<pricer_net::live::Session> {
+    crate::gui::session::load(&crate::gui::session::file(cache_dir))
+}
+
+#[cfg(not(windows))]
+fn saved_session(_cache_dir: &Path) -> Option<pricer_net::live::Session> {
+    None
 }
 
 /// The account's name, as GGG gave it with the sign-in: so nobody has to

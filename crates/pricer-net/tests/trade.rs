@@ -1149,3 +1149,72 @@ async fn what_the_app_does_by_itself_keeps_one_pace_and_checks_go_past_it() {
         .await
         .unwrap();
 }
+
+/// The sales history goes with the player's session, to the site's own
+/// address for it, and its hour's penalty stops nothing else.
+#[tokio::test]
+async fn the_sales_history_is_asked_with_the_session_under_a_limit_of_its_own() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/trade2/history/poe2/Rise%20of%20X"))
+        .and(header("cookie", "POESESSID=0123456789abcdef"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"result":[]}"#, "application/json")
+                .insert_header("X-Rate-Limit-Policy", "trade-history")
+                .insert_header("X-Rate-Limit-Rules", "Account")
+                .insert_header("X-Rate-Limit-Account", "15:10800:3600")
+                .insert_header("X-Rate-Limit-Account-State", "15:10800:3600"),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(with_limits(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"id":"Q","total":0,"result":[]}"#, "application/json"),
+            "trade-search-request-limit",
+        ))
+        .mount(&server)
+        .await;
+    let trade = client(&server);
+    let session = Session::new("0123456789abcdef").unwrap();
+    let answer = trade.sales_history("Rise of X", &session).await.unwrap();
+    assert_eq!(answer, serde_json::json!({ "result": [] }));
+    let again = trade.sales_history("Rise of X", &session).await;
+    assert!(
+        matches!(
+            again,
+            Err(NetError::Penalized { .. } | NetError::RateLimited { .. })
+        ),
+        "{again:?}"
+    );
+    assert!(
+        trade
+            .search("Standard", &request("Short Bow"))
+            .await
+            .is_ok()
+    );
+}
+
+/// Before the site has told its limit, no more go than any tool has seen it
+/// allow.
+#[tokio::test]
+async fn the_sales_history_keeps_its_limit_before_the_site_tells_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(r#"{"result":[]}"#, "application/json"),
+        )
+        .mount(&server)
+        .await;
+    let trade = client(&server);
+    let session = Session::new("0123456789abcdef").unwrap();
+    let mut sent = 0;
+    while trade.sales_history("L", &session).await.is_ok() {
+        sent += 1;
+        assert!(sent < 15, "the site shuts the account out for an hour");
+    }
+    assert!(sent > 0);
+}

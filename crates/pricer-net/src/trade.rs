@@ -31,7 +31,7 @@ use crate::http::{self, network};
 use crate::live::Session;
 use crate::rate_limit::{INITIAL_RULE, Limiter, Rule, Snapshot, parse_retry_after, read_headers};
 
-const SERVICE: &str = "the trade site";
+pub(crate) const SERVICE: &str = "the trade site";
 
 pub const BASE_URL: &str = "https://www.pathofexile.com";
 
@@ -43,6 +43,9 @@ pub const FETCH_PATH: &[&str] = &["api", "trade2", "fetch"];
 /// "Travel to Hideout" (and the site's direct whisper, which the app never
 /// sends): `POST` with a listing's token.
 pub const WHISPER_PATH: &[&str] = &["api", "trade2", "whisper"];
+/// What the player sold lately, before the league: what the site's own
+/// "History" page asks for. Only with the player's session.
+pub const HISTORY_PATH: &[&str] = &["api", "trade2", "history", "poe2"];
 /// The bulk exchange, before the league (checked live on 2026-12-12; EE2
 /// leaves out the `poe2`).
 pub const EXCHANGE_PATH: &[&str] = &["api", "trade2", "exchange", "poe2"];
@@ -163,7 +166,19 @@ pub enum Policy {
     /// policy on the site (`trade-whisper-request-limit`, as other tools
     /// that press it name it), apart from searches and fetches.
     Whisper,
+    /// The player's sales history: a policy of its own on the site
+    /// (`trade-history`), counted by account, and by far its tightest.
+    History,
 }
+
+/// The history's limit until the server tells it: other tools report 15 in
+/// 3 hours, then an hour shut out. A few under, as the site's own page and
+/// other programs of the player's count too, and nothing here shows them.
+const HISTORY_RULE: Rule = Rule {
+    max_hits: 12,
+    period: Duration::from_secs(3 * 3600),
+    penalty: Duration::from_secs(3600),
+};
 
 impl Policy {
     /// What a 429 without any rules stops: everything asked of the trade
@@ -176,6 +191,7 @@ impl Policy {
         Policy::Data,
         Policy::SessionFetch,
         Policy::SessionSearch,
+        Policy::History,
     ];
 
     /// The policies the site counts as one with this one (itself first).
@@ -186,6 +202,7 @@ impl Policy {
             Policy::Search => &[Policy::Search, Policy::SessionSearch],
             Policy::SessionSearch => &[Policy::SessionSearch, Policy::Search],
             Policy::Whisper => &[Policy::Whisper],
+            Policy::History => &[Policy::History],
             Policy::Exchange => &[Policy::Exchange],
             Policy::Data => &[Policy::Data],
         }
@@ -200,6 +217,7 @@ impl Policy {
             | Policy::SessionSearch
             | Policy::Whisper
             | Policy::Exchange => Limiter::default(),
+            Policy::History => Limiter::new(vec![HISTORY_RULE]),
             // Start-up reads two lists; don't make it wait 5 s between them.
             Policy::Data => Limiter::new(vec![Rule {
                 max_hits: 4,
@@ -540,7 +558,7 @@ pub trait TradeClient {
 }
 
 /// Who a request goes as: anonymous unless the user's own session (a live
-/// alert's token fetch) or GGG sign-in (the Trader) is needed (rule 7).
+/// alert's token fetch, Travel, the sales history) or GGG sign-in (the Trader) is needed (rule 7).
 #[derive(Clone, Copy)]
 enum Auth<'a> {
     Anonymous,
@@ -689,11 +707,16 @@ impl HttpTradeClient {
         let limiters = self.limiters.lock().unwrap();
         let now = Instant::now();
         // The session's are counted under these too (`Policy::shared`).
-        let mut went: Vec<Instant> = [Policy::Search, Policy::Fetch, Policy::Exchange]
-            .iter()
-            .filter_map(|p| limiters.get(p))
-            .flat_map(|l| l.counted_since(BACKGROUND_PERIOD, now))
-            .collect();
+        let mut went: Vec<Instant> = [
+            Policy::Search,
+            Policy::Fetch,
+            Policy::Exchange,
+            Policy::History,
+        ]
+        .iter()
+        .filter_map(|p| limiters.get(p))
+        .flat_map(|l| l.counted_since(BACKGROUND_PERIOD, now))
+        .collect();
         went.sort();
         // Room again once all but the newest nine are old enough.
         match went.len().checked_sub(BACKGROUND_REQUESTS) {
@@ -1237,6 +1260,26 @@ impl HttpTradeClient {
             _ if fetched.listing.fee.is_none() => Lookup::Gone,
             _ => Lookup::NoToken,
         })
+    }
+
+    /// The player's last sales (about a hundred), as the site's own History
+    /// page shows them: one request, with the player's session, which says
+    /// whose sales they are. Ches allowed the session for this on 2026-12-30
+    /// (rule 7), for players who turn it on. The endpoint isn't documented:
+    /// what it answers is read by [`pricer_core::sales::read`].
+    pub async fn sales_history(
+        &self,
+        league: &str,
+        session: &Session,
+    ) -> Result<serde_json::Value, NetError> {
+        self.send_as(
+            Policy::History,
+            Method::GET,
+            self.url(HISTORY_PATH, &[league]),
+            None,
+            Auth::Session(session),
+        )
+        .await
     }
 
     /// "Travel to Hideout"'s press: `token` sent to the whisper endpoint
