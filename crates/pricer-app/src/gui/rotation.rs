@@ -2868,6 +2868,69 @@ mod tests {
         assert!(w.take_asks().is_empty() && w.wants_info());
     }
 
+    /// Audit (2026-12-30): a time was only ever worked out once until the app
+    /// was started again. Set to another and back in the optimizer, the boss
+    /// had no life any more and its row said "(working out their life)" for
+    /// good; the same after a time PoB failed on, though the build was put
+    /// right since.
+    #[test]
+    fn a_time_given_again_has_its_boss_worked_out_again() {
+        use pricer_core::pob::CalcBuild;
+        use pricer_core::rotation::{FightResult, RotationResult};
+        let dir = tempfile::tempdir().unwrap();
+        let build = dir.path().join("build.xml");
+        std::fs::write(&build, "one").unwrap();
+        let mut w = RotationWindow::new();
+        w.set_store(dir.path().join("mine.json"));
+        w.set_build(&build);
+        w.rotation = Rotation {
+            name: "Bossing".into(),
+            steps: vec![Step::new("Viper Strike")],
+            ..Rotation::default()
+        };
+        w.edited();
+        w.keeps = true;
+        // As the optimizer sets it, and what PoB is then asked.
+        let give = |w: &mut RotationWindow, seconds| {
+            let given = FightLength {
+                seconds: Some(seconds),
+                ..FightLength::default()
+            };
+            w.set_fight(&build, "Bossing", given);
+            w.ask_lives(&build).pop().map(|(id, _)| id)
+        };
+        let worked = |seconds: f64| {
+            let mut w = RotationWorked::without(CalcBuild::default(), None);
+            w.result = Some(RotationResult {
+                fight: Some(FightResult {
+                    seconds,
+                    life: Some(seconds * 1000.0),
+                    ..FightResult::default()
+                }),
+                ..RotationResult::default()
+            });
+            Ok(TraderAnswer::Rotation(Box::new(w)))
+        };
+        for seconds in [10.0, 12.0, 10.0] {
+            let id = give(&mut w, seconds).expect("asked for");
+            w.answered(id, worked(seconds));
+            assert_eq!(w.rotation.boss_life, Some(seconds * 1000.0));
+            assert!(w.ask_lives(&build).is_empty(), "it is known");
+        }
+        // One that can't be worked out isn't asked for over and over...
+        let id = give(&mut w, 20.0).expect("asked for");
+        w.answered(id, Err("no such skill".into()));
+        assert!(w.ask_lives(&build).is_empty());
+        // ...but is once the build is another.
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&build)
+            .and_then(|f| f.set_modified(later))
+            .unwrap();
+        assert_eq!(w.ask_lives(&build).len(), 1);
+    }
+
     /// Closed while Path of Building worked, and the build changed: the
     /// numbers that come are the old build's. They were kept, and shown
     /// when the window was opened again.

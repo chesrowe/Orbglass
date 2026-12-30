@@ -732,11 +732,15 @@ fn wanted(results: &[Outcome]) -> Option<String> {
     // on it (Ches's amulet, 2026-12-29).
     let mut good: Vec<&Outcome> = results.iter().filter(|o| o.gain).collect();
     good.sort_by(|a, b| b.worth.total_cmp(&a.worth));
-    let kinds: Vec<&str> = good
-        .iter()
-        .flat_map(|o| o.kinds.iter().map(String::as_str))
-        .take(NAMED)
-        .collect();
+    // Each once: the results to go on from and those to stop at can be about
+    // the same modifier.
+    let mut kinds: Vec<&str> = Vec::new();
+    for kind in good.iter().flat_map(|o| &o.kinds) {
+        if !kinds.contains(&kind.as_str()) {
+            kinds.push(kind);
+        }
+    }
+    kinds.truncate(NAMED);
     (!kinds.is_empty()).then(|| kinds.join(", "))
 }
 
@@ -858,6 +862,30 @@ mod tests {
         ] {
             assert_eq!(in_ten(share), is, "{share}");
         }
+    }
+
+    /// The good results are told in two groups, those to go on from and those
+    /// to stop at, and both can be about the same modifier: the list said it
+    /// twice, and the third one was left out.
+    #[test]
+    fn a_modifier_to_hope_for_is_named_once() {
+        let group = |keep_going, worth, kinds: &[&str]| Outcome {
+            keep_going,
+            gain: true,
+            share: 0.1,
+            worth,
+            sure: false,
+            kinds: kinds.iter().map(|k| (*k).to_owned()).collect(),
+            landed: Vec::new(),
+        };
+        let results = [
+            group(true, 90.0, &["Life", "Spirit"]),
+            group(false, 60.0, &["Life", "Cold Resistance"]),
+        ];
+        assert_eq!(
+            wanted(&results).as_deref(),
+            Some("Life, Spirit, Cold Resistance")
+        );
     }
 
     /// The step said "Leave this boots" and "The boots is done".

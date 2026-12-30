@@ -2484,6 +2484,73 @@ fn the_optimizer_protects_another_rotation() {
     assert_eq!(free.held, None);
 }
 
+/// A protected rotation whose boss is given by how long it takes to die: it
+/// is measured before and after on one boss, the one the build as it is
+/// kills in that time, like the goal's own rotation. It was played for the
+/// same seconds however strong the build had become, which is another boss
+/// and another number than the Skill rotation tab shows after.
+#[test]
+#[ignore]
+fn a_protected_rotation_fights_the_same_boss_after() {
+    use pricer_core::optimize::{HeldRotation, OptimizeInfo, OptimizeRequest, ROTATION_GOAL};
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let cache = tempfile::tempdir().unwrap();
+    let mut calc = Calc::start(&pob, &cache.path().join("pob-calc")).unwrap();
+    let b = calc.load(&build).unwrap().clone();
+    let of = |skill: &str| Rotation {
+        name: skill.into(),
+        steps: vec![Step::new(skill)],
+        // Short: the first uses count most then, so the two bosses
+        // are told apart best.
+        fight: Some(1.0),
+        ..Rotation::default()
+    };
+    let other = of("Fragmentation Rounds");
+    let was = calc.work_rotation(&b, &other, None).unwrap();
+    let ask = OptimizeRequest {
+        goal: ROTATION_GOAL.into(),
+        // Uniques alone: quick, and they raise its damage a lot.
+        gems: false,
+        passives: false,
+        rares: false,
+        anoints: false,
+        jewels: false,
+        socketables: false,
+        flasks: false,
+        keep: 0.0,
+        keep_resists: false,
+        balance: Some(1.0),
+        rotation: Some(of("High Velocity Rounds")),
+        held: Some(HeldRotation {
+            rotation: other.clone(),
+            lose: 100,
+        }),
+        ..OptimizeRequest::default()
+    };
+    let info: OptimizeInfo = calc.optimize(&ask, None, &mut |_| {}).unwrap();
+    let mut b = b;
+    for change in info.changes() {
+        b = calc.edit(&change, None).unwrap().build;
+    }
+    let now = calc
+        .work_rotation(&b, &was.same_boss(&other), None)
+        .unwrap();
+    let (was, now) = (was.result.unwrap().dps, now.result.unwrap().dps);
+    let (before, after) = (info.before.unwrap(), info.after.unwrap());
+    let said = (before.held.unwrap(), after.held.unwrap());
+    println!("worked out: {was} -> {now}, said: {said:?}");
+    assert!(
+        (now - was).abs() > 0.05 * was,
+        "the build didn't change enough"
+    );
+    assert!((said.0 - was).abs() <= 1e-3 * was, "{was}, said {}", said.0);
+    assert!((said.1 - now).abs() <= 1e-3 * now, "{now}, said {}", said.1);
+}
+
 /// The DPS to EHP slider (Ches, 2026-12-24): full DPS ends with the
 /// most damage, full EHP with the most EHP, the middle between them on
 /// both; the numbers shown are damage's and EHP's own, and the moves'

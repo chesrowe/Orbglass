@@ -245,10 +245,19 @@ fn read_limits(disk: &DiskCache) -> SavedLimits {
     })
 }
 
+/// The wall clock's time at `now`, a moment ago.
+fn wall_at(now: Instant) -> SystemTime {
+    let wall = SystemTime::now();
+    wall.checked_sub(now.elapsed()).unwrap_or(wall)
+}
+
 /// Takes in what the programs on this cache folder (a `check` or `preview`
 /// beside the overlay, or one before it) kept for `base`: their blocks and
 /// hits count here too ([`Limiter::merge`]); a policy this program hasn't
 /// used yet is theirs as it is. Returns the whole file, read.
+///
+/// The wall clock's time goes with `now`, not with the end of the reading:
+/// taken after it, each hit moved by however long the disk took.
 fn merge_saved(
     disk: &DiskCache,
     base: &str,
@@ -256,7 +265,7 @@ fn merge_saved(
     now: Instant,
 ) -> SavedLimits {
     let saved = read_limits(disk);
-    let wall = SystemTime::now();
+    let wall = wall_at(now);
     for (name, kept) in saved.get(base).into_iter().flatten() {
         let Ok(policy) = serde_json::from_value::<Policy>(name.as_str().into()) else {
             continue;
@@ -317,19 +326,28 @@ fn save_limiters(
     limiters: &mut HashMap<Policy, Limiter>,
     now: Instant,
 ) -> std::io::Result<()> {
-    let wall = SystemTime::now();
     let mut saved = merge_saved(disk, base, limiters, now);
+    let wall = wall_at(now);
+    let mut snapshots = Vec::new();
     let site = saved.entry(base.to_owned()).or_default();
     for (policy, limiter) in limiters.iter_mut() {
         let name = serde_json::to_value(policy)?;
-        let kept = serde_json::to_value(limiter.snapshot_kept(now, wall))?;
+        let snapshot = limiter.snapshot(now, wall);
+        let kept = serde_json::to_value(&snapshot)?;
         site.insert(name.as_str().unwrap_or_default().to_owned(), kept);
+        snapshots.push((limiter, snapshot));
     }
     let written = serde_json::to_vec(&saved)
         .map_err(std::io::Error::other)
         .and_then(|bytes| disk.write_file(LIMITS_FILE, &bytes));
-    if let Err(e) = &written {
-        tracing::warn!(error = %e, "the rate limits could not be saved");
+    match &written {
+        // Only now: see `Limiter::note_kept`.
+        Ok(()) => {
+            for (limiter, snapshot) in snapshots {
+                limiter.note_kept(&snapshot);
+            }
+        }
+        Err(e) => tracing::warn!(error = %e, "the rate limits could not be saved"),
     }
     written
 }

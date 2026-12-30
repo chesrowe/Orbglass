@@ -256,8 +256,13 @@ pub struct Limiter {
     /// Keep a spare tenth under each rule ([`Rule::usable_hits`]): for a
     /// server's rules, not a budget this program sets itself.
     spare: bool,
-    /// The hits (unix ms) this limiter has kept on disk or read from it:
-    /// what [`Self::merge`] finds there again is not counted twice.
+    /// The hits (unix ms) the file on disk holds, as last read or written:
+    /// what [`Self::merge`] finds there again is not counted twice, and what
+    /// it finds gone was given back. Exactly the file's, never also what it
+    /// held before: a hit can be written as one millisecond and later as its
+    /// neighbour (the two clocks are read a moment apart), and with the
+    /// older number still here it looked given back, so everything the site
+    /// had counted was forgotten (audit 2026-12-30).
     known: Vec<u64>,
 }
 
@@ -629,22 +634,22 @@ impl Limiter {
                 extra.insert(pos, at);
             }
         }
-        self.known.extend(added.into_iter().flatten());
-        self.known.sort_unstable();
-        self.known.dedup();
+        self.note_kept(saved);
         self.forget_old(now);
         self.forget_known(unix_ms(wall));
     }
 
-    /// [`Self::snapshot`], to be kept on disk: its hits are known after.
-    pub fn snapshot_kept(&mut self, now: Instant, wall: SystemTime) -> Snapshot {
-        let snapshot = self.snapshot(now, wall);
-        self.known
-            .extend(snapshot.rules.iter().flat_map(|r| &r.hits_unix_ms));
+    /// The file on disk now holds `saved`. To be called once it is really
+    /// written: hits noted for a write that failed would look given back at
+    /// the next [`Self::merge`], the file not having them.
+    pub fn note_kept(&mut self, saved: &Snapshot) {
+        self.known = saved
+            .rules
+            .iter()
+            .flat_map(|r| r.hits_unix_ms.iter().copied())
+            .collect();
         self.known.sort_unstable();
         self.known.dedup();
-        self.forget_known(unix_ms(wall));
-        snapshot
     }
 
     /// Drops known hits too old to count against any rule.
@@ -758,6 +763,15 @@ mod tests {
     use tokio::time::advance;
 
     const MAX_WAIT: Duration = Duration::from_secs(10);
+
+    impl Limiter {
+        /// A snapshot that was written to disk.
+        fn snapshot_kept(&mut self, now: Instant, wall: SystemTime) -> Snapshot {
+            let snapshot = self.snapshot(now, wall);
+            self.note_kept(&snapshot);
+            snapshot
+        }
+    }
 
     fn s(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -1366,6 +1380,26 @@ mod tests {
         let counted = |l: &Limiter| l.counted_since(s(6 * 3600), Instant::now()).len();
         assert_eq!(counted(&theirs), 101);
         assert_eq!(counted(&ours), 101);
+    }
+
+    /// Audit (2026-12-30): the site's count was forgotten now and then, and a
+    /// background search then went into the room kept for a price check. The
+    /// two clocks are read a moment apart, so a hit can be kept as one
+    /// millisecond, the next time as its neighbour, and then read as the
+    /// first again: that one had been kept once and the file no longer had
+    /// it, which looked like a request given back.
+    #[tokio::test(start_paused = true)]
+    async fn the_sites_count_outlives_clocks_a_moment_apart() {
+        let mut l = Limiter::default();
+        let now = Instant::now();
+        let wall = UNIX_EPOCH + s(1_800_000_000);
+        l.update(&limits("10:300:60", "8:300:0"), now);
+        assert!(l.spare_wait(now, 3) > s(0), "8 of 10 are used");
+        l.snapshot_kept(now, wall);
+        let file = l.snapshot_kept(now, wall + Duration::from_millis(1));
+        l.merge(&file, now, wall);
+        assert!(l.spare_wait(now, 3) > s(0), "and still are");
+        assert_eq!(l.counted_since(s(300), now).len(), 8);
     }
 
     #[tokio::test(start_paused = true)]

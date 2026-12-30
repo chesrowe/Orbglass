@@ -1633,14 +1633,19 @@ impl Calc {
             let build = self.build.clone().context("no build loaded")?;
             let name = held.rotation.shown_name();
             let (worked, steps) = self.settle_rotation(&build, &held.rotation, main, None)?;
+            // One boss before and after, as the goal's own rotation has
+            // above: "dies in 10 s" left as it was would give each stronger
+            // try a tougher boss, and a number the Skill rotation tab doesn't
+            // show for it.
+            let fought = worked.same_boss(&held.rotation);
             if let Some(problem) = worked.problem {
                 bail!("the rotation to protect, {name:?}: {problem}");
             }
             request["held_steps"] = json!(steps);
             request["held_name"] = json!(name);
             request["held_lose"] = json!(held.lose);
-            let played = held.rotation.played_with(&build);
-            holding = Some((held.rotation.clone(), played, steps));
+            let played = fought.played_with(&build);
+            holding = Some((fought, played, steps));
         }
         if let Some((ask, _)) = &long {
             let mut ask = (*ask).clone();
