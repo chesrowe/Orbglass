@@ -30,14 +30,16 @@ use std::time::{Duration, Instant, SystemTime};
 use eframe::egui::{self, RichText, Ui};
 use pricer_core::item::Rarity;
 use pricer_core::price::{Money, age_text};
+use pricer_core::sales::{self, Known, Reported};
 use pricer_core::shop::{self, Gone, Item, Judged, Reading, Shop, Shops, Sign, Verdict, Worth};
 use pricer_core::trade::{FetchResult, FetchedItem};
 use pricer_net::NetError;
-use pricer_net::pricer::ShopQuote;
+use pricer_net::pricer::{SalesQuote, ShopQuote};
 use serde_json::{Value, json};
 
 use super::market::MarketUse;
 use super::panel::{BAD, Failure, MUTED, PRICE, RISING};
+use super::shop_sales::{self, Sales};
 use super::textures::Icons;
 use crate::phone::Press;
 
@@ -74,7 +76,9 @@ const LOOK_AGAIN: Duration = Duration::from_secs(10 * 60);
 pub enum Ask {
     /// The shop of this account.
     Read(String),
-    /// One item's price.
+    /// What this account sold lately, by the site's history.
+    Sales(String),
+    /// One item's price: one for sale, or one sold ([`sales::sold_id`]).
     Price(Box<FetchResult>),
 }
 
@@ -119,6 +123,8 @@ pub struct ShopTab {
     sold: Vec<(FetchedItem, Money)>,
     /// Items that hadn't sold after all, since [`Self::take_unsold`].
     unsold: Vec<FetchedItem>,
+    /// The player's real sales, read from the site's history.
+    pub sales: Sales,
     /// What the log's follower found.
     pub signs: crate::sale_signs::Found,
     /// Signs that may yet be of an item the next reading misses.
@@ -179,6 +185,7 @@ impl ShopTab {
             unseen: None,
             sold: Vec::new(),
             unsold: Vec::new(),
+            sales: Sales::default(),
             signs: crate::sale_signs::Found::default(),
             heard: Vec::new(),
             look_at: None,
@@ -210,6 +217,7 @@ impl ShopTab {
             self.failed = None;
             self.not_before = None;
             self.wanted.clear();
+            self.sales.another_shop();
         }
     }
 
@@ -247,7 +255,7 @@ impl ShopTab {
     /// The request to send now, if any (marked as asked for). Called only
     /// while the tab is on screen.
     pub fn next_ask(&mut self, now: SystemTime) -> Option<Ask> {
-        if !self.may_ask || self.reading.is_some() || self.pricing.is_some() {
+        if !self.may_ask || self.reading.is_some() || self.pricing.is_some() || self.sales.asked {
             return None;
         }
         let account = self.account.clone()?;
@@ -264,6 +272,11 @@ impl ShopTab {
             self.read_at = Some(Instant::now());
             return Some(Ask::Read(account));
         }
+        // Then what sold: it may answer what the reading asked about.
+        if !waiting && self.sales_due(now) {
+            self.sales.ask();
+            return Some(Ask::Sales(account));
+        }
         let at = Instant::now();
         self.skip.retain(|_, (until, _)| *until > at);
         while let Some(id) = self.wanted.pop() {
@@ -277,12 +290,15 @@ impl ShopTab {
                 return Some(Ask::Price(Box::new(listing)));
             }
         }
-        let Some(next) = self.next_by_itself(now) else {
+        let next = self.next_by_itself(now).map(|i| i.listing.clone());
+        // What is for sale first: its price can still be changed. (What the
+        // phone asked for is the shop: it isn't kept going for these.)
+        let sold = || self.next_sold(now).filter(|_| self.unseen.is_none());
+        let Some(listing) = next.or_else(sold) else {
             // All priced: what the phone asked for is done.
             self.unseen = None;
             return None;
         };
-        let listing = next.listing.clone();
         self.pressed = false;
         self.pricing = Some(listing.id.clone());
         Some(Ask::Price(Box::new(listing)))
@@ -292,6 +308,57 @@ impl ShopTab {
     fn next_by_itself(&self, now: SystemTime) -> Option<&Item> {
         let shop = self.shop().filter(|_| self.auto)?;
         shop.next(now, |id| self.skip.contains_key(id))
+    }
+
+    /// The item sold to price without a press.
+    fn next_sold(&self, now: SystemTime) -> Option<FetchResult> {
+        let shop = self.shop().filter(|_| self.auto && self.sales.on)?;
+        shop.next_sold(now, |id| self.skip.contains_key(id))
+    }
+
+    /// Whether the sales history is due to be read. Once the shop was: its
+    /// items are what the sales are matched with.
+    fn sales_due(&self, now: SystemTime) -> bool {
+        let sooner = self.waits(sales::READ_SOONER);
+        self.shop().is_some_and(|s| self.sales.due(s, sooner, now))
+    }
+
+    /// The sales history read, or why not. `known`: what the app had said of
+    /// items elsewhere.
+    pub fn sales_read(
+        &mut self,
+        account: &str,
+        league: &str,
+        result: Result<SalesQuote, NetError>,
+        known: &[Known],
+        now: SystemTime,
+    ) {
+        let current =
+            self.account.as_deref() == Some(account) && self.league.as_deref() == Some(league);
+        // Turned off, or another shop shown meanwhile: the answer is still of
+        // the login, not of that shop.
+        if !current || !self.sales.on {
+            self.sales.came();
+            return;
+        }
+        match result {
+            Ok(quote) => {
+                self.sales.came();
+                let shop = self.shops.of(account, &quote.league);
+                let new = shop.take_history(quote.sales, known, now);
+                self.sales.new.extend(new);
+                self.save();
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "the sales history couldn't be read");
+                self.sales.refused(&e);
+            }
+        }
+    }
+
+    /// The sales the site told of since the last call, for the flips.
+    pub fn take_site_sold(&mut self) -> Vec<Reported> {
+        std::mem::take(&mut self.sales.new)
     }
 
     /// Whether the item [`Self::next_ask`] just named was pressed for.
@@ -597,6 +664,12 @@ impl ShopTab {
                 );
                 self.read_at = Some(Instant::now());
                 self.use_signs(looked);
+                if self
+                    .shop()
+                    .is_some_and(|s| s.gone.iter().any(|g| g.missed == unix(now)))
+                {
+                    self.sales.item_left();
+                }
                 self.not_before = Some(Instant::now() + self.pause * self.slower);
                 self.save();
             }
@@ -632,7 +705,11 @@ impl ShopTab {
                 self.failed = None;
                 // By its id, so a shop changed to meanwhile ignores it.
                 if let Some(s) = self.shop_mut() {
-                    s.priced(id, worth, url, now);
+                    if sales::sold_id(id).is_some() {
+                        s.sold_priced(id, worth.as_ref(), now);
+                    } else {
+                        s.priced(id, worth, url, now);
+                    }
                 }
                 self.not_before = Some(Instant::now() + self.rest());
                 self.save();
@@ -654,6 +731,11 @@ impl ShopTab {
                     tracing::warn!(error = %e, item = self.title_of(id), "an item in the shop couldn't be priced");
                     self.failed = None;
                     self.not_before = Some(Instant::now() + self.rest());
+                    // One that is sold isn't asked about every hour for a
+                    // week. (Does nothing for one still for sale.)
+                    if let Some(s) = self.shop_mut() {
+                        s.sold_priced(id, None, now);
+                    }
                 } else {
                     self.refused(&e);
                 }
@@ -701,12 +783,15 @@ impl ShopTab {
         let waiting = self.not_before.is_some_and(|at| Instant::now() < at);
         self.reading.is_none()
             && self.pricing.is_none()
+            && !self.sales.asked
             && (self.account.is_none()
                 || !self.may_ask
                 || waiting
                 || !(!self.wanted.is_empty()
                     || self.read_due(now)
-                    || self.next_by_itself(now).is_some()))
+                    || self.sales_due(now)
+                    || self.next_by_itself(now).is_some()
+                    || self.next_sold(now).is_some()))
     }
 
     /// The window's state, for the harness.
@@ -732,6 +817,7 @@ impl ShopTab {
             "hinted": shop.map(|s| s.gone.iter().filter(|g| g.hinted).count()),
             "noticed": shop.map(|s| s.noticed(now).map(|(i, _)| i.title()).collect::<Vec<_>>()),
             "sales": shop.map(|s| &s.sales),
+            "history": self.sales.state(shop),
         })
     }
 }
@@ -822,6 +908,7 @@ pub fn contents(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, height: f32) ->
                     );
                 }
             }
+            shop_sales::contents(ui, shop, icons, unix(now));
             if shop.items.is_empty() {
                 super::look::separator(ui);
                 ui.label("Nothing for sale on instant buyout.");
@@ -983,10 +1070,14 @@ fn head(ui: &mut Ui, s: &mut ShopTab, icons: &mut Icons, now: SystemTime) -> Opt
              \"Price it\" on an item; it still shows what is for sale and asks about what left",
         )
         .changed();
+    let sales = shop_sales::switch(ui, &mut s.sales);
     if read_again {
         s.read_now();
     }
-    switched.then_some(MarketUse::ShopAutoPrice(auto))
+    if switched {
+        return Some(MarketUse::ShopAutoPrice(auto));
+    }
+    sales.map(MarketUse::ShopSales)
 }
 
 fn colour(v: Verdict) -> egui::Color32 {
@@ -1012,9 +1103,8 @@ fn lean_text(share: f64, sales: usize) -> String {
     )
 }
 
-/// The item's picture, name (its mods in a hover) and asking price.
-fn item_line(ui: &mut Ui, shop: &Shop, item: &Item, icons: &mut Icons) {
-    let listed = &item.listing.item;
+/// The item's picture and name (its mods in a hover).
+pub(super) fn named(ui: &mut Ui, listed: &FetchedItem) {
     let side = 28.0;
     let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
     let rarity = listed
@@ -1044,6 +1134,11 @@ fn item_line(ui: &mut Ui, shop: &Shop, item: &Item, icons: &mut Icons) {
             }
         });
     }
+}
+
+/// [`named`], and the asking price.
+fn item_line(ui: &mut Ui, shop: &Shop, item: &Item, icons: &mut Icons) {
+    named(ui, &item.listing.item);
     match (item.ask, &item.listing.listing.price) {
         // As the seller wrote it, not as it converts.
         (_, Some(p)) => {

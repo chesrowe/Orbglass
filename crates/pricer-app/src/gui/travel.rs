@@ -349,6 +349,21 @@ pub fn button(ui: &mut Ui, result: &FetchResult, label: &str) {
     travels.button(ui, result, label);
 }
 
+/// Where the login window stands, for a screen that opened it for something
+/// else than travelling. Nothing once it brought a session: that shows.
+pub fn login_line(ctx: &egui::Context) -> Option<(String, egui::Color32)> {
+    let travels = shared(ctx);
+    let travels = travels.lock().unwrap_or_else(PoisonError::into_inner);
+    match &travels.login {
+        LoginState::Open => Some((
+            "Log in in the window that opened. It closes by itself.".to_owned(),
+            ASK,
+        )),
+        LoginState::Failed(why) => Some((why.clone(), BAD)),
+        LoginState::None | LoginState::Renewed => None,
+    }
+}
+
 /// [`Travels::note`] on the shared state.
 pub fn note<'a>(ui: &mut Ui, shown: impl IntoIterator<Item = &'a str>) {
     let travels = shared(ui.ctx());

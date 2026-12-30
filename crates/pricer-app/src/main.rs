@@ -1509,6 +1509,12 @@ enum Command {
         /// limits.
         #[arg(long)]
         price: bool,
+        /// What you really sold lately instead, by the trade site's history,
+        /// beside what the app had said (JSON). One request, with the login
+        /// saved in the app; the site allows about 15 in 3 hours. Nothing is
+        /// kept.
+        #[arg(long, conflicts_with_all = ["account", "price"])]
+        sales: bool,
         /// Print the listings as JSON.
         #[arg(long)]
         json: bool,
@@ -1673,9 +1679,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             account,
             league,
             price,
+            sales,
             json,
         }) => {
             let config = load_config(&config_path)?.config;
+            if sales {
+                shop::run_sales(&config, &paths.cache_dir, league)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             shop::run(&config, &paths.cache_dir, account, league, price, json)?;
             Ok(ExitCode::SUCCESS)
         }

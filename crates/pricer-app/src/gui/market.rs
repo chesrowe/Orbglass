@@ -188,6 +188,8 @@ pub enum MarketUse {
     ShopAccount(String),
     /// My shop: whether its items are priced by themselves.
     ShopAutoPrice(bool),
+    /// My shop: whether the player's sales are read from the trade site.
+    ShopSales(bool),
     /// Show this row's prices by day (`market::favourite_key`).
     ShowChart(String),
     /// Put this search on the clipboard, for the game's search box.

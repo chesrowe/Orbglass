@@ -46,6 +46,10 @@ buyout a made-up `hideout_token`; and `POST /api/trade2/whisper` answers
 `continue` (the site's "Teleport anyway?"). A session whose id starts with
 `expired` is taken for none by fetches, as the real site takes a lapsed one.
 
+The sales history (`GET /api/trade2/history/...`, only with a session): a few
+made-up sales of the shop's account, and those of SHOP that the `sold` control
+says sold.
+
 The login window: `/my-account` sends anyone without the login page's cookie
 to `/login`, whose form (sent by the page itself, there being nobody to type)
 sets a POESESSID that pages can't read, and `/my-account` then has the
@@ -340,6 +344,13 @@ EXCHANGE_ITEMS = {
 }
 
 
+# What the shop's account sold before the run, for the site's own history:
+# (hours ago, price, currency, its mods as in ALIKE). Three alike went for far
+# less than the like of them ask.
+SOLD_BEFORE = [(20, 5, "chaos", GOOD_RING), (26, 1, "divine", GOOD_RING),
+               (30, 1500, "exalted", GOOD_RING)]
+
+
 def flip_ring(id_, i, price, mods, now):
     """A ring the flip finder finds, as the trade site gives one."""
     sold = listing(0, now, "varied")
@@ -546,6 +557,11 @@ class Mock:
         self.stats = trade_list("stats", lists)
         self.static = trade_list("static", lists)
         self.lock = threading.Lock()
+        # When this stand-in started. A sale's time never changes on the real
+        # site, and the app tells one sale from another by it: counted from
+        # each request's own time, every reading would hold the same sales
+        # again as new ones.
+        self.started = datetime.datetime.now(datetime.timezone.utc)
         # The last search's currency filter (`trade_filters.price.option`).
         self.priced_in = None
         # The Trader's last weighted search's category (`armour.helmet`).
@@ -569,6 +585,8 @@ class Mock:
         self.hunted = False
         # Which of SHOP are for sale (see `control`).
         self.shop = list(range(len(SHOP)))
+        # Which of SHOP the site's history says sold, and when it was told.
+        self.sold = {}
         # How the whisper endpoint answers: `done`, or `demand` (in demand
         # until the press says `continue`).
         self.travel = "done"
@@ -592,7 +610,7 @@ class Mock:
         item's own mods holding it are left off the cheaper listings.
         `travel`: `done` or `demand`, how the whisper endpoint answers
         "Travel to Hideout". `shop`: which of SHOP (`[0, 2]`) are still for
-        sale."""
+        sale. `sold`: which of SHOP the sales history says sold, just now."""
         with self.lock:
             if "scenario" in change:
                 if change["scenario"] not in SCENARIOS:
@@ -604,6 +622,9 @@ class Mock:
                 self.shop = [int(i) for i in change["shop"]]
                 if any(not 0 <= i < len(SHOP) for i in self.shop):
                     raise ValueError(f"the shop has items 0 to {len(SHOP) - 1}")
+            if "sold" in change:
+                now = datetime.datetime.now(datetime.timezone.utc)
+                self.sold = {int(i): now for i in change["sold"]}
             if "travel" in change:
                 if change["travel"] not in ("done", "demand"):
                     raise ValueError(f"unknown travel {change['travel']!r}")
@@ -720,6 +741,27 @@ class Mock:
                 if session and "fee" in r["listing"]:
                     r["listing"]["hideout_token"] = f"mock.{r['id']}.token"
         return out
+
+    def history(self):
+        """The account's sales, as the site's History page asks for them. The
+        shape is hand-written from what other open tools read (GGG documents
+        none of it). Each names a buyer, who the app must not keep."""
+        out = []
+
+        def add(at, id_, amount, currency, item):
+            item = {k: v for k, v in item.items() if k != "extended"}
+            out.append({"time": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "item_id": id_,
+                        "price": {"amount": amount, "currency": currency},
+                        "account": {"name": "SecretBuyer#0001"}, "item": item})
+
+        for i, at in self.sold.items():
+            listed = self.fetch_listings([f"S{i}"])["result"][0]
+            _, _, amount, currency = SHOP[i]
+            add(at, f"S{i}", amount, currency, listed["item"])
+        for i, (hours, amount, currency, mods) in enumerate(SOLD_BEFORE):
+            ring = flip_ring(f"H{i}", i, 1, mods, self.started)["item"]
+            add(self.started - datetime.timedelta(hours=hours), f"H{i}", amount, currency, ring)
+        return {"result": out}
 
     def fetch_listings(self, ids):
         recorded = json.loads((ROOT / "trade" / "fetch_recorded.json").read_bytes())
@@ -899,6 +941,11 @@ class Mock:
                 if "/fetch/" in p:
                     ids = p.rsplit("/", 1)[1].split(",")
                     return self.send(mock.fetch(ids, self.signed_in()))
+                if "/api/trade2/history/" in p:
+                    if not self.signed_in():
+                        return self.send(
+                            {"error": {"code": 8, "message": "Unauthorized"}}, 401)
+                    return self.send(mock.history())
                 if p in ("/login", "/login/in", "/my-account"):
                     return self.login(p)
                 self.send({"error": {"code": 1, "message": "not mocked"}}, 404)

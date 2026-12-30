@@ -64,7 +64,12 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    Travel on an instant-buyout listing: one search for that listing, one
    fetch of it (the site gives the hideout token only to a signed-in
    fetch) and one press of the site's whisper endpoint; a second press
-   (`continue`) only when the user presses "Travel anyway?". The session
+   (`continue`) only when the user presses "Travel anyway?". My shop's
+   "Compare with what I really sold" sends it as well (Ches, 2026-12-30): off
+   until the user ticks it, then the site's sales history of their own
+   account, once an hour at most by itself, or 15 minutes after the last when
+   an item left the shop, only with the tab on screen. Who bought is never
+   kept. The session
    is pasted, or picked up by the login window (the user asked for it on
    2026-12-22; `gui/login.rs`): a WebView2 window of the app's own on
    pathofexile.com, where the user logs in on GGG's page. It never touches
@@ -150,6 +155,9 @@ crates/
     stash_search.rs                    Stash search: text for the game's search box (250 characters),
                                        waystones and gear; each mod by its shortest telling words
     sale_signs.rs                      the log's signs of a sale: Ange's line, a buyer in and out
+    sales.rs                           what the player really sold, by the trade site's history: read,
+                                       told apart from each other, held against what the app had said
+                                       (it moves no rating; Ches, 2026-12-19)
     shop.rs                            My shop: the seller search, what each listing is worth,
                                        too cheap / too dear / sitting, what left and what sold
                                        (cache shop.json), how sales move the suggestions
@@ -463,7 +471,8 @@ crates/
                                        (PoB's sidebar); stash_search.rs:
                                        the Market's Stash search tab; shop.rs: the Market's My
                                        shop tab (read, then priced an item each half
-                                       minute, only while shown); flips.rs: the Market's Flips
+                                       minute, only while shown); shop_sales.rs: its "What you really
+                                       sold" (when the history is read); flips.rs: the Market's Flips
                                        tab and its note; charts.rs: the Market's Price charts tab; game_alerts.rs:
                                        every alert over the game (flips, upgrades, patch day, new versions):
                                        when the way is free, where, one at a time; a new alert goes there;

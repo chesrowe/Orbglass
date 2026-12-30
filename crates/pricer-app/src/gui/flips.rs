@@ -373,6 +373,11 @@ impl FlipsTab {
         self.keep_book();
     }
 
+    /// What the flips were said to sell for ([`Book::known`]).
+    pub fn said(&self, rates: &pricer_core::price::Rates) -> Vec<pricer_core::sales::Known> {
+        self.book.known(rates)
+    }
+
     /// Brings this and My shop together: an item both know is asked about
     /// once, wherever the player answers first. Called every frame.
     pub fn follow_shop(&mut self, shop: &mut ShopTab, shown: bool) {
@@ -380,6 +385,9 @@ impl FlipsTab {
         let mut changed = false;
         for (item, got) in shop.take_sold() {
             changed |= self.book.sold_in_shop(&item, got, rates, unix_now());
+        }
+        for sale in shop.take_site_sold() {
+            changed |= self.book.sold_on_site(&sale, rates);
         }
         for item in shop.take_unsold() {
             changed |= self.book.unsold_in_shop(&item);

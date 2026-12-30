@@ -27,6 +27,7 @@ use pricer_core::price_history::PriceHistory;
 use pricer_core::query::{self, QueryOptions, QueryPlan};
 use pricer_core::route::{Route, route};
 use pricer_core::runeshape;
+use pricer_core::sales::Reported;
 use pricer_core::shop;
 use pricer_core::trade::FetchResult;
 use pricer_core::trader;
@@ -35,6 +36,7 @@ use serde::Serialize;
 
 use crate::cache::DiskCache;
 use crate::error::NetError;
+use crate::live::Session;
 use crate::ninja::{self, NinjaClient};
 use crate::trade::{self, FETCH_BATCH, HttpTradeClient, TradeClient};
 
@@ -182,6 +184,18 @@ pub struct ShopQuote {
     pub others: u64,
     /// Why the fetching ended early, if it did.
     pub stopped: Option<String>,
+}
+
+/// What the user sold lately ([`Pricer::sales`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SalesQuote {
+    pub league: String,
+    /// Each with its price in exalted orbs, by today's rates.
+    pub sales: Vec<(Reported, Option<f64>)>,
+    /// Entries of the site's that couldn't be read.
+    pub unread: usize,
+    /// Those rates, for what the app had said in other currencies.
+    pub rates: Rates,
 }
 
 /// What the bulk exchange offers for a stackable.
@@ -1091,6 +1105,40 @@ impl Pricer {
             listings,
             others,
             stopped,
+        })
+    }
+
+    /// What the user sold lately, by the trade site's own history
+    /// ([`pricer_core::sales`]): one request, with their session.
+    pub async fn sales(&self, session: &Session) -> Result<SalesQuote, NetError> {
+        let league = self.league().await?;
+        // The rates first, as for a price: without them one of the few
+        // readings there are would be spent on sales with no value.
+        let rates = self
+            .rates(&league)
+            .await
+            .ok_or_else(|| NetError::NotReady("no currency rates from poe.ninja yet".into()))?;
+        let answer = self.trade.sales_history(&league, session).await?;
+        let (sales, unread) =
+            pricer_core::sales::read(&answer).map_err(|message| NetError::Unexpected {
+                service: trade::SERVICE,
+                message,
+            })?;
+        if unread > 0 {
+            tracing::warn!(unread, "some sales in the history couldn't be read");
+        }
+        let sales = sales
+            .into_iter()
+            .map(|sale| {
+                let ask = shop::exalted(&sale.price, &rates);
+                (sale, ask)
+            })
+            .collect();
+        Ok(SalesQuote {
+            league,
+            sales,
+            unread,
+            rates,
         })
     }
 

@@ -1329,6 +1329,15 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] (Harness, `shop_sold`) Ange announces a sale and the buyer leaves: the
       item gone is under "Sold today", and "It didn't sell" forgets it. With
       no buyer seen, the item is asked about with a hint.
+- [ ] (Harness, `shop_history`) "Compare with what I really sold": nothing is
+      asked for before it is ticked; a login that ran out is said; the
+      made-up sales come with how far off the app was, and an item that left
+      and is among them isn't asked about.
+- [ ] Ticked, on your own shop: your real sales come, at the prices and times
+      the trade site's History page shows.
+- [ ] Sell an item the app had priced, then open My shop a quarter of an hour
+      later: it is under "What you really sold" beside what the app said,
+      and isn't asked about.
 - [ ] A real sale while you're in your hideout, the tab closed: some minutes
       later the item is under "Sold today" at the price it asked.
 - [ ] Signed in to GGG, nothing typed: your own shop comes up, with every

@@ -116,6 +116,9 @@ pub struct Config {
     /// Whether the shop's items are priced one after another by themselves
     /// while the tab is open; off, only the one pressed for is.
     pub shop_auto_price: bool,
+    /// Whether My shop reads what the player really sold, from the trade
+    /// site's history. Off until they turn it on: it sends their session.
+    pub shop_sales: bool,
     /// Where the Progress window opens, and its size.
     pub road_window_x: i32,
     pub road_window_y: i32,
@@ -384,6 +387,7 @@ impl Default for Config {
             checkup_window_height: 0,
             shop_account: String::new(),
             shop_auto_price: true,
+            shop_sales: false,
             road_window_x: 500,
             road_window_y: 160,
             road_window_width: 0,
@@ -692,6 +696,10 @@ const KEYS: &[(&str, &str)] = &[
     (
         "shop_auto_price",
         "price what's in your shop by itself while the My shop tab is open; false = only an item you press",
+    ),
+    (
+        "shop_sales",
+        "read what you really sold from the trade site and compare it with the app's prices (needs your trade site login)",
     ),
     (
         "road_window_x",
@@ -1438,6 +1446,7 @@ mod tests {
             checkup_window_height: 640,
             shop_account: "Me#1234".into(),
             shop_auto_price: false,
+            shop_sales: true,
             road_window_x: 45,
             road_window_y: 65,
             road_window_width: 390,

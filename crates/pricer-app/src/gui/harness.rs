@@ -2212,6 +2212,7 @@ impl Harness {
             Step::Session(text) => match pricer_net::live::Session::new(&text) {
                 Some(s) => {
                     app.session = Some(s);
+                    app.market.shop.sales.logged_in();
                     self.next("");
                 }
                 None => self.fail(app, ctx, "not a session (letters and digits)".into()),
