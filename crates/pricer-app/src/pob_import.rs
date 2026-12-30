@@ -860,6 +860,90 @@ mod tests {
         });
     }
 
+    /// An ended sign-in kept in `dir`, and a server whose token endpoint
+    /// gives `answer`, `times` times.
+    async fn ended_sign_in(
+        dir: &Path,
+        answer: wiremock::ResponseTemplate,
+        times: u64,
+    ) -> (PathBuf, wiremock::MockServer, AccountClient) {
+        let server = wiremock::MockServer::builder().start().await;
+        wiremock::Mock::given(wiremock::matchers::method("POST"))
+            .respond_with(answer)
+            .expect(times)
+            .mount(&server)
+            .await;
+        let file = dir.join("account.dat");
+        let ended = Token {
+            access_token: "old".into(),
+            refresh_token: Some("once".into()),
+            expires_at: 1,
+            account: Some("Name#1234".into()),
+            scope: None,
+        };
+        save_token(&file, &ended).unwrap();
+        let client = AccountClient::new("test@example.com", &server.uri(), &server.uri()).unwrap();
+        (file, server, client)
+    }
+
+    /// Ches, 2026-12-30: the price check said "renewing the sign-in:
+    /// pathofexile.com error 400: Refresh token doesn't exist or has
+    /// expired". GGG ends every sign-in after 7 days, renewed or not: the
+    /// player is told so in plain words, and the dead token isn't sent again
+    /// by each import and look of the campaign tracker.
+    #[test]
+    fn a_sign_in_ggg_has_ended_says_so_and_is_not_sent_again() {
+        runtime().unwrap().block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let refused = wiremock::ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "error": "invalid_grant",
+                "error_description": "Refresh token doesn't exist or has expired",
+            }));
+            let (file, server, client) = ended_sign_in(dir.path(), refused, 1).await;
+            for _ in 0..2 {
+                let said = format!("{:#}", token(&client, &file).await.unwrap_err());
+                assert!(said.contains("sign in again"), "{said}");
+                assert!(!said.contains("400") && !said.contains("token"), "{said}");
+            }
+            // Whose it was is still known (My shop asks).
+            assert_eq!(
+                load_token(&file).unwrap().account.as_deref(),
+                Some("Name#1234")
+            );
+            server.verify().await;
+        });
+    }
+
+    /// The overlay, a long search and the command line are programs of their
+    /// own that share the one sign-in, and a refresh token works once: while
+    /// another program renews it, this one waits and takes the new one.
+    #[test]
+    fn another_program_renewing_the_sign_in_is_waited_for() {
+        runtime().unwrap().block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let refused = wiremock::ResponseTemplate::new(400);
+            let (file, server, client) = ended_sign_in(dir.path(), refused, 0).await;
+            // The other program: it has the lock, and its answer is coming.
+            let theirs = std::fs::File::create(dir.path().join("account.lock")).unwrap();
+            theirs.lock().unwrap();
+            let other = async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let renewed = Token {
+                    access_token: "theirs".into(),
+                    refresh_token: Some("next".into()),
+                    expires_at: now_unix() + 3600,
+                    account: None,
+                    scope: None,
+                };
+                save_token(&file, &renewed).unwrap();
+                drop(theirs);
+            };
+            let (ours, ()) = tokio::join!(token(&client, &file), other);
+            assert_eq!(ours.unwrap().access_token, "theirs");
+            server.verify().await;
+        });
+    }
+
     /// Audit (2026-12-18): the stand-in URLs were sent the real sign-in
     /// (account.dat). A stand-in's sign-in is a file of its own.
     #[test]
