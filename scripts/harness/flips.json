@@ -1,5 +1,5 @@
 {
-  "about": "The Market's Flips tab: off, it sends nothing; ticked, it waits for the most to spend, then finds the made-up site's cheap ring, with what to sell it for and what the others ask. One put away stays away though the looks go on. The Currency list has the item cheaper in one currency than another pays, in whole orbs (one sold for 3.1 divines brings 3), and the rate off its week, from poe.ninja alone.",
+  "about": "The Market's Flips tab: off, it sends nothing; ticked, it waits for the most to spend, then finds the made-up site's cheap ring, with what to sell it for, what it makes at worst and at best, and what the others ask. One put away stays away though the looks go on. The Currency list has the item cheaper in one currency than another pays, in whole orbs (one sold for 3.1 divines brings 3), and the rate off its week, from poe.ninja alone.",
   "steps": [
     {"market": "Flips"},
     {"wait": "ready"},
@@ -14,7 +14,8 @@
     {"config": {"flip_spend": "5 divine"}},
     {"wait_for": "Mock Loop, Ruby Ring"},
     {"expect_state": {"path": "/market/flips/finds/0/id", "equals": "F0"}},
-    {"expect_state": {"path": "/market/flips/finds/0/profit", "equals": "2.28 div"}},
+    {"expect_state": {"path": "/market/flips/finds/0/profit", "equals": "1.99 div"}},
+    {"expect_state": {"path": "/market/flips/finds/0/least", "equals": "1.19 div"}},
     {"expect_state": {"path": "/market/flips/finds/0/others", "equals": 3}},
     {"expect_state": {"path": "/market/flips/unseen", "equals": 0}},
     {"expect_text": "The next cheapest ones cost"},

@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::category;
-use crate::estimate::Confidence;
+use crate::estimate::{Confidence, SURE_SHARE};
 use crate::item::ParsedItem;
 use crate::price::{Money, Rates, Summary};
 use crate::trade::{FetchResult, FetchedItem, Price, plain_text};
@@ -236,6 +236,9 @@ const TOO_MANY: u64 = 9_900;
 /// 341 exalted" from 6 sellers (2026-12-26).
 const WIDE: f64 = 2.0;
 
+/// [`Worth::basis`] of a price poe.ninja quotes.
+const NINJA: &str = "poe.ninja";
+
 impl Worth {
     /// From a trade search's listings; `None` when they say nothing (none
     /// found, or no rates).
@@ -266,22 +269,44 @@ impl Worth {
             at_least: false,
             capped: false,
             worthless: false,
-            basis: "poe.ninja".into(),
+            basis: NINJA.into(),
         })
     }
 
-    /// What to ask for it when it goes up for sale: the fair price, or what
-    /// sells soon when the figures are unsure (the top of a guess may never
-    /// sell). `None` for what hardly sells at any price.
+    /// What to ask for it when it goes up for sale: what sells soon. `None`
+    /// for what hardly sells at any price.
+    ///
+    /// Not the fair price, the middle of what others ask: those are the ones
+    /// still standing there, and the cheaper ones go first. Until 2026-12-30
+    /// it was, and flips told to sell for up to 5 divines went for a few
+    /// Chaos Orbs (Ches: "most of the flips don't even end up selling for
+    /// much profit at all").
     ///
     /// The one place this is decided, for My shop's "too cheap" items and
     /// for the flip finder's "sell for" ([`crate::flips`]): the two had each
     /// their own rule, and named two prices for one item (Ches, 2026-12-27).
     ///
-    /// `lean`: how the player's own sales went ([`Shop::leaning`]).
+    /// `lean`: how the player's own sales went ([`Shop::leaning`]), as a
+    /// share of the *fair* price. What sells soon is under that already:
+    /// lowered by a low share as well, it would be lowered twice, and the
+    /// sales made at it would lower the next one again.
     /// `divine`: one in exalted orbs.
     pub fn to_ask(&self, lean: f64, divine: Option<f64>) -> Option<f64> {
-        (!self.hardly_sells()).then(|| self.asking(self.unsure, lean, divine))
+        let soon = (self.fast * lean.max(1.0)).min(self.fair * lean);
+        (!self.hardly_sells()).then(|| tidy(soon, divine))
+    }
+
+    /// The careful end of `price`, an asking price of this worth: what it
+    /// brings when the sale goes badly. A price made from other people's
+    /// asks is cut to the share the crafting advice goes by too
+    /// ([`SURE_SHARE`]); poe.ninja's price of something traded all day is
+    /// what such a thing sells for, and stays.
+    pub fn careful(&self, price: f64) -> f64 {
+        if self.basis == NINJA && !self.unsure {
+            price
+        } else {
+            price * SURE_SHARE
+        }
     }
 
     /// A price to type in: what sells `soon`, or the fair one.
@@ -1026,7 +1051,7 @@ mod tests {
         let says = |j: Judged| (j.verdict, j.suggest);
         assert_eq!(
             says(ring(10.0, worth(40.0, 50.0), 0)),
-            (Verdict::TooCheap, Some(50.0))
+            (Verdict::TooCheap, Some(40.0))
         );
         assert_eq!(
             says(ring(90.0, worth(40.0, 50.0), 0)),
@@ -1282,6 +1307,38 @@ mod tests {
         assert_eq!(shop.lean(), Some((0.8, 5)));
         let j = shop.judge(&shop.items[0], at(NOW + 80 * HOUR));
         assert_eq!((j.verdict, j.suggest), (Verdict::Sitting, Some(72.0)));
+    }
+
+    /// Sales are told as shares of the fair price, and what sells soon is
+    /// under that already: a low share mustn't come off it a second time.
+    #[test]
+    fn what_to_ask_isnt_lowered_twice() {
+        let w = worth(40.0, 50.0);
+        assert_eq!(w.to_ask(1.0, None), Some(40.0));
+        assert_eq!(w.to_ask(0.8, None), Some(40.0), "0.8 of 50 is 40 already");
+        assert_eq!(w.to_ask(0.6, None), Some(30.0));
+        assert_eq!(
+            w.to_ask(1.2, None),
+            Some(48.0),
+            "buyers pay this player more"
+        );
+    }
+
+    #[test]
+    fn only_a_quoted_price_is_taken_as_it_is() {
+        let w = worth(40.0, 50.0);
+        assert_eq!(w.careful(100.0), 100.0 * SURE_SHARE);
+        let quoted = Worth {
+            basis: NINJA.into(),
+            ..w
+        };
+        assert_eq!(quoted.careful(100.0), 100.0);
+        // Hardly traded: its price is a few old trades.
+        let thin = Worth {
+            unsure: true,
+            ..quoted
+        };
+        assert_eq!(thin.careful(100.0), 100.0 * SURE_SHARE);
     }
 
     #[test]

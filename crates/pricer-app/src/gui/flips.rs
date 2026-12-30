@@ -619,6 +619,7 @@ impl FlipsTab {
                 "price": f.price().map(|p| p.to_string()),
                 "resale": f.resale.to_string(),
                 "profit": f.profit.to_string(),
+                "least": f.least.as_ref().map(|m| m.to_string()),
                 "others": f.others.len(),
                 "seen": f.seen,
             })).collect::<Vec<_>>(),
@@ -719,7 +720,7 @@ fn settings(ui: &mut Ui, f: &mut FlipsTab) {
         let hint = "The most to pay for one item: click to type it";
         super::upgrade_watch::amount(ui, "flip-spend", &mut now.spend, hint);
         ui.label("and make at least");
-        let hint = "The smallest profit worth telling you about, if you resell it for a little less than the next cheapest one";
+        let hint = "The smallest profit worth telling you about, even if it sells for well under what others ask. Lower it to see more finds.";
         super::upgrade_watch::amount(ui, "flip-profit", &mut now.profit, hint);
     });
     // Dragged to nothing: a flip must make something, and the config takes
@@ -974,6 +975,13 @@ fn worth(ui: &mut Ui, f: &Find, icons: &mut Icons) {
         });
         money(ui, icons, &f.resale, PRICE, None);
         ui.label(RichText::new("to make").color(RISING));
+        // Both ends, the careful one first: the first is what the find was
+        // let through by, the second what it makes at the price named.
+        if let Some(least) = f.low_end() {
+            money(ui, icons, least, RISING, None)
+                .on_hover_text("If it sells for well under what others ask, as rares often do");
+            ui.label(RichText::new("to").color(RISING));
+        }
         money(ui, icons, &f.profit, RISING, None);
     });
     ui.horizontal_wrapped(|ui| {

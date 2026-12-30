@@ -2416,7 +2416,8 @@ that names are covered; it never touches the PC's clipboard. By hand:
       stricter until its cheapest ask half a divine or more, then its best
       are priced; the asks printed show how near each came.
 - [ ] A price check pressed during a look is never refused for it.
-- [ ] Judgement: do the finds sell for about what "sell for" says?
+- [ ] Judgement: do the finds sell for something between the two ends of "to
+      make"? Six others like it and the careful end are since 2026-12-30.
 - [ ] A flip bought and listed: My shop's "Price again" soon after names the
       same price (or none, with it listed at that price), unless other listings
       have changed.

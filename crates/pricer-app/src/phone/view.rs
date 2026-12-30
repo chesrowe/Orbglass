@@ -590,7 +590,7 @@ fn flips_card(w: &flips::Watch, config: &Config) -> Card {
         picture: "coin.normal",
         say: best.map_or_else(
             || "None found right now".into(),
-            |f| format!("Best: makes about {}", f.profit),
+            |f| format!("Best: makes {}", f.makes()),
         ),
         more: watch_card(config.flip_watch, &config.flip_spend),
         new: w.unseen(),
@@ -625,7 +625,7 @@ fn flip(f: &flips::Find, now: u64) -> Offer {
         title: f.name.clone(),
         rarity: rarity(&f.listing.item),
         price: price(f.price()),
-        gain: format!("Makes about {}", f.profit),
+        gain: format!("Makes {}", f.makes()),
         more: format!(
             "List it for {}. The next cheapest one costs {}.",
             f.resale, f.next
@@ -816,7 +816,7 @@ mod tests {
         assert_eq!(v["cards"][1]["new"], 1);
         assert_eq!(v["shop"]["gone"][0]["id"], "b");
         let item = &v["shop"]["items"][0];
-        assert_eq!(item["verdict"], "Too cheap: list it for 100 ex");
+        assert_eq!(item["verdict"], "Too cheap: list it for 90 ex");
         assert_eq!(item["mood"], ".bad");
         assert_eq!(item["up"], "listed 2h ago");
         assert_eq!(v["shop"]["read"], "Read 12m 00s ago.");
