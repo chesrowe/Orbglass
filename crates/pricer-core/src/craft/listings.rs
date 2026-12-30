@@ -162,7 +162,7 @@ impl Model {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::advisor::tests as with;
     use super::super::advisor::{Bench, Market};
     use super::*;
@@ -261,6 +261,23 @@ mod tests {
         assert!(Model::learn(&[], &[]).is_none());
     }
 
+    fn var(name: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| panic!("set {name}"))
+    }
+
+    /// The app's own crafting tables, for the measurements run by hand.
+    pub(in crate::craft) fn tables() -> Kit {
+        let table = |name: &str| -> serde_json::Value {
+            let text = std::fs::read_to_string(var(name)).unwrap();
+            let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            v["data"].take()
+        };
+        Kit::new(
+            serde_json::from_value(table("POE2_CRAFT_TABLES")).unwrap(),
+            serde_json::from_value(table("POE2_CRAFT_COE")).unwrap(),
+        )
+    }
+
     /// The app's tables, and the listings the overlay kept from its own checks
     /// (`<cache>/backtest/observed`), a check at a time. For the measurements
     /// below, run by hand after touching the constants:
@@ -271,15 +288,7 @@ mod tests {
     /// ```
     fn kept() -> (Kit, Vec<Vec<Listed>>) {
         let read = |path: String| std::fs::read_to_string(path).unwrap();
-        let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
-        let table = |name: &str| -> serde_json::Value {
-            let mut v: serde_json::Value = serde_json::from_str(&read(var(name))).unwrap();
-            v["data"].take()
-        };
-        let kit = Kit::new(
-            serde_json::from_value(table("POE2_CRAFT_TABLES")).unwrap(),
-            serde_json::from_value(table("POE2_CRAFT_COE")).unwrap(),
-        );
+        let kit = tables();
         let dir = var("OBSERVED");
         let sample: crate::backtest::Sample =
             serde_json::from_str(&read(format!("{dir}/sample.json"))).unwrap();

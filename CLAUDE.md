@@ -300,6 +300,9 @@ crates/
                                        listings.rs: what an item sells for, told from every
                                        listing the app's checks saw lately (which modifiers
                                        people pay for);
+                                       paid_for.rs: what a kind of item is paid for, learned from
+                                       a collected sample (data/prices/; rings so far), and how
+                                       to learn the next kind;
                                        advisor_words.rs: a craft as numbered steps, what it
                                        might give; making.rs: "Make an item": the cheapest way
                                        to wanted modifiers (states, every move's odds by the
@@ -545,6 +548,7 @@ data/licenses/    licence texts of what the program has inside it and no crate b
 data/pob/         augment_limits.json: socketables' "Limited to" (from PoB's ModRunes.lua,
                   MIT; scripts/augment_limits.py); socket_bound.json: runes that can never be
                   taken out, and the lines that tell them (scripts/socket_bound.py)
+data/prices/      what modifiers are paid for, by kind of item (craft/paid_for.rs makes it)
 fixtures/items/   item texts copied from the game (EE2's, plus a few hand-written)
 fixtures/http/    poe.ninja answers (recorded), trade and GitHub answers (hand-written)
 fixtures/http/lists/ the trade site's own mod and currency lists (recorded, whole), for the harness

@@ -1035,7 +1035,17 @@ the last week (the hundred most like it), which show which modifiers people pay
 for. The first searches follow each other within seconds while the trade site
 has had few requests, later ones wait half a minute, and they stop once none
 could show a better craft. An estimate can still be well off: only a
-search for the item itself is exact. An item with no modifiers yet is worth its own
+search for the item itself is exact.
+
+For rings, the estimates start from what 690 rings on the trade site were
+asking (2026-12-30), from 8 Exalted Orbs to over 100 Divine ones: which
+modifiers go with a high price, minion ones and combined resistances among
+them, and which hardly matter, such as Life Regeneration. On rings of sellers
+it had never seen that brought the guess from 9 times off to 6 on average, so it
+says better which of two rings is the dearer one than what either sells for.
+Other kinds of item go by general ratings of each modifier until their turn
+comes.
+ An item with no modifiers yet is worth its own
 search's price, as a base to craft on; that says nothing of what a crafted
 one sells for, so it isn't on the curve. The item in hand always goes by a search
 of its own, a new one each time its good modifiers change. Of the others, one
