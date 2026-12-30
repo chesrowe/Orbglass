@@ -13,6 +13,8 @@ Clipboard text of items, as the game's advanced copy (Ctrl+Alt+C) gives it.
   `unidentified_unique_ring.txt` (an unidentified unique Gold Ring) and
   `unique_andvarius.txt` (one the stand-in poe.ninja prices, for the harness)
   are hand-written too.
+  `currency_splinter_stack.txt` (19 Simulacrum Splinters) is hand-written for
+  a stack poe.ninja has no price for (issue 422).
   `rare_blood_mantle_cuirass.txt` is hand-written from a screenshot of the
   user's game (2026-12-19; the mods' names are made up, their lines, tiers
   and ranges are the item's): an item the full search priced at 42.5 ex

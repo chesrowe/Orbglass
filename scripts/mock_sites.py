@@ -450,6 +450,10 @@ def item_icon(name, base):
     return _ICONS.get(name) or _ICONS.get(base)
 
 
+# How many are in each listed stack, by turns.
+STACKS = (2, 10, 1, 40, 183)
+
+
 def like_item(text, i, dearer_mod=None):
     """The fields of a listed copy of the item `text` (the game's copy), its
     mod numbers scaled by `ROLLS[i % 4]`. With `dearer_mod`, the cheaper
@@ -506,6 +510,12 @@ def like_item(text, i, dearer_mod=None):
     listed = {"name": name, "typeLine": base, "baseType": base, "explicitMods": explicit,
               "implicitMods": [], "properties": [], "rarity": rarity or "Rare",
               "extended": extended}
+    # What stacks is for sale in stacks of every size, as the site writes them.
+    stack = next((l for l in lines if l.startswith("Stack Size:")), None)
+    if stack:
+        full = stack.rsplit("/", 1)[1]
+        listed["properties"].append({"name": "[StackSize|Stack Size]", "displayMode": 0,
+                                     "values": [[f"{STACKS[i % len(STACKS)]}/{full}", 0]]})
     icon = item_icon(name, base)
     if icon:
         listed["icon"] = icon

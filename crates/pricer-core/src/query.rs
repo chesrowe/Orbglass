@@ -74,6 +74,11 @@ pub struct QueryPlan {
     /// crafter. No filter of the search, so it isn't in what's printed.
     #[serde(skip)]
     pub finished: bool,
+    /// How many the item checked holds, when it stacks: its price is made
+    /// for all of them ([`crate::price::summarize`]). No filter of the search
+    /// either, so it isn't printed.
+    #[serde(skip)]
+    pub stack: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub identified: Option<bool>,
     /// A weapon's physical and elemental DPS, each kind it has, the larger
@@ -391,6 +396,7 @@ pub fn build(item: &ParsedItem, options: &QueryOptions) -> QueryPlan {
         rarity: None,
         corrupted: None,
         finished: item.flags.finished(),
+        stack: item.stack_size.as_ref().map(|s| s.value.max(1)),
         identified: None,
         dps: Vec::new(),
         defences: Vec::new(),

@@ -146,6 +146,7 @@ mod tests {
             currency: "exalted".to_owned(),
         };
         Summary {
+            stack: None,
             lowest: fair.map(ex),
             estimate: fair.map(|f| crate::estimate::Estimate {
                 fast: ex(f),

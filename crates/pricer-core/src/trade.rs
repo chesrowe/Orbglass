@@ -807,6 +807,17 @@ pub struct FetchedItem {
 }
 
 impl FetchedItem {
+    /// How many are in the stack for sale; `None` for what doesn't stack.
+    pub fn stack(&self) -> Option<u32> {
+        // By the property's text: the site gives its name plain or in markup,
+        // with the values in it or beside it.
+        self.properties.iter().find_map(|p| {
+            let text = p.text();
+            let size = crate::parse::stack_size(text.strip_prefix("Stack Size: ")?)?;
+            Some(size.value.max(1))
+        })
+    }
+
     /// Whether nothing can be changed on it any more
     /// ([`crate::item_rules::is_finished`]).
     pub fn finished(&self) -> bool {

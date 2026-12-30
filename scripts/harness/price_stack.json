@@ -1,0 +1,11 @@
+{
+  "about": "A stack with no price on poe.ninja: priced whole by what one costs in each listing, whatever its size, with the price of one beside it.",
+  "scenario": "varied",
+  "steps": [
+    {"price": "../../fixtures/items/currency_splinter_stack.txt"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/panel/content/quote/summary/stack/size", "equals": 19}},
+    {"expect_text": "For your stack of 19"},
+    {"expect_text": "stack of 40"}
+  ]
+}

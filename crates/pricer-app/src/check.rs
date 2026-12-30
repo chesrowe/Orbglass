@@ -424,6 +424,14 @@ fn describe_trade(item: &ParsedItem, q: &TradeQuote) -> String {
             );
         }
     }
+    if let Some(stack) = &s.stack {
+        let _ = writeln!(
+            out,
+            "  prices are for your stack of {}; each {}",
+            stack.size,
+            money(&stack.each)
+        );
+    }
     let skipped = s.listings.iter().filter(|l| l.left_out.is_some()).count();
     let _ = writeln!(
         out,
@@ -485,6 +493,11 @@ fn describe_trade(item: &ParsedItem, q: &TradeQuote) -> String {
         } else {
             String::new()
         };
+        let stack = match (l.stack, &l.each) {
+            (Some(n), Some(each)) => format!(" stack of {n}, {each} each"),
+            (Some(n), None) => format!(" stack of {n}"),
+            _ => String::new(),
+        };
         // The listed price only when it was in another currency.
         let listed = l
             .converted_from()
@@ -503,7 +516,7 @@ fn describe_trade(item: &ParsedItem, q: &TradeQuote) -> String {
             .unwrap_or_default();
         let _ = writeln!(
             out,
-            "    {shown:>10}  {listed:>12}  {age:>4}  {seller:<7}  {ilvl:<8} {versus:<6} {times:<3} {corrupted}{left}"
+            "    {shown:>10}  {listed:>12}  {age:>4}  {seller:<7}  {ilvl:<8} {versus:<6} {times:<3} {corrupted}{stack}{left}"
         );
     }
     let _ = writeln!(out, "  {}", q.url);

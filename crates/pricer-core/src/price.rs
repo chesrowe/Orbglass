@@ -167,6 +167,17 @@ pub struct Listing {
     pub price: Money,
     /// The price in the display currency, if the rates are known.
     pub shown: Option<Money>,
+    /// How many are for sale, when the item checked stacks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<u32>,
+    /// What one of them comes to at this price, in the display currency.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub each: Option<Money>,
+    /// The amount compared, in the listing's own currency: the price's, but
+    /// for an item that stacks ([`stack_amount`]).
+    #[serde(skip)]
+    whole: f64,
+    /// `whole` in the primary currency.
     #[serde(skip)]
     value: Option<f64>,
     pub account: String,
@@ -197,9 +208,16 @@ pub struct Listing {
 }
 
 impl Listing {
-    /// The price in the primary currency, if the rates are known.
+    /// What the price says of the item checked, in the primary currency, if
+    /// the rates are known: the price itself, or for a stack what as many as
+    /// the player holds come to at it.
     pub(crate) fn value(&self) -> Option<f64> {
         self.value
+    }
+
+    /// The same without rates, in the listing's own currency.
+    pub(crate) fn amount(&self) -> f64 {
+        self.whole
     }
 
     /// The price as listed, when `shown` converted it from another currency
@@ -211,6 +229,30 @@ impl Listing {
             .filter(|shown| shown.currency != self.price.currency)
             .map(|_| &self.price)
     }
+}
+
+/// What `held` of an item that stacks come to at a listing's price, `amount`,
+/// when `listed` of them are for sale there.
+///
+/// An instant buyout is bought whole, so its price is the whole stack's. In
+/// person the site's price is for one. (Players' word for both, from the
+/// official forum's threads 3878224 and 1874898, and Ches's for the first. The
+/// site shows no difference, and GGG says nothing of it there.) Until 2026-12-30 every
+/// price was read as the item's, so splinters in stacks of 1 and of 183 were
+/// compared as they stood (issue 422).
+fn stack_amount(amount: f64, instant: bool, listed: u32, held: u32) -> f64 {
+    let sold = if instant { listed.max(1) } else { 1 };
+    // Multiplied first: whole numbers stay exact, so equal prices stay equal.
+    amount * f64::from(held) / f64::from(sold)
+}
+
+/// What one of a stack is worth, beside the whole stack's price.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StackPrice {
+    /// How many the player holds: what the [`Summary`]'s prices are for.
+    pub size: u32,
+    /// One, at the estimate's fair price (the lowest listing's without one).
+    pub each: Option<Money>,
 }
 
 /// A seller's state when the search ran.
@@ -235,6 +277,11 @@ impl Seller {
 /// The listings of a search, cheapest first, one an account.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Summary {
+    /// For more than one of an item that stacks: its size, and one's price.
+    /// `lowest` and `estimate` are the whole stack's, as poe.ninja's price of
+    /// a stack is (and as My shop asks for it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<StackPrice>,
     /// The cheapest listing, as listed (bait and mistakes included).
     pub lowest: Option<Money>,
     /// What the item would likely sell for, from the listings that look real.
@@ -423,6 +470,7 @@ pub fn summarize(
     now: SystemTime,
     facts: SearchFacts,
 ) -> Summary {
+    let held = facts.plan.and_then(|p| p.stack);
     let mut listings: Vec<Listing> = results
         .iter()
         .filter_map(|r| {
@@ -431,15 +479,27 @@ pub fn summarize(
                 amount: price.amount,
                 currency: price.currency.clone(),
             };
-            let value = rates.and_then(|r| r.to_primary(price.amount, &price.currency));
+            let instant = r.listing.fee.is_some();
+            let primary = |amount| rates.and_then(|r| r.to_primary(amount, &price.currency));
+            let show = |value: Option<f64>| value.and_then(|v| rates?.show(v, display));
+            let stack = held.map(|_| r.item.stack().unwrap_or(1));
+            let amount_of = |n: u32| {
+                stack.map_or(price.amount, |listed| {
+                    stack_amount(price.amount, instant, listed, n)
+                })
+            };
+            let whole = amount_of(held.unwrap_or(1));
             Some(Listing {
-                shown: value.and_then(|v| rates?.show(v, display)),
-                value,
+                shown: show(primary(price.amount)),
+                each: stack.and_then(|_| show(primary(amount_of(1)))),
+                stack,
+                whole,
+                value: primary(whole),
                 price,
                 account: r.listing.account.name.clone(),
                 age: listing_age(r.listing.indexed.as_deref(), now),
                 seller: Seller::of(&r.listing.account),
-                instant: r.listing.fee.is_some(),
+                instant,
                 listed_times: 1,
                 item_level: r.item.ilvl,
                 corrupted: r.item.corrupted,
@@ -456,14 +516,23 @@ pub fn summarize(
                 .partial_cmp(&b.value)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
+    } else if held.is_some()
+        && listings
+            .windows(2)
+            .all(|w| w[0].price.currency == w[1].price.currency)
+    {
+        // No rates, but one currency: the site's order is by the price of
+        // whole stacks, big and small alike.
+        listings.sort_by(|a, b| a.amount().total_cmp(&b.amount()));
     }
     // How many times each account listed each price.
-    let mut times: HashMap<(String, String, u64), u32> = HashMap::new();
+    let mut times: HashMap<(String, String, u64, Option<u32>), u32> = HashMap::new();
     let key = |l: &Listing| {
         (
             l.account.clone(),
             l.price.currency.clone(),
             l.price.amount.to_bits(),
+            l.stack,
         )
     };
     for l in &listings {
@@ -475,9 +544,15 @@ pub fn summarize(
         l.listed_times = times[&key(l)];
     }
 
-    let lowest = listings
-        .first()
-        .map(|l| l.shown.clone().unwrap_or_else(|| l.price.clone()));
+    // As listed, but for a stack: what the player's own comes to at it.
+    let lowest = listings.first().map(|l| {
+        l.value
+            .and_then(|v| rates?.show(v, display))
+            .unwrap_or_else(|| Money {
+                amount: l.amount(),
+                currency: l.price.currency.clone(),
+            })
+    });
     if let Some(plan) = facts.plan {
         for l in &mut listings {
             l.versus = Some(crate::versus::compare(plan, &l.details));
@@ -485,7 +560,12 @@ pub fn summarize(
     }
     let plan = facts.plan;
     let sellers = floor_sellers(&listings);
-    let mut worthless_why = if sellers > 0 {
+    // Of what stacks, a few are saved up, not vendored: a splinter is worth
+    // next to nothing until there are enough, so none of it is ever called
+    // worthless.
+    let mut worthless_why = if held.is_some() {
+        None
+    } else if sellers > 0 {
         Some(Worthless::Floor { sellers })
     } else if worthless(&listings, plan, rates) {
         Some(Worthless::LowLevel)
@@ -502,11 +582,23 @@ pub fn summarize(
         rates,
         display,
     );
-    if worthless_why.is_none() && estimate.as_ref().is_some_and(|e| unsellable(e, rates)) {
+    if worthless_why.is_none()
+        && held.is_none()
+        && estimate.as_ref().is_some_and(|e| unsellable(e, rates))
+    {
         worthless_why = Some(Worthless::Unsellable);
     }
     let drivers = plan.map_or_else(Vec::new, |p| crate::drivers::drivers(p, &listings));
+    let stack = held.filter(|&n| n > 1).map(|size| StackPrice {
+        size,
+        each: estimate
+            .as_ref()
+            .map(|e| &e.fair)
+            .or(lowest.as_ref())
+            .map(|whole| one_of(whole, size, rates, display)),
+    });
     Summary {
+        stack,
         lowest,
         estimate,
         total,
@@ -517,6 +609,19 @@ pub fn summarize(
         drivers,
         listings,
     }
+}
+
+/// One of `size`, when all of them are worth `whole`.
+fn one_of(whole: &Money, size: u32, rates: Option<&Rates>, display: &str) -> Money {
+    let each = Money {
+        amount: whole.amount / f64::from(size),
+        currency: whole.currency.clone(),
+    };
+    // In the display currency again: a stack worth divines may be of things
+    // worth exalted orbs.
+    rates
+        .and_then(|r| r.show(r.to_primary(each.amount, &each.currency)?, display))
+        .unwrap_or(each)
 }
 
 /// How long ago a listing was indexed (`indexed`, the site's time), as of
@@ -904,6 +1009,92 @@ pub(crate) mod tests {
             .into_iter()
             .flatten()
             .collect()
+    }
+
+    /// A plan for this many Simulacrum Splinters, which poe.ninja had no price
+    /// for (issue 422).
+    fn splinters(held: u32) -> crate::query::QueryPlan {
+        let item = crate::parse(&format!(
+            "Item Class: Stackable Currency\nRarity: Currency\nSimulacrum Splinter\n--------\n\
+             Stack Size: {held}/300\n"
+        ))
+        .unwrap();
+        let config = crate::Config::default();
+        crate::query::build(
+            &item,
+            &crate::query::QueryOptions::from_config(&config, None),
+        )
+    }
+
+    /// Stacks for sale, one a seller: how many, for how much, at once or not.
+    fn stacks(of: &[(u32, f64, bool)]) -> Vec<FetchResult> {
+        let one = |(i, &(n, amount, instant)): (usize, &(u32, f64, bool))| {
+            let fee = if instant { r#""fee":5,"# } else { "" };
+            format!(
+                r#"{{"id":"x","listing":{{"indexed":"2026-12-10T18:00:00Z",{fee}"account":{{"name":"s{i}"}},
+                    "price":{{"type":"~price","amount":{amount},"currency":"exalted"}}}},
+                    "item":{{"properties":[{{"name":"[StackSize|Stack Size]",
+                        "values":[["{n}/300",0]],"displayMode":0}}]}}}}"#
+            )
+        };
+        fetched(&of.iter().enumerate().map(one).collect::<Vec<_>>())
+    }
+
+    fn sum_stacks(of: &[(u32, f64, bool)], held: u32, rates: Option<&Rates>) -> Summary {
+        let plan = splinters(held);
+        let facts = SearchFacts {
+            plan: Some(&plan),
+            ..SearchFacts::default()
+        };
+        let now = parse_time("2026-12-10T21:00:00Z").unwrap();
+        summarize(&stacks(of), 3, false, rates, "exalted", now, facts)
+    }
+
+    /// Issue 422: 19 splinters were priced as one listing, whether of 1 or of
+    /// 183. An instant buyout's price is its whole stack's (Ches, 2026-12-30).
+    #[test]
+    fn a_stack_is_priced_whole_by_what_one_costs_in_each_listing() {
+        // Half an exalted each, three times over.
+        let sold = [(2, 1.0, true), (10, 5.0, true), (180, 90.0, true)];
+        for r in [Some(&rates()), None] {
+            let s = sum_stacks(&sold, 20, r);
+            let e = s.estimate.as_ref().unwrap();
+            assert_eq!(
+                (e.fast.to_string(), e.fair.to_string()),
+                ("10 ex".into(), "10 ex".into())
+            );
+            assert!(e.one_price && !s.worthless);
+            assert_eq!(s.lowest.as_ref().unwrap().to_string(), "10 ex");
+            let stack = s.stack.unwrap();
+            assert_eq!(stack.size, 20);
+            assert_eq!(stack.each.unwrap().to_string(), "0.5 ex");
+            // Each listing keeps its price as listed.
+            let listed: Vec<_> = s.listings.iter().map(|l| l.price.amount).collect();
+            assert_eq!(listed, [1.0, 5.0, 90.0]);
+            assert_eq!(s.listings[2].stack, Some(180));
+        }
+    }
+
+    /// The cheapest is the cheapest each, not the smallest stack; in person
+    /// the price is for one already.
+    #[test]
+    fn stacks_are_ordered_by_what_one_costs() {
+        let sold = [(1, 1.0, true), (4, 0.5, false), (100, 10.0, true)];
+        for r in [Some(&rates()), None] {
+            let s = sum_stacks(&sold, 10, r);
+            let order: Vec<_> = s.listings.iter().map(|l| l.stack.unwrap()).collect();
+            assert_eq!(order, [100, 4, 1]);
+            assert_eq!(s.lowest.unwrap().to_string(), "1 ex");
+        }
+    }
+
+    /// One splinter is saved up, not vendored, and has no stack to speak of.
+    #[test]
+    fn a_single_one_of_what_stacks_is_no_trash() {
+        let sold = [(100, 5.0, true), (100, 6.0, true), (100, 7.0, true)];
+        let s = sum_stacks(&sold, 1, Some(&rates()));
+        assert!(!s.worthless && s.stack.is_none());
+        assert_eq!(s.lowest.unwrap().to_string(), "0.05 ex");
     }
 
     #[test]

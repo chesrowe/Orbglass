@@ -370,7 +370,11 @@ mod's share; mods without a tier, an implicit too, go before a pseudo total,
 and a retry that would leave only the base's implicit isn't sent).
 Listing prices are converted with poe.ninja's currency rates into
 `display_currency` (divines once a price is worth one), and each seller is
-shown once, at their cheapest. A repeated check within 10 minutes sends nothing.
+shown once, at their cheapest. For something that stacks (splinters, say), the
+prices are for as many as you hold ("For your stack of 19"), with the price of
+one beside them: an instant buyout sells its whole stack, so its price is
+shared out over the stack's size, while an in-person price is for one already.
+A repeated check within 10 minutes sends nothing.
 
 Each listing is marked against your item's rolls, over the stats the search
 used: **better** (some higher, none lower), **worse**, **mixed** or **same**
