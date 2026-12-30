@@ -591,7 +591,8 @@ pub trait TradeClient {
 
 /// Who a request goes as: anonymous unless the user's own session (a live
 /// alert's token fetch, Travel, the sales history) or GGG sign-in (the
-/// Trader, a signed-in player's price checks) goes with it (rule 7).
+/// Trader, a signed-in player's price checks and other searches) goes with
+/// it (rule 7).
 #[derive(Clone, Copy)]
 enum Auth<'a> {
     Anonymous,
@@ -600,7 +601,8 @@ enum Auth<'a> {
 }
 
 /// The user's GGG sign-in (an OAuth access token with `account:trade`), for
-/// the searches and fetches of the Trader and of price checks. Never printed: its `Debug` hides it.
+/// the searches and fetches of the Trader, of price checks and of the app's
+/// other trade searches. Never printed: its `Debug` hides it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bearer(String);
 
@@ -819,8 +821,7 @@ impl HttpTradeClient {
 
     /// [`Self::send`], with the user's session as a cookie (only for a live
     /// alert's token fetch, [`TradeClient::fetch_live`]) or their GGG
-    /// sign-in as a bearer token (only for the Trader's searches and
-    /// fetches) when given.
+    /// sign-in as a bearer token (only for searches and fetches) when given.
     async fn send_as<T: DeserializeOwned>(
         &self,
         policy: Policy,
@@ -1188,7 +1189,7 @@ impl HttpTradeClient {
         self.fetch_signed_in(search_id, ids, bearer).await
     }
 
-    /// [`Self::search_value`], anonymous and never from memory: what the
+    /// [`Self::search_value`], never from memory: what the
     /// site says now. For the user's own shop, where an answer some minutes
     /// old would show what has sold since as still there, and miss a price
     /// changed because the app said to.
@@ -1196,13 +1197,14 @@ impl HttpTradeClient {
         &self,
         league: &str,
         request: &serde_json::Value,
+        bearer: Option<&Bearer>,
     ) -> Result<SearchResult, NetError> {
         self.send_as(
             Policy::Search,
             Method::POST,
             self.url(SEARCH_PATH, &[league]),
             Some(request.to_string()),
-            Auth::Anonymous,
+            bearer.map_or(Auth::Anonymous, Auth::Bearer),
         )
         .await
     }
@@ -1212,8 +1214,10 @@ impl HttpTradeClient {
         &self,
         search_id: &str,
         ids: &[String],
+        bearer: Option<&Bearer>,
     ) -> Result<Vec<FetchResult>, NetError> {
-        self.fetch_sent(search_id, ids, Auth::Anonymous).await
+        let auth = bearer.map_or(Auth::Anonymous, Auth::Bearer);
+        self.fetch_sent(search_id, ids, auth).await
     }
 
     async fn fetch_as(

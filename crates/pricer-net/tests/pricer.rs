@@ -1691,6 +1691,149 @@ async fn a_refused_sign_in_leaves_the_check_anonymous() {
     assert_eq!(who_asked(&sites).await, [true, false, false, false]);
 }
 
+/// An agent's searches (`trade-search`) go as the player's checks do (Ches,
+/// 2026-12-30), and like them never signed in to a stand-in.
+#[tokio::test]
+async fn a_free_search_goes_with_the_players_sign_in() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 1000).await;
+    let query = serde_json::json!({ "query": { "name": "Goldrim" } });
+    let quote = signed_in(sites.pricer())
+        .free_search(query.clone(), 5)
+        .await
+        .unwrap();
+    assert!(quote.signed_in);
+    assert_eq!(who_asked(&sites).await, [true, true]);
+
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 1000).await;
+    let visitor = sites
+        .pricer()
+        .with_league("Standard")
+        .with_sign_in(std::sync::Arc::new(|| {
+            Box::pin(async { panic!("not even asked for") })
+        }));
+    assert!(!visitor.free_search(query, 5).await.unwrap().signed_in);
+    assert_eq!(who_asked(&sites).await, [false, false]);
+}
+
+#[tokio::test]
+async fn a_refused_sign_in_leaves_a_free_search_anonymous() {
+    let sites = Sites::new().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(header("authorization", "Bearer at-check"))
+        .respond_with(ResponseTemplate::new(401))
+        .with_priority(1)
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    takes_up_to(&sites, 1000).await;
+    let query = serde_json::json!({ "query": { "name": "Goldrim" } });
+    let quote = signed_in(sites.pricer())
+        .free_search(query, 5)
+        .await
+        .unwrap();
+    assert!(!quote.signed_in);
+    assert_eq!(who_asked(&sites).await, [true, false, false]);
+}
+
+/// Ches, 2026-12-30: "make them all use it". The app's own searches, which
+/// went as a visitor's until then.
+#[tokio::test]
+async fn the_apps_own_searches_go_with_the_players_sign_in() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    takes_up_to(&sites, 1000).await;
+    let pricer = signed_in(sites.pricer());
+    let query = serde_json::json!({ "name": "Goldrim", "type": "Felt Cap" });
+    pricer.unique_listings(&query, 5).await.unwrap();
+    pricer
+        .shop("Seller#1234", std::time::Duration::ZERO)
+        .await
+        .unwrap();
+    let watch = pricer_core::flips::Watch::default();
+    let look = pricer.flip_look(watch, "1 divine", "1 divine", None, 1000);
+    look.await.1.unwrap().expect("a hunt was due");
+    let asked = who_asked(&sites).await;
+    assert!(asked.len() >= 5, "{asked:?}");
+    assert!(asked.iter().all(|signed| *signed), "{asked:?}");
+}
+
+/// The upgrade watch's look at a unique: its search and its fetch.
+#[tokio::test]
+async fn the_upgrade_watchs_uniques_go_with_the_players_sign_in() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 1000).await;
+    let pricer = signed_in(sites.pricer());
+    let query = serde_json::json!({ "name": "Goldrim", "type": "Felt Cap" });
+    let found = pricer.watch_search(&query, true, None).await.unwrap();
+    let ids = &found.result;
+    pricer
+        .watch_fetch(&found.id, ids, true, None)
+        .await
+        .unwrap();
+    assert_eq!(who_asked(&sites).await, [true, true]);
+}
+
+/// The app's own searches go on for hours: a sign-in the site refused isn't
+/// sent with each of them.
+#[tokio::test]
+async fn a_refused_sign_in_is_not_sent_again() {
+    let sites = Sites::new().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(header("authorization", "Bearer at-check"))
+        .respond_with(ResponseTemplate::new(401))
+        .with_priority(1)
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    takes_up_to(&sites, 1000).await;
+    let pricer = signed_in(sites.pricer());
+    for name in ["Goldrim", "Wanderlust"] {
+        let query = serde_json::json!({ "name": name, "type": "Felt Cap" });
+        pricer.unique_listings(&query, 5).await.unwrap();
+    }
+    // The first asks twice; both fetches and the second search go without.
+    assert!(who_asked(&sites).await[0]);
+    assert!(who_asked(&sites).await[1..].iter().all(|signed| !signed));
+}
+
+/// Signed in, an agent's searches count against the same limits as the
+/// player's own checks, so they stop while a whole check still fits.
+#[tokio::test]
+async fn a_free_search_leaves_room_for_a_price_check() {
+    let sites = Sites::new().await;
+    // 7 of 10 used once this one is answered: a check's three still fit, but
+    // not with another free search before them.
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(
+            json(search_answer("q", &ids("f", 5), 5))
+                .insert_header("X-Rate-Limit-Policy", "trade-search-request-limit")
+                .insert_header("X-Rate-Limit-Rules", "Account")
+                .insert_header("X-Rate-Limit-Account", "10:60:60")
+                .insert_header("X-Rate-Limit-Account-State", "7:60:0"),
+        )
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/"))
+        .respond_with(json(weighted_fetch(&ids("f", 5), 1.0)))
+        .mount(&sites.trade)
+        .await;
+    let pricer = signed_in(sites.pricer());
+    let query = |name: &str| serde_json::json!({ "query": { "name": name } });
+    pricer.free_search(query("Goldrim"), 5).await.unwrap();
+    let e = pricer
+        .free_search(query("Wanderlust"), 5)
+        .await
+        .unwrap_err();
+    assert!(matches!(e, pricer_net::NetError::RateLimited { .. }), "{e}");
+}
+
 /// The site's own words don't say where to log in; the app's do. Once
 /// signed in, they don't ask for it again.
 #[tokio::test]

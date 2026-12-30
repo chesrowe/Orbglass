@@ -840,7 +840,7 @@ impl Worker {
     /// check: a check doesn't stop it, nor it a check.
     /// On the real site it goes with the user's GGG sign-in (PoB's, with
     /// trade): the site takes weighted searches from no one else. A
-    /// `unique`'s, by name, goes anonymously, as a price check's does.
+    /// `unique`'s, by name, goes as a price check's does.
     pub fn trader_search(
         self: &Arc<Self>,
         id: u64,
@@ -909,7 +909,7 @@ impl Worker {
     }
 
     /// The trade site's page for one listing the Trader found (one
-    /// anonymous search: [`pricer_net::pricer::Pricer::listing_page`]).
+    /// search: [`pricer_net::pricer::Pricer::listing_page`]).
     pub fn trader_listing_page(
         self: &Arc<Self>,
         slot: String,

@@ -977,6 +977,7 @@ pub fn run(mut req: Request, long: LongRun) -> Result<()> {
                 other => other.ok(),
             };
             pricer.map(|pricer| {
+                let pricer = crate::check::signed_in(pricer, &req.config, &req.cache_dir);
                 Arc::new(std::sync::Mutex::new(crate::optimize::RareShop {
                     pricer: Arc::new(pricer),
                     handle: runtime.handle().clone(),

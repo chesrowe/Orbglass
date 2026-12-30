@@ -24,6 +24,7 @@ use anyhow::{Context, Result};
 use pricer_core::Config;
 use pricer_core::loot_filter::exceptional::{self as ex, Price, Target};
 use pricer_net::NetError;
+use pricer_net::pricer::How;
 use serde::{Deserialize, Serialize};
 
 /// MrW's prices count as current while their newest scan is this young
@@ -248,6 +249,7 @@ pub fn sweep(
     let items = pricer_core::items::index();
     let targets = ex::candidates(neversink, |b| items.category_of_base(b).map(str::to_owned));
     let pricer = pricer_net::Pricer::new(config, cache_dir, &crate::check::endpoints())?;
+    let pricer = crate::check::signed_in(pricer, config, cache_dir);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -280,14 +282,13 @@ pub fn sweep(
             ..Progress::default()
         };
         progress(&p);
-        let trade = pricer.trade_client();
         let ended = price_all(
             &targets,
             started,
             &mut own,
             &mut p,
             stop,
-            async |target| price_one(trade, &league, target, &to_ex, stop).await,
+            async |target| price_one(&pricer, &league, target, &to_ex, stop).await,
             |own, p| {
                 own.save(cache_dir)?;
                 progress(p);
@@ -365,12 +366,13 @@ async fn price_all(
 /// One base: its search, then a fetch of the cheapest listings, each
 /// followed by [`PAUSE`].
 async fn price_one(
-    trade: &pricer_net::trade::HttpTradeClient,
+    pricer: &pricer_net::Pricer,
     league: &str,
     target: &Target,
     to_ex: &impl Fn(f64, &str) -> Option<f64>,
     stop: &AtomicBool,
 ) -> Result<Price, NetError> {
+    let trade = pricer.trade_client();
     // Its turn waited for, not given up: a base refused is only asked about
     // once more in a sweep, and the wait here is usual, not a fault.
     while let Err(e) = trade.background_turn() {
@@ -382,11 +384,11 @@ async fn price_one(
         }
         pause(retry_in, stop).await;
     }
-    let found = trade
-        .search_value(league, &ex::search_request(target), None)
+    let found = pricer
+        .search_as_player(league, &ex::search_request(target), How::Kept)
         .await;
     pause(PAUSE, stop).await;
-    let found = found?;
+    let (found, bearer) = found?;
     let mut price = Price {
         base: target.base.clone(),
         class: String::new(),
@@ -403,7 +405,7 @@ async fn price_one(
         return Ok(price);
     }
     let ids = &found.result[..found.result.len().min(LISTINGS)];
-    let listings = trade.fetch_signed_in(&found.id, ids, None).await;
+    let listings = trade.fetch_signed_in(&found.id, ids, bearer.as_ref()).await;
     pause(PAUSE, stop).await;
     let (value, samples) = ex::price_listings(target, &listings?, to_ex);
     price.value_ex = value;

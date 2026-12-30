@@ -97,7 +97,7 @@ fn too_complex_words(signed_in: bool) -> &'static str {
         "the trade site doesn't allow a search this big: untick some modifiers and search again"
     } else {
         "the trade site only allows small searches from someone who isn't signed in: sign in \
-         under Settings > Character import (and keep \"Use my GGG sign-in for price checks\" \
+         under Settings > Character import (and keep \"Use my GGG sign-in for trade searches\" \
          ticked), or untick some modifiers"
     }
 }

@@ -152,6 +152,9 @@ pub struct FreeQuote {
     pub search_id: String,
     /// The search on the trade site, to open in a browser.
     pub url: String,
+    /// Whether it went with the player's GGG sign-in: the site takes bigger
+    /// searches then, and more of them.
+    pub signed_in: bool,
     /// Listings fetched, before the summary keeps one an account.
     pub fetched: usize,
     pub summary: Summary,
@@ -363,6 +366,10 @@ pub struct Pricer {
     /// Where a price check gets the player's GGG sign-in
     /// ([`Self::with_sign_in`]); `None`: they all go anonymously.
     sign_in: Option<SignIn>,
+    /// The sign-in the site last refused (401), which isn't sent again: the
+    /// app's own searches go on for hours, and each would cost two requests.
+    /// One renewed or made anew is another, and is tried.
+    refused_sign_in: Mutex<Option<Bearer>>,
     /// The GGG sign-in goes to a stand-in too: only for tests
     /// ([`Self::with_sign_in_anywhere`]).
     sign_in_anywhere: bool,
@@ -380,6 +387,18 @@ pub struct Pricer {
     /// a good list is kept a day, but a failure isn't kept anywhere, so
     /// without this each of the thirty gems would ask for it again.
     items_refused: Mutex<Option<std::time::Instant>>,
+}
+
+/// How a search that isn't a price check's is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// Answered from memory when asked lately ([`HttpTradeClient::search_value`]).
+    Kept,
+    /// As that, and only into the room a price check leaves
+    /// ([`HttpTradeClient::search_sparing`]).
+    Sparing,
+    /// Always asked anew ([`HttpTradeClient::search_now`]).
+    Now,
 }
 
 /// How long a smaller limit the trade site showed is kept to. It moved more
@@ -468,6 +487,7 @@ impl Pricer {
             live_base: trade::BASE_URL.to_owned(),
             trader_mods: Mutex::new(None),
             limits_met: Mutex::new(LimitsMet::default()),
+            refused_sign_in: Mutex::new(None),
             sign_in: None,
             sign_in_anywhere: false,
             // Only listings from the real site are worth a backtest.
@@ -502,16 +522,63 @@ impl Pricer {
         self
     }
 
-    /// The sign-in for one price check, or `None` to send it anonymously.
-    /// Never for a stand-in (rule 7), so it isn't even asked for then.
-    async fn price_check_bearer(&self) -> Option<Bearer> {
+    /// The sign-in for one price check, or another trade search, or `None` to
+    /// send it anonymously. Never for a stand-in (rule 7), so it isn't even
+    /// asked for then.
+    pub async fn player_bearer(&self) -> Option<Bearer> {
         let sign_in = self.sign_in.as_ref()?;
         let allowed = self.config.price_checks_signed_in
             && (self.trades_on_the_real_site() || self.sign_in_anywhere);
         if !allowed {
             return None;
         }
-        sign_in().await
+        let bearer = sign_in().await?;
+        let refused = self.refused_sign_in.lock().unwrap();
+        (refused.as_ref() != Some(&bearer)).then_some(bearer)
+    }
+
+    /// Notes that the site doesn't take the sign-in (taken back on GGG's
+    /// side, say): what follows goes as a visitor's.
+    fn sign_in_refused(&self, bearer: &Bearer) {
+        tracing::warn!("the trade site refused the sign-in; searching without it");
+        *self.refused_sign_in.lock().unwrap() = Some(bearer.clone());
+    }
+
+    /// One search that isn't a price check's, as the player (Ches,
+    /// 2026-12-30: "make them all use it"): the flip finder's, a unique's
+    /// listings, My shop, an agent's... Signed in when price checks are, and
+    /// again without it when the site doesn't take the sign-in: better a
+    /// visitor's answer than none. With it comes the sign-in it went with,
+    /// for the fetches of what it found.
+    pub async fn search_as_player(
+        &self,
+        league: &str,
+        request: &serde_json::Value,
+        how: How,
+    ) -> Result<(pricer_core::trade::SearchResult, Option<Bearer>), NetError> {
+        let bearer = self.player_bearer().await;
+        match self.search_how(league, request, bearer.as_ref(), how).await {
+            Err(NetError::Status { status: 401, .. }) if bearer.is_some() => {
+                self.sign_in_refused(bearer.as_ref().expect("checked"));
+                let found = self.search_how(league, request, None, how).await?;
+                Ok((found, None))
+            }
+            other => Ok((other?, bearer)),
+        }
+    }
+
+    async fn search_how(
+        &self,
+        league: &str,
+        request: &serde_json::Value,
+        bearer: Option<&Bearer>,
+        how: How,
+    ) -> Result<pricer_core::trade::SearchResult, NetError> {
+        match how {
+            How::Kept => self.trade.search_value(league, request, bearer).await,
+            How::Sparing => self.trade.search_sparing(league, request, bearer).await,
+            How::Now => self.trade.search_now(league, request, bearer).await,
+        }
     }
 
     /// Sends the GGG sign-in to whatever trade site `endpoints` named:
@@ -1024,7 +1091,7 @@ impl Pricer {
         let itself = u64::from(own.is_some_and(|o| o.listing.fee.is_some()));
         // One sign-in for the whole check: its later searches and its fetches
         // go as its first search did.
-        let mut signed = self.price_check_bearer().await;
+        let mut signed = self.player_bearer().await;
         let mut asked = Asked {
             left: MOST_SEARCHES,
             left_out: Vec::new(),
@@ -1034,7 +1101,7 @@ impl Pricer {
             // The site doesn't take the sign-in (taken back on GGG's side,
             // say): better a small search as a visitor than none at all.
             Err(NetError::Status { status: 401, .. }) if signed.is_some() => {
-                tracing::warn!("the trade site refused the sign-in; searching without it");
+                self.sign_in_refused(signed.as_ref().expect("checked"));
                 signed = None;
                 self.ask(league, &mut plan, None, &mut asked).await?
             }
@@ -1159,21 +1226,29 @@ impl Pricer {
     /// never past [`MAX_LISTINGS`] (rule 8's ceiling; a quick look needs no
     /// more than a check). It doesn't stop at [`TARGET_SELLERS`] sellers as
     /// a check does: an agent asking for 30 wants to see 30 (the default,
-    /// 20, is two fetches). Always anonymous: it isn't the Trader's weighted search, so
-    /// no sign-in goes with it (rule 7). Not kept for the backtest: what an
-    /// agent asks for by hand isn't a sample of the user's own checks.
+    /// 20, is two fetches). Not kept for the backtest: what an agent asks for
+    /// by hand isn't a sample of the user's own checks.
+    ///
+    /// It goes with the player's GGG sign-in as a price check does (Ches,
+    /// 2026-12-30: the site refuses a visitor all but small searches), by the
+    /// same switch. Signed in or not it draws on the limits the player's own
+    /// checks need, and an agent may send many in a row, so it only goes into
+    /// the room a whole price check leaves.
     pub async fn free_search(
         &self,
         request: serde_json::Value,
         want: usize,
     ) -> Result<FreeQuote, NetError> {
         let league = self.league().await?;
-        let found = self.trade.search_value(&league, &request, None).await?;
+        let (found, signed) = self
+            .search_as_player(&league, &request, How::Sparing)
+            .await?;
+        let bearer = signed.as_ref();
         let want = want.clamp(1, MAX_LISTINGS);
         let ids = &found.result[..found.result.len().min(want)];
         let mut results = Vec::new();
         for (i, batch) in ids.chunks(FETCH_BATCH).enumerate() {
-            match self.trade.fetch_signed_in(&found.id, batch, None).await {
+            match self.trade.fetch_sparing(&found.id, batch, bearer).await {
                 Ok(more) => results.extend(more),
                 // The first fetch failing is the answer; a later one ends the
                 // fetching with what was found, as a check does.
@@ -1199,6 +1274,7 @@ impl Pricer {
             league,
             request,
             search_id: found.id,
+            signed_in: signed.is_some(),
             fetched: results.len(),
             summary,
         })
@@ -1209,7 +1285,6 @@ impl Pricer {
     /// `pause` before each request but the first. A whole shop is far more
     /// than a price check asks for, and faster collectors drew 600 s
     /// penalties (`kalguuran::PAUSE`), so the caller sets the pace.
-    /// Anonymous: anyone may search for a seller (rule 7).
     ///
     /// A failure after the first search keeps what was read and says so
     /// ([`ShopQuote::stopped`]): the caller must not take what is missing
@@ -1221,7 +1296,7 @@ impl Pricer {
         // The fetch names the search its ids came from: the first one's id
         // is right for all but a large shop's, whose ids are fetched under
         // the search that showed them.
-        let mut batches: Vec<(String, Vec<String>)> = Vec::new();
+        let mut batches: Vec<(String, Vec<String>, Option<Bearer>)> = Vec::new();
         let mut first = true;
         while let Some(part) = found.next_search() {
             if !first {
@@ -1229,14 +1304,13 @@ impl Pricer {
             }
             let before = found.ids.len();
             match self
-                .trade
-                .search_now(&league, &shop::request(account, part))
+                .search_as_player(&league, &shop::request(account, part), How::Now)
                 .await
             {
-                Ok(answer) => {
+                Ok((answer, bearer)) => {
                     found.take(&answer.result, answer.total);
                     for batch in found.ids[before..].chunks(FETCH_BATCH) {
-                        batches.push((answer.id.clone(), batch.to_vec()));
+                        batches.push((answer.id.clone(), batch.to_vec(), bearer.clone()));
                     }
                 }
                 Err(e) if first => return Err(e),
@@ -1250,9 +1324,9 @@ impl Pricer {
         let mut listings = Vec::new();
         let mut others = 0;
         let mut fetched = 0;
-        for (search, ids) in &batches {
+        for (search, ids, bearer) in &batches {
             tokio::time::sleep(pause).await;
-            match self.trade.fetch_now(search, ids).await {
+            match self.trade.fetch_now(search, ids, bearer.as_ref()).await {
                 Ok(results) => {
                     fetched += ids.len() as u64;
                     for r in results {
@@ -1726,7 +1800,7 @@ impl Pricer {
     }
 
     /// Looks up one Kalguuran gem on the trade site: one search, `pause`,
-    /// then one fetch of the cheapest ten. Anonymous, like a price check.
+    /// then one fetch of the cheapest ten.
     /// The price is `None` for a gem poe.ninja lists: nothing is sent to
     /// the trade site for it. The league it is of comes with it.
     pub async fn price_gem(
@@ -1767,29 +1841,28 @@ impl Pricer {
                 }
             }
         }
-        let found = self
-            .trade
-            .search_value(&league, &kalguuran::search_request(&spelled), None)
-            .await?;
+        let request = kalguuran::search_request(&spelled);
+        let (found, bearer) = self.search_as_player(&league, &request, How::Kept).await?;
         let listings = if found.result.is_empty() {
             Vec::new()
         } else {
             tokio::time::sleep(pause).await;
             let ids = &found.result[..found.result.len().min(FETCH_BATCH)];
-            self.trade.fetch_signed_in(&found.id, ids, None).await?
+            self.trade
+                .fetch_signed_in(&found.id, ids, bearer.as_ref())
+                .await?
         };
         let price = kalguuran::price(&listings, found.total, &rates, unix_now());
         Ok((league, Some(price)))
     }
 
     /// The trade site's page for one listing the Trader found: a search for
-    /// just that listing ([`trader::listing_search`]), sent anonymously
-    /// (it has no weights), and its page. One search per click.
+    /// just that listing ([`trader::listing_search`]), and its page. One
+    /// search per click.
     pub async fn listing_page(&self, result: &FetchResult) -> Result<String, NetError> {
         let league = self.league().await?;
-        let found = self
-            .trade
-            .search_value(&league, &trader::listing_search(result), None)
+        let (found, _) = self
+            .search_as_player(&league, &trader::listing_search(result), How::Kept)
             .await?;
         Ok(trade::search_page_url(&league, &found.id))
     }
@@ -1982,7 +2055,7 @@ impl Pricer {
 
     /// The upgrade watch's search: one, never a second. `query` is PoB's
     /// weighted query (`bearer` as for [`Self::trader_search`]) or a unique's
-    /// (`unique`: anonymous, as [`Self::unique_listings`]).
+    /// (`unique`: with the sign-in only as [`Self::unique_listings`] has it).
     ///
     /// Nobody waits for it, so it only goes while a price check pressed right
     /// after would still find the limits free ([`trade::CHECK_SEARCHES`],
@@ -2006,7 +2079,8 @@ impl Pricer {
         self.watch_room()?;
         if unique {
             let body = trader::unique_search_body(query);
-            return match self.trade.search_value(&league, &body, None).await {
+            let found = self.search_as_player(&league, &body, How::Kept).await;
+            return match found.map(|(found, _)| found) {
                 // As in `unique_listings`: not for sale, no fault.
                 Err(NetError::Api { message, .. }) if message.contains("Unknown item") => {
                     Ok(pricer_core::trade::SearchResult::default())
@@ -2052,14 +2126,22 @@ impl Pricer {
         bearer: Option<&trade::Bearer>,
     ) -> Result<Vec<FetchResult>, NetError> {
         let real = self.trades_on_the_real_site();
-        let bearer = bearer.filter(|_| !unique && (real || self.sign_in_anywhere));
+        // A unique's search went with the price checks' sign-in, if any.
+        let own = if unique {
+            self.player_bearer().await
+        } else {
+            None
+        };
+        let bearer = bearer
+            .filter(|_| !unique && (real || self.sign_in_anywhere))
+            .or(own.as_ref());
         self.room_to_spare(trade::Policy::Fetch, trade::CHECK_FETCHES)?;
         self.trade.fetch_signed_in(search_id, ids, bearer).await
     }
 
     /// One look of the flip finder ([`pricer_core::flips`]), at `now` (unix
     /// seconds): `watch` as it is after it, and how it went. One search and
-    /// one fetch, both anonymous, and like the upgrade watch's only into
+    /// one fetch, and like the upgrade watch's only into
     /// room to spare; what looks like a flip is then priced as My shop would
     /// ([`Self::shop_worth`]), mostly out of the same answers. The prices to
     /// go by are poe.ninja's overviews, kept an hour as any.
@@ -2134,13 +2216,11 @@ impl Pricer {
         let lean = own
             .filter(|s| s.league == league)
             .map_or(1.0, shop::Shop::leaning);
-        // Only a rare being priced goes signed in, as any price check: the
-        // hunts are the app's own, at all hours, and stay anonymous.
-        let mut bearer = None;
+        let bearer;
         let found = match &look {
             flips::Look::Hunt(hunt) => {
                 let body = watch.search(hunt, limits.spend);
-                match self.trade.search_now(&league, &body).await {
+                match self.search_as_player(&league, &body, How::Now).await {
                     // Not sent again smaller at once: a look is one search.
                     Err(e) if e.too_complex() && watch.too_complex(hunt, now) => {
                         tracing::info!(
@@ -2157,10 +2237,19 @@ impl Pricer {
                             read: Vec::new(),
                         }));
                     }
-                    other => other?,
+                    other => {
+                        let (found, signed) = other?;
+                        bearer = signed;
+                        found
+                    }
                 }
             }
-            flips::Look::Named(target) => self.trade.search_now(&league, &target.search()).await?,
+            flips::Look::Named(target) => {
+                let search = target.search();
+                let (found, signed) = self.search_as_player(&league, &search, How::Now).await?;
+                bearer = signed;
+                found
+            }
             flips::Look::Rare(c) => {
                 let stats = self.trade.stat_list().await.ok();
                 let Some((item, _)) = flips::rating(&c.listing.item) else {
@@ -2177,7 +2266,7 @@ impl Pricer {
                 // settings this is the search My shop's price begins with
                 // (`flip_priced`), which then costs none of its own.
                 let mut plan = query::build(&item, &options);
-                bearer = self.price_check_bearer().await;
+                bearer = self.player_bearer().await;
                 let request = plan.fitted(self.search_limit(bearer.is_some())).request;
                 let found = self
                     .trade
@@ -2196,7 +2285,10 @@ impl Pricer {
                 let bearer = bearer.as_ref();
                 self.trade.fetch_signed_in(&found.id, &ids, bearer).await?
             }
-            _ => self.trade.fetch_now(&found.id, &ids).await?,
+            _ => {
+                let bearer = bearer.as_ref();
+                self.trade.fetch_now(&found.id, &ids, bearer).await?
+            }
         };
         let url = trade::search_page_url(&league, &found.id);
         let price = |l: &pricer_core::trade::FetchResult| {
@@ -2428,8 +2520,8 @@ impl Pricer {
     /// A unique's listings for the Trader (`query`: [`trader::unique_query`]):
     /// one search and one fetch, the cheapest `want` of them (ten at most).
     ///
-    /// Anonymous, also on the real site: only weighted searches need the
-    /// sign-in, and rule 7 has it sent with nothing that doesn't.
+    /// It doesn't need the sign-in, as a weighted search does, but goes with
+    /// it when price checks do (Ches, 2026-12-30).
     pub async fn unique_listings(
         &self,
         query: &serde_json::Value,
@@ -2437,18 +2529,22 @@ impl Pricer {
     ) -> Result<TraderFound, NetError> {
         let league = self.league().await?;
         let body = trader::unique_search_body(query);
-        let found = match self.trade.search_sparing(&league, &body, None).await {
+        let searched = self.search_as_player(&league, &body, How::Sparing).await;
+        let (found, bearer) = match searched {
             Ok(found) => found,
             // PoB can know a unique the site doesn't (yet, or any more):
             // that one isn't for sale; the next may be.
             Err(NetError::Api { message, .. }) if message.contains("Unknown item") => {
                 tracing::info!(name = %query["name"], "the trade site doesn't know this unique");
-                pricer_core::trade::SearchResult::default()
+                (pricer_core::trade::SearchResult::default(), None)
             }
             Err(e) => return Err(e),
         };
         let ids = &found.result[..found.result.len().min(want).min(FETCH_BATCH)];
-        let results = self.trade.fetch_sparing(&found.id, ids, None).await?;
+        let results = self
+            .trade
+            .fetch_sparing(&found.id, ids, bearer.as_ref())
+            .await?;
         tracing::info!(
             name = %query["name"],
             listings = results.len(),
@@ -2686,7 +2782,8 @@ mod tests {
         );
     }
 
-    /// A free-form search sends the request as written, anonymously, then
+    /// A free-form search sends the request as written, anonymously with no
+    /// sign-in to send, then
     /// fetches only as many as asked (here 12: two fetches, the second of
     /// two), and its answer is summed up like a check's.
     #[tokio::test]

@@ -11,7 +11,8 @@
 //! (kept on disk between runs), contact header and league lookup: an agent
 //! looping on it can't get the user's IP penalised any faster than the
 //! overlay's own checks would, and a wait over 10 s is refused, not queued
-//! (rule 4).
+//! (rule 4). It also leaves room for a whole price check, so that Ches's own
+//! checks never wait for an agent's searches.
 
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -73,6 +74,9 @@ pub fn run(req: Request) -> Result<()> {
 
     let mut pricer = Pricer::new(&config, &cache_dir, &crate::check::endpoints())
         .context("can't search the trade site")?;
+    // With the player's GGG sign-in, as their own price checks go: the site
+    // refuses bigger searches from a visitor (Ches, 2026-12-30).
+    pricer = crate::check::signed_in(pricer, &config, &cache_dir);
     if let Some(league) = league {
         pricer = pricer.with_league(league);
     }
@@ -171,10 +175,15 @@ fn describe(q: &FreeQuote) -> String {
     };
     let _ = writeln!(
         out,
-        "{}: {total} matching in {} ({} fetched)",
+        "{}: {total} matching in {} ({} fetched, {})",
         if what.is_empty() { "Search" } else { &what },
         q.league,
-        q.fetched
+        q.fetched,
+        if q.signed_in {
+            "signed in"
+        } else {
+            "not signed in"
+        }
     );
     let _ = writeln!(out, "  {}", q.url);
     if let Some(e) = &s.estimate {

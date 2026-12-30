@@ -932,7 +932,7 @@ impl App {
             self.worker.unique_prices();
         }
         if let Some(listing) = self.optimizer.take_open_listing() {
-            // The Trader's way to a listing's page (one anonymous search
+            // The Trader's way to a listing's page (one search
             // narrowed to it); the answer comes back under this name.
             self.worker
                 .trader_listing_page(OPTIMIZER_LISTING.to_owned(), listing);
