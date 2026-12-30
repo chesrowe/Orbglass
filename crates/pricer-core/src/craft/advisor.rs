@@ -45,6 +45,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use super::ModDef;
 use super::abyss::Bone;
 use super::desc::Descriptions;
 use super::forge::{Mark, Material};
@@ -52,6 +53,7 @@ use super::kit::{Kit, Pool};
 use super::listings::{self, Listed, Model};
 use super::omens::{OmenKind, Target};
 use super::orbs::{self, CraftItem, Orb, OrbKind, Rarity, Tier};
+use super::paid_for::{self, PaidFor};
 use super::pool::{self, Entry, ItemMod};
 use super::session::{Ask, Dice, Session, omen_name};
 use super::{Affix, CraftData, CurrencyDef};
@@ -186,6 +188,9 @@ pub(super) struct Good {
 }
 
 /// What an item's price is told by: its score, and the mods behind it.
+///
+/// The score is the best mods' ratings added up or, for a kind of item whose
+/// prices were learned ([`PaidFor`]), what those say of every mod it has.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Look {
     pub score: f64,
@@ -455,6 +460,13 @@ impl Market {
     /// The logarithm of a price by the curve before any check.
     fn typical(score: f64) -> f64 {
         Self::START + Self::SLOPE * score
+    }
+
+    /// The score whose typical price has this logarithm: what was learned of a
+    /// kind of item ([`PaidFor`]) told in the score's own measure, so that all
+    /// that goes by scores goes by it.
+    fn score_for(price: f64) -> f64 {
+        (price - Self::START) / Self::SLOPE
     }
 
     /// The curve, its line worked out once for many items.
@@ -740,7 +752,22 @@ pub struct Bench<'a> {
     /// Each mod's worth at its tier on this base, by the game's id. The
     /// planner (`making.rs`) puts its own here: what is wanted, or not.
     pub(super) worth: HashMap<String, f64>,
+    /// The item's own mods that no currency gives this base (a Genesis Tree
+    /// ring's minion mods), told by name: looked up once, since most items a
+    /// craft makes still have them.
+    named: HashMap<(Affix, String), Option<Named<'a>>>,
     category: String,
+    /// What this kind of item is paid for, where it was learned, and what each
+    /// mod that can come up adds by it (worked out once: every roll asks).
+    paid: Option<&'static PaidFor>,
+    adds: HashMap<String, f64>,
+}
+
+/// A mod told by its name, where the simulator didn't recognise the roll.
+#[derive(Clone, Copy)]
+struct Named<'a> {
+    m: &'a ModDef,
+    worth: f64,
 }
 
 /// Mods are written out only for the items shown and priced: worked out for
@@ -811,7 +838,9 @@ impl<'a> Bench<'a> {
                 (m.id.clone(), worth)
             })
             .collect();
-        Bench {
+        let paid = PaidFor::of(&category).filter(|p| p.fits(&entries));
+        let mut bench = Bench {
+            named: HashMap::new(),
             kit,
             data: CraftData {
                 mods,
@@ -825,7 +854,83 @@ impl<'a> Bench<'a> {
             },
             entries,
             worth,
+            paid,
+            adds: HashMap::new(),
             category,
+        };
+        if let Some(paid) = bench.paid {
+            let adds = |m: &ModDef| {
+                let kind = paid_for::kind(m.affix, &m.families);
+                (m.id.clone(), paid.adds(&kind, bench.worth[&m.id]))
+            };
+            bench.adds = bench.data.mods.iter().map(adds).collect();
+        }
+        for m in session.item.mods.iter().filter(|m| m.id.is_none()) {
+            let found = bench.find_named(m);
+            bench.named.insert((m.affix, m.name.clone()), found);
+        }
+        bench
+    }
+
+    /// The game's mod of this name that says the same but for its numbers.
+    ///
+    /// Two kinds of mod on real items aren't in a base's pool, or not with
+    /// their numbers: those only the Genesis Tree gives (every minion mod on a
+    /// ring) and those a catalyst's quality has raised past their range. Until
+    /// 2026-12-30 each was taken for a kind of its own by its whole line, so
+    /// "Minions deal 28%" and "Minions deal 29%" had nothing to do with each
+    /// other, and forty listings with minion mods taught nothing about a
+    /// forty-first. The simulator itself still leaves them alone: it can't roll
+    /// them, and a name alone may be an older patch's mod. For a price, what
+    /// kind it is and how good its tier are all that counts.
+    fn find_named(&self, m: &ItemMod) -> Option<Named<'a>> {
+        if m.name.is_empty() || m.veil.is_some() || m.forge.is_some() {
+            return None;
+        }
+        let kit = self.kit;
+        let words = |lines: &[String]| {
+            let mut all: Vec<String> = lines.iter().map(|l| quick::mod_wording(&[l])).collect();
+            all.sort();
+            all
+        };
+        let wanted = words(&m.lines);
+        let says = |d: &ModDef| {
+            let lowest: Vec<i64> = d.stats.iter().map(|s| s.min).collect();
+            words(&orbs::lines_of(d, &lowest, &kit.descriptions)) == wanted
+        };
+        // This base's own first: another item's mod can have the same name.
+        let own = self.entries.iter().map(|e| e.m);
+        let found = own
+            .chain(&kit.data.mods)
+            .find(|d| d.affix == m.affix && d.name == m.name && says(d))?;
+        let worth = self.worth.get(&found.id).copied().unwrap_or_else(|| {
+            // Its tier among the game's mods like it, as the pool numbers its
+            // own. One without tiers counts as a good one, as an essence's.
+            let like = |o: &&ModDef| {
+                o.affix == found.affix
+                    && o.families == found.families
+                    && o.stats
+                        .iter()
+                        .map(|s| &s.id)
+                        .eq(found.stats.iter().map(|s| &s.id))
+            };
+            let all: Vec<&ModDef> = kit.data.mods.iter().filter(like).collect();
+            let better: HashSet<u32> = all
+                .iter()
+                .map(|o| o.level)
+                .filter(|&l| l > found.level)
+                .collect();
+            let tier = (all.len() > 1).then(|| 1 + better.len() as u32);
+            quick::base_worth(&m.lines.join("\n"), &self.category) * quick::tier_share(tier)
+        });
+        Some(Named { m: found, worth })
+    }
+
+    /// The game's mod behind one the simulator has no id for.
+    fn named(&self, m: &ItemMod) -> Option<Named<'a>> {
+        match self.named.get(&(m.affix, m.name.clone())) {
+            Some(found) => *found,
+            None => self.find_named(m),
         }
     }
 
@@ -835,8 +940,11 @@ impl<'a> Bench<'a> {
             Some(w) => *w,
             // A mark or an Unrevealed mod shows nothing to buy.
             None if m.veil.is_some() || m.forge.is_some() => 0.0,
-            // A mod the game's files don't have: by its words.
+            // By its name, or, a mod the game's files don't have, by its words.
             None => {
+                if let Some(named) = self.named(m).filter(|_| m.id.is_none()) {
+                    return named.worth;
+                }
                 quick::base_worth(&m.lines.join("\n"), &self.category) * quick::tier_share(None)
             }
         }
@@ -849,7 +957,44 @@ impl<'a> Bench<'a> {
 
     /// What the item's price is told by.
     pub fn look(&self, item: &CraftItem) -> Look {
-        Look::of(self.goods(item))
+        self.look_with(item, None)
+    }
+
+    /// The same with one mod more.
+    fn look_with(&self, item: &CraftItem, more: Option<&ModDef>) -> Look {
+        let mut goods = self.goods(item);
+        goods.extend(more.map(|m| good(m.affix, &m.families, &m.id, self.worth[&m.id])));
+        let look = Look::of(goods);
+        let Some(paid) = self.paid else {
+            return look;
+        };
+        let own = item.mods.iter().map(|m| self.adds(paid, m));
+        let more = more.map_or(0.0, |m| self.adds[&m.id]);
+        Look {
+            score: Market::score_for(paid.start + own.sum::<f64>() + more),
+            ..look
+        }
+    }
+
+    /// A mod's kind as [`PaidFor`] names it, and its rating.
+    pub(super) fn kind_of(&self, m: &ItemMod) -> (String, f64) {
+        let kind = if m.id.is_some() {
+            paid_for::kind(m.affix, &m.families)
+        } else {
+            let named = self.named(m);
+            paid_for::kind(m.affix, named.map_or(&[], |n| &n.m.families))
+        };
+        (kind, self.worth(m))
+    }
+
+    fn adds(&self, paid: &PaidFor, m: &ItemMod) -> f64 {
+        match m.id.as_deref().and_then(|id| self.adds.get(id)) {
+            Some(adds) => *adds,
+            None => {
+                let (kind, worth) = self.kind_of(m);
+                paid.adds(&kind, worth)
+            }
+        }
     }
 
     fn goods(&self, item: &CraftItem) -> Vec<Good> {
@@ -860,7 +1005,15 @@ impl<'a> Bench<'a> {
             .filter(|(_, worth)| *worth >= quick::FLOOR)
             .map(|(m, worth)| match &m.id {
                 Some(id) => good(m.affix, &m.families, id, worth),
-                None => good(m.affix, &m.families, &m.lines.join("\n"), worth),
+                None => match self.named(m) {
+                    Some(n) => good(m.affix, &n.m.families, &n.m.id, worth),
+                    None => good(
+                        m.affix,
+                        &[],
+                        &quick::mod_wording(&[&m.lines.join("\n")]),
+                        worth,
+                    ),
+                },
             })
             .collect()
     }
@@ -1156,19 +1309,15 @@ impl<'a> Bench<'a> {
     /// worked out from the odds, not rolled.
     fn one_more(&self, item: &CraftItem, orb: Orb, price: &impl Prices) -> f64 {
         let offers = item.addable(&self.entries, &self.data, orb);
-        let have = self.goods(item);
-        let now = price.of(&Look::of(have.clone()));
+        let now = price.of(&self.look(item));
         offers
             .iter()
             .zip(pool::chances(&offers))
             .map(|(e, chance)| {
-                let worth = self.worth[&e.m.id];
-                if worth < quick::FLOOR {
+                if self.worth[&e.m.id] < quick::FLOOR && self.paid.is_none() {
                     return 0.0;
                 }
-                let mut with = have.clone();
-                with.push(good(e.m.affix, &e.m.families, &e.m.id, worth));
-                chance / 100.0 * (price.of(&Look::of(with)) - now)
+                chance / 100.0 * (price.of(&self.look_with(item, Some(e.m))) - now)
             })
             .sum()
     }
@@ -2014,6 +2163,132 @@ pub(super) mod tests {
         // The ruined ring is known for one, whatever its score.
         // (`told` checks that its own search is due, and that its price wins.)
         told(&after, &mut market, 1_475.0);
+    }
+
+    /// The same ring by what rings were found to be paid for: every mod has its
+    /// say then, not the best four alone, and none of the guards is lost.
+    #[test]
+    fn a_ring_is_told_by_what_rings_are_paid_for() {
+        let mut kit = kit(&[]);
+        let known = [
+            ("Minion", Affix::Prefix, "MinionDamage"),
+            ("Mana", Affix::Prefix, "IncreasedMana"),
+            ("Accuracy", Affix::Prefix, "IncreasedAccuracy"),
+            ("Crit", Affix::Suffix, "MinionCriticalStrikeChance"),
+            ("Regen", Affix::Suffix, "LifeRegeneration"),
+            ("Cold", Affix::Suffix, "ColdResistance"),
+        ];
+        kit.data.mods = known.map(|(id, a, family)| m(id, a, 1, family)).into();
+        // Rated by their words, so they need some.
+        let words = [
+            "increased Minion Damage",
+            "to maximum Mana",
+            "to Accuracy Rating",
+            "increased Minion Critical Hit Chance",
+            "Life Regeneration per second",
+            "to Cold Resistance",
+        ];
+        let text: String = known
+            .iter()
+            .zip(words)
+            .map(|((.., f), w)| {
+                format!("description\n\t1 {f}_stat\n\t1\n\t\t# \"{{0:+d}}% {w}\"\n")
+            })
+            .collect();
+        kit.data.descriptions = desc::parse(&text, |_| true);
+        let rolls = known.map(|(id, ..)| (id.to_owned(), 100));
+        kit.coe.class_mods.insert(1, rolls.to_vec());
+        let kit = Kit::new(kit.data, kit.coe);
+        let s = session(&kit, Rarity::Rare, &["Minion", "Crit"]);
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        assert!(bench.paid.is_some());
+        let look = |mods: &[&str]| bench.look(&session(&kit, Rarity::Rare, mods).item);
+        let asks = |mods: &[&str]| look(mods).score;
+        let paid = PaidFor::of("accessory.ring").unwrap();
+        let by_hand: f64 = ["Prefix MinionDamage", "Suffix MinionCriticalStrikeChance"]
+            .iter()
+            .zip(["Minion", "Crit"])
+            .map(|(kind, id)| paid.adds(kind, bench.worth[id]))
+            .sum();
+        let typical = Market::typical(asks(&["Minion", "Crit"]));
+        assert!((typical - paid.start - by_hand).abs() < 1e-9);
+        // One nobody pays for changes nothing, one they do makes it dearer.
+        assert_eq!(
+            asks(&["Minion", "Crit"]),
+            asks(&["Minion", "Crit", "Regen"])
+        );
+        assert!(asks(&["Minion", "Crit", "Cold"]) > asks(&["Minion", "Crit"]));
+        // An orb's odds count every mod that can come up, by the same sums.
+        let price = |score: f64| score;
+        let item = session(&kit, Rarity::Rare, &["Minion", "Crit"]).item;
+        let now = bench.look(&item).score;
+        let exalted = Orb {
+            kind: OrbKind::Exalted,
+            tier: Tier::Normal,
+        };
+        let more =
+            ["Mana", "Accuracy", "Regen", "Cold"].map(|id| asks(&["Minion", "Crit", id]) - now);
+        let one = bench.one_more(&item, exalted, &price);
+        assert!((one - more.iter().sum::<f64>() / 4.0).abs() < 1e-9, "{one}");
+        // What made it dear gone, the dear price says nothing of it.
+        let mut market = Market::default();
+        market.learn_item(&item, bench.look(&item), Some(48_000.0));
+        let lost = market.curve().of(&look(&["Minion", "Cold"]));
+        assert!(lost < 5_000.0, "{lost}");
+    }
+
+    /// Mods no orb gives a ring, and those a catalyst raised past their range,
+    /// have no id: they are still the kind of mod their name says, whatever
+    /// they rolled.
+    #[test]
+    fn a_mod_from_outside_the_pool_is_known_by_its_name() {
+        let mut kit = kit(&[("Chaos1", 100)]);
+        // Two tiers of a mod this ring can't roll.
+        kit.data.mods.push(m("Kill2", Affix::Suffix, 50, "Kill"));
+        let kit = Kit::new(kit.data, kit.coe);
+        let s = session(&kit, Rarity::Rare, &[]);
+        let pool = kit.pool(&s.base);
+        let mut item = s.item.clone();
+        item.mods = session(&kit, Rarity::Rare, &["Chaos1"]).item.mods;
+        let mut stray = item.mods[0].clone();
+        stray.id = None;
+        stray.families = Vec::new();
+        let named = |name: &str, line: &str| ItemMod {
+            name: name.into(),
+            lines: vec![line.into()],
+            ..stray.clone()
+        };
+        let bench = Bench::new(&kit, &s, &pool);
+        let kind = |m: &ItemMod| bench.kind_of(m);
+        let (a, b) = (
+            kind(&named("Kill2", "+12 Life gained on Kill")),
+            kind(&named("Kill2", "+31 Life gained on Kill")),
+        );
+        assert_eq!(a, b, "the roll is no kind of its own");
+        assert_eq!(a.0, "Suffix Kill");
+        // A tier lower is rated a tier lower.
+        let lower = kind(&named("Kill1", "+31 Life gained on Kill"));
+        assert_eq!(lower.0, "Suffix Kill");
+        assert!(lower.1 < a.1, "{} {}", lower.1, a.1);
+        // This base's own, raised past its range: as good as it is unraised.
+        let raised = kind(&named("Chaos1", "+31 to Chaos Resistance"));
+        assert_eq!(raised, bench.kind_of(&item.mods[0]));
+        // The name alone isn't enough: another line is another mod.
+        let other = kind(&named("Kill2", "+31 Thorns"));
+        assert_eq!(other.0, "Suffix ");
+        // And one no file knows is one kind whatever it rolled.
+        let look = |line: &str| {
+            let mut i = item.clone();
+            i.mods = vec![named("Unheard", line)];
+            bench.look(&i)
+        };
+        let (x, y) = (
+            look("+11% to Fire and Chaos Resistances"),
+            look("+17% to Fire and Chaos Resistances"),
+        );
+        assert_eq!(x.good().len(), 1);
+        assert_eq!(x.missing_in(&y), 0.0);
     }
 
     /// The bones' steps are ones the game takes, and use no omen for nothing.

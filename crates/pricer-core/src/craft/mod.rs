@@ -27,6 +27,7 @@ pub mod making;
 pub mod making_words;
 pub mod omens;
 pub mod orbs;
+pub mod paid_for;
 pub mod pool;
 pub mod priced;
 pub mod session;

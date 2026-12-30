@@ -480,11 +480,21 @@ pub fn tier_share(tier: Option<u32>) -> f64 {
 }
 
 /// A line with its rolls and ranges taken out: "+#% to Cold Resistance".
+///
+/// A copy has the range behind the roll, "Adds 12(10-14) to 20(18-26)": the
+/// range goes. The simulator writes a tier with its ranges alone, "Adds
+/// (10-14) to (18-26)": there it stands for the number. Taken out like the
+/// other (until 2026-12-30), it left "Adds to", which no rating knows, and the
+/// crafting advisor took added damage for a poor mod on every ring and weapon.
 fn wording(line: &str) -> String {
+    static ALONE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(^|[^\d.])\([-+]?\d[\d.]*\s*[-–]\s*[-+]?\d[\d.]*\)").unwrap()
+    });
     static RANGES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\([^()]*\)").unwrap());
     static NUMBERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+(?:\.\d+)?").unwrap());
     static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
-    let line = RANGES.replace_all(line, "");
+    let line = ALONE.replace_all(line, "${1}#");
+    let line = RANGES.replace_all(&line, "");
     let line = NUMBERS.replace_all(&line, "#");
     SPACES.replace_all(&line, " ").trim().to_owned()
 }
@@ -647,6 +657,39 @@ fn line_worth(line: &str, class: Class) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// However a mod is written, it is the same one to a buyer.
+    #[test]
+    fn a_mod_is_worth_the_same_with_its_ranges_or_its_rolls() {
+        for (rolled, copied, tier) in [
+            (
+                "Adds 12 to 20 Physical Damage to Attacks",
+                "Adds 12(10-14) to 20(18-26) Physical Damage to Attacks",
+                "Adds (10-14) to (18-26) Physical Damage to Attacks",
+            ),
+            (
+                "Adds 1 to 60 Lightning Damage",
+                "Adds 1 to 60(55-70) Lightning Damage",
+                "Adds 1 to (55-70) Lightning Damage",
+            ),
+            (
+                "+41% to Cold Resistance",
+                "+41(41-45)% to Cold Resistance",
+                "+(41-45)% to Cold Resistance",
+            ),
+            (
+                "Leech 7.4% of Physical Attack Damage as Life",
+                "Leech 7.4(7-7.9)% of Physical Attack Damage as Life",
+                "Leech (7-7.9)% of Physical Attack Damage as Life",
+            ),
+        ] {
+            assert_eq!(wording(copied), wording(rolled));
+            assert_eq!(wording(tier), wording(rolled));
+            for category in ["accessory.ring", "weapon.dagger", "weapon.wand"] {
+                assert_eq!(base_worth(tier, category), base_worth(rolled, category));
+            }
+        }
+    }
     use crate::parse;
     use crate::query::{self, QueryOptions};
 

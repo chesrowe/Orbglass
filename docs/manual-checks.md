@@ -992,6 +992,10 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       this" only for a craft whose range starts above 0, else to sell ("Not
       sure" when one might pay); prices nobody searched for say "a guess".
       Not automated: needs live prices.
+- [ ] In the overlay: with "What should I do?" open, a ring with minion
+      modifiers, or one from the Genesis Tree: "Sells now for about" agrees
+      with a price check, and the first results it looks up are ones a person
+      would want too. Not automated: needs live prices.
 - [ ] (Harness, `craft_making`, needs the game's files) "Make an item": an
       item price checked with the tab on screen is the one to make; the
       cheapest way shows as steps beside what buying one costs; copied again
