@@ -1387,6 +1387,18 @@ fn worth(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
 
 /// Under the headline: what it sells fast at, and the lowest listing.
 fn other_prices(ui: &mut Ui, s: &pricer_core::price::Summary, icons: &mut Icons) {
+    // For a stack, which price is whose: every one here is the whole
+    // stack's, but this.
+    if let Some(stack) = &s.stack {
+        super::look::line(ui, |ui| {
+            ui.label(RichText::new(format!("For your stack of {}", stack.size)).color(MUTED));
+            if let Some(each) = &stack.each {
+                ui.add_space(8.0);
+                ui.label(RichText::new("Each:").color(MUTED));
+                money(ui, icons, each, PRICE, None);
+            }
+        });
+    }
     // The headline is the estimate, or "Trash", when there is one; the
     // lowest price is when there is neither.
     let has_headline = s.estimate.is_some() || s.worthless;
@@ -1980,6 +1992,11 @@ fn listings(ui: &mut Ui, quote: &TradeQuote, force_tooltip: Option<usize>, icons
                                     let (word, color) = verdict_look(verdict);
                                     ui.label(RichText::new(word).small().color(color));
                                 }
+                                if let Some(n) = l.stack.filter(|n| *n > 1) {
+                                    ui.label(
+                                        RichText::new(format!("stack of {n}")).small().color(MUTED),
+                                    );
+                                }
                                 if l.listed_times > 1 {
                                     ui.label(
                                         RichText::new(format!("×{}", l.listed_times)).color(MUTED),
@@ -2290,6 +2307,9 @@ fn listing_lines(ui: &mut Ui, l: &Listing) {
     }
     let (color, status) = seller_state(l);
     ui.label(RichText::new(status).color(color).small());
+    if let (Some(_), Some(each)) = (l.stack.filter(|n| *n > 1), &l.each) {
+        ui.label(RichText::new(format!("{each} each")).color(MUTED).small());
+    }
     if l.listed_times > 1 {
         ui.label(
             RichText::new(format!("Listed {} times at this price", l.listed_times))

@@ -1,0 +1,26 @@
+---
+source: crates/pricer-core/tests/fixtures.rs
+expression: item
+input_file: fixtures/items/currency_splinter_stack.txt
+---
+{
+  "class": "Stackable Currency",
+  "rarity": "Currency",
+  "name": "Simulacrum Splinter",
+  "base_type": "Simulacrum Splinter",
+  "stack_size": {
+    "value": 19,
+    "max": 300
+  },
+  "flags": {
+    "corrupted": false,
+    "twice_corrupted": false,
+    "mirrored": false,
+    "unidentified": false,
+    "sanctified": false,
+    "fractured": false,
+    "unmodifiable": false,
+    "cannot_use": false
+  },
+  "properties": {}
+}

@@ -644,7 +644,7 @@ fn decimal(text: &str) -> Option<f64> {
         .ok()
 }
 
-fn stack_size(text: &str) -> Option<StackSize> {
+pub(crate) fn stack_size(text: &str) -> Option<StackSize> {
     let (value, max) = text.split_once('/')?;
     Some(StackSize {
         value: int(value)?,

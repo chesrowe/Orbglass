@@ -1,0 +1,5 @@
+Item Class: Stackable Currency
+Rarity: Currency
+Simulacrum Splinter
+--------
+Stack Size: 19/300

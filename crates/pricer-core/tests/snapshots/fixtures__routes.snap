@@ -5,6 +5,7 @@ expression: "routes.join(\"\\n\")"
 craft_magic_iron_ring.txt: Trade
 craft_normal_iron_ring.txt: Trade
 currency_exalted_stack.txt: Exchange { name: "Exalted Orb", types: ["Currency"] }
+currency_splinter_stack.txt: Exchange { name: "Simulacrum Splinter", types: ["Delirium"] }
 ee2_armour_high_value_rare_item.txt: Trade
 ee2_bow_three_augments.txt: Trade
 ee2_charm_quality.txt: Trade

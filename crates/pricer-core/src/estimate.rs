@@ -200,7 +200,7 @@ pub fn estimate(
         Some(_) => listings.iter().map(Listing::value).collect(),
         None => listings
             .iter()
-            .map(|l| (Some(&l.price.currency) == single.as_ref()).then_some(l.price.amount))
+            .map(|l| (Some(&l.price.currency) == single.as_ref()).then_some(l.amount()))
             .collect::<Option<Vec<f64>>>()?
             .into_iter()
             .map(Some)
@@ -323,7 +323,8 @@ pub fn estimate(
             currency,
         }),
     };
-    let one_price = values[0] == values[n - 1];
+    // The same but for rounding: a stack's price is multiplied and divided.
+    let one_price = values[n - 1] - values[0] <= values[n - 1] * 1e-9;
     Some(Estimate {
         fast: money(fast)?,
         fair: money(fair)?,
