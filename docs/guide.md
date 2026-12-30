@@ -1045,7 +1045,8 @@ it had never seen that brought the guess from 9 times off to 6 on average, so it
 says better which of two rings is the dearer one than what either sells for.
 Other kinds of item go by general ratings of each modifier until their turn
 comes.
- An item with no modifiers yet is worth its own
+
+An item with no modifiers yet is worth its own
 search's price, as a base to craft on; that says nothing of what a crafted
 one sells for, so it isn't on the curve. The item in hand always goes by a search
 of its own, a new one each time its good modifiers change. Of the others, one
