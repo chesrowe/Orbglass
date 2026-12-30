@@ -1,0 +1,27 @@
+Item Class: Rings
+Rarity: Unique
+Blistering Bond
+Ruby Ring
+--------
+Requires: Level 8
+--------
+Item Level: 80
+--------
+{ Implicit Modifier — Elemental, Fire, Resistance }
++28(20-30)% to Fire Resistance (implicit)
+--------
+{ Unique Modifier — Life }
++41(40-60) to maximum Life
+{ Unique Modifier — Elemental, Fire, Resistance }
++21(20-30)% to Fire Resistance
+{ Unique Modifier — Elemental, Cold, Resistance }
+-14(-15--10)% to Cold Resistance
+{ Unique Modifier — Physical, Elemental, Fire, Ailment }
+You take Fire Damage instead of Physical Damage from Bleeding
+{ Unique Modifier — Damage, Physical, Elemental, Fire, Ailment }
+Fire Damage also Contributes to Bleeding Magnitude
+{ Unique Modifier — Damage, Physical, Elemental, Fire, Ailment }
+Bleeding you inflict deals Fire Damage instead of Physical Damage
+--------
+"The Brotherhood of Silence does not set out to torture our targets.
+Excruciating pain is simply a byproduct of certain... necessary methods."

@@ -36,6 +36,10 @@ by SnosMe (MIT, Copyright (c) 2020 Alexander Drozdov)
   ([poe2-filtre-data](https://github.com/kadircelebi/poe2-filtre-data), which
   states no licence). Downloaded on your PC, never part of this project.
 
+**[ExileWorth](https://github.com/wild-butterfly/ExileWorth)** by wild-butterfly
+- How the trade site counts the size of a search, as its developer worked it
+  out (pull request 43), for making a search fit. No code of it is used.
+
 **[python-fsb5](https://github.com/HearthSim/python-fsb5)** by Simon Pinfold (MIT)
 - How the game's sound banks are laid out, for playing the loot filter's own
   sounds. The Vorbis setup in `data/vorbis/` was made with

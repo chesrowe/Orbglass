@@ -292,6 +292,7 @@ impl Worker {
                 Some(base) => p.with_live_base(base),
                 None => p,
             })
+            .map(|p| crate::check::signed_in(p, config, &self.cache_dir))
             .map(Arc::new)
             .map_err(|e| match e {
                 NetError::NoContact => {

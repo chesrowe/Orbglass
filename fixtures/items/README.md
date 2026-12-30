@@ -15,6 +15,9 @@ Clipboard text of items, as the game's advanced copy (Ctrl+Alt+C) gives it.
   are hand-written too.
   `currency_splinter_stack.txt` (19 Simulacrum Splinters) is hand-written for
   a stack poe.ninja has no price for (issue 422).
+  `unique_blistering_bond.txt` is hand-written from a screenshot of the
+  user's game (2026-12-30; the ranges are made up, the lines and rolls are the
+  item's): the ring whose exact rolls the trade site found "too complex".
   `rare_blood_mantle_cuirass.txt` is hand-written from a screenshot of the
   user's game (2026-12-19; the mods' names are made up, their lines, tiers
   and ranges are the item's): an item the full search priced at 42.5 ex

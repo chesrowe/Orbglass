@@ -2694,6 +2694,7 @@ pub(super) fn state(app: &App) -> serde_json::Value {
             "phone_page": c.phone_page,
             "quick_mods": c.quick_mods,
             "collapse_listings": c.collapse_listings,
+            "price_checks_signed_in": c.price_checks_signed_in,
             "market_favourites": c.market_favourites,
             "waystone_avoid": c.waystone_avoid,
             "waystone_want": c.waystone_want,
