@@ -364,6 +364,20 @@ pub fn login_line(ctx: &egui::Context) -> Option<(String, egui::Color32)> {
     }
 }
 
+/// Under an item offered for sale: that a rune of it can never be replaced
+/// (`FetchedItem::permanent_rune`), in the colour of a warning, as it is easy
+/// to miss among the mods and dear to find out after paying: Ches's friend
+/// bought an item for 7 divines to put a rune of their own in it (2026-12-30).
+pub fn permanent_rune(ui: &mut Ui, warning: Option<String>) {
+    if let Some(text) = warning {
+        ui.add(egui::Label::new(egui::RichText::new(text).color(ASK)).wrap())
+            .on_hover_text(
+                "The rune in it is socket-bound: once in a socket, the game lets nothing take it \
+                 out or put another in its place.",
+            );
+    }
+}
+
 /// [`Travels::note`] on the shared state.
 pub fn note<'a>(ui: &mut Ui, shown: impl IntoIterator<Item = &'a str>) {
     let travels = shared(ui.ctx());

@@ -1281,6 +1281,9 @@ impl Trader {
                             "title": f.title(),
                             "price": f.result.listing.price,
                         });
+                        if let Some(warning) = f.permanent_rune() {
+                            v["permanent_rune"] = json!(warning);
+                        }
                         // Only what there is: a check `exists: false` holds.
                         if let Some(score) = f.score.as_ref().and_then(|s| s.score) {
                             v["score"] = json!(score);
@@ -1924,7 +1927,7 @@ fn weights(ui: &mut Ui, t: &mut Trader) {
             .on_hover_text(
                 "How to compare a listing with your item. Copy yours: as if it had your runes and \
                  anoint (the usual choice). Keep theirs: with the runes it's sold with. Remove: \
-                 with none.",
+                 with none. A rune the game never lets you take out always counts as it is.",
             );
         ui.checkbox(&mut t.corrupted, "Corruption mods")
             .on_hover_text("Also look for modifiers that only corrupted items have");
@@ -2183,6 +2186,7 @@ fn row(ui: &mut Ui, t: &mut Trader, i: usize) -> Option<RowClick> {
         }
         super::travel::button(ui, listing, "Travel to hideout");
     });
+    super::travel::permanent_rune(ui, r.found[r.picked.unwrap_or(picked)].permanent_rune());
     super::travel::note(ui, [r.found[picked].result.id.as_str()]);
     if r.opening {
         ui.label(RichText::new("Finding the listing on the trade site...").color(MUTED));
@@ -2267,6 +2271,7 @@ pub fn tooltip(ui: &mut Ui, f: &Found) {
             .color(PRICE),
         );
     }
+    super::travel::permanent_rune(ui, f.permanent_rune());
     if let Some(s) = &f.score {
         if let Some(e) = &s.error {
             ui.colored_label(BAD, format!("Path of Building: {e}"));

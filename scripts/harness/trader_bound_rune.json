@@ -1,0 +1,33 @@
+{
+  "about": "A listing's socket-bound rune in the Trader (Ches's friend, 2026-12-30, paid 7 divines for an item to put a rune of his own in it): with \"Copy yours\", its default, and a rune in the off-hand worn, every sceptre found is scored with the rune it's sold with, and the row says that it can never be taken out; a shield, whose sockets are free, says nothing.",
+  "needs": ["pob"],
+  "steps": [
+    "trader",
+    {"wait": "ready"},
+    {"pob_plan": {"kind": "add_item", "source": "text", "item": "Rarity: RARE\nGale Bite\nGlass Shank\nImplicits: 0\n40% increased Attack Speed", "wear": true, "slot": "Weapon 1"}},
+    {"wait": "ready"},
+    {"pob_plan": {"kind": "add_item", "source": "text", "item": "Rarity: RARE\nGale Bite\nGlass Shank\nImplicits: 0\n40% increased Attack Speed", "wear": true, "slot": "Weapon 1 Swap"}},
+    {"wait": "ready"},
+    {"pob_plan": {"kind": "add_item", "source": "text", "item": "Rarity: RARE\nDoom Ward\nSplintered Tower Shield\nSockets: S\nRune: Iron Rune\nImplicits: 0\n+20 to maximum Life", "wear": true, "slot": "Weapon 2"}},
+    {"wait": "ready"},
+    {"click": {"label": "Find best", "nth": 1}},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/trader/rows/1/step", "equals": "done"}},
+    {"expect_state": {"path": "/trader/rows/1/found/0/score", "exists": true}},
+    {"expect_no_text": "can never be taken out"},
+    {"click": {"label": "Shield", "role": "ComboBox"}},
+    {"wait_ms": 300},
+    {"click": {"label": "Sceptre", "exact": true}},
+    {"wait_ms": 300},
+    {"expect_state": {"path": "/trader/rows/1/hand_kind", "equals": "Sceptre"}},
+    {"click": {"label": "Find best", "nth": 1}},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/trader/rows/1/step", "equals": "done"}},
+    {"expect_state": {"path": "/trader/rows/1/found/0/score", "exists": true}},
+    {"expect_state": {"path": "/trader/rows/1/found/0/permanent_rune", "equals": "Astrid's Creativity can never be taken out of it"}},
+    {"expect_text": "Astrid's Creativity can never be taken out of it"},
+    {"shot": "trader-bound-rune.png"},
+    {"pob_plan": "drop"},
+    {"wait": "ready"}
+  ]
+}
