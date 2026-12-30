@@ -725,6 +725,45 @@ async fn hits_another_program_saved_are_kept_and_counted() {
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
+/// A newer copy of the app keeps limits this one has no name for. The others
+/// in the file still count, and the unknown ones are kept for it.
+#[tokio::test]
+async fn limits_only_a_newer_copy_knows_hide_nothing_and_stay() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/trade2/data/leagues"))
+        .respond_with(json("leagues.json"))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let disk = DiskCache::new(dir.path().join("trade"));
+    let old = HttpTradeClient::new(CONTACT, &server.uri(), Some(disk.clone())).unwrap();
+    let mut blocked = Limiter::default();
+    let now = tokio::time::Instant::now();
+    blocked.block_for(Duration::from_secs(600), now);
+    let block = serde_json::to_value(blocked.snapshot(now, std::time::SystemTime::now())).unwrap();
+    let mut file = serde_json::json!({});
+    file[old.base()]["search"] = block.clone();
+    file[old.base()]["a-limit-of-tomorrow"] = block.clone();
+    disk.write_file(LIMITS_FILE, file.to_string().as_bytes())
+        .unwrap();
+    let search = old.search("Standard", &request("Recurve Bow")).await;
+    assert!(
+        matches!(search, Err(NetError::Penalized { .. })),
+        "{search:?}"
+    );
+    // Its own next save (a request of another policy) loses neither.
+    old.leagues().await.unwrap();
+    let kept: serde_json::Value =
+        serde_json::from_str(&disk.read_file(LIMITS_FILE).unwrap()).unwrap();
+    let kept = &kept[old.base()];
+    assert_eq!(kept["a-limit-of-tomorrow"], block);
+    assert!(
+        kept["search"]["blocked_until_unix_ms"].is_u64() && !kept["data"].is_null(),
+        "{kept}"
+    );
+}
+
 /// A league list stamped ahead of the clock (the clock set back since) is
 /// asked for again, not used as new for hours. Sixth audit, finding 6.
 #[tokio::test]

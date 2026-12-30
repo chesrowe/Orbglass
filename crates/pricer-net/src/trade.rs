@@ -99,8 +99,13 @@ pub const LIMITS_FILE: &str = "rate_limits.json";
 /// copies of the app can't both take the last request there is.
 const LIMITS_LOCK: &str = "rate_limits.lock";
 
-/// Each site's (by base URL) limiters, as [`LIMITS_FILE`] holds them.
-type SavedLimits = BTreeMap<String, BTreeMap<Policy, Snapshot>>;
+/// Each site's (by base URL) limiters, by policy, as [`LIMITS_FILE`] holds
+/// them. Read an entry at a time ([`merge_saved`]): copies of the app of
+/// different versions run side by side (a long search keeps its own exe), and
+/// one must not lose the whole file, its blocks too, over a policy only a
+/// newer one has (`history` did that, 2026-12-30). What it can't read it
+/// writes back as it was.
+type SavedLimits = BTreeMap<String, BTreeMap<String, serde_json::Value>>;
 
 /// Forgets the league and stat lists kept in the cache folder `cache_dir`,
 /// so they are fetched again ("Reload data"). The rate limits kept beside
@@ -252,11 +257,21 @@ fn merge_saved(
 ) -> SavedLimits {
     let saved = read_limits(disk);
     let wall = SystemTime::now();
-    for (policy, snapshot) in saved.get(base).into_iter().flatten() {
-        match limiters.get_mut(policy) {
+    for (name, kept) in saved.get(base).into_iter().flatten() {
+        let Ok(policy) = serde_json::from_value::<Policy>(name.as_str().into()) else {
+            continue;
+        };
+        let snapshot = match serde_json::from_value::<Snapshot>(kept.clone()) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!(error = %e, ?policy, "its saved rate limits can't be read");
+                continue;
+            }
+        };
+        match limiters.get_mut(&policy) {
             Some(limiter) => {
                 let before = limiter.blocked_until(now);
-                limiter.merge(snapshot, now, wall);
+                limiter.merge(&snapshot, now, wall);
                 // Said, as this program's own log has no refusal to show for
                 // it. (A second's slack: the file keeps whole milliseconds.)
                 if let Some(until) = limiter.blocked_until(now)
@@ -270,7 +285,7 @@ fn merge_saved(
                 }
             }
             None => {
-                limiters.insert(*policy, Limiter::restore(snapshot, now, wall));
+                limiters.insert(policy, Limiter::restore(&snapshot, now, wall));
             }
         }
     }
@@ -304,13 +319,12 @@ fn save_limiters(
 ) -> std::io::Result<()> {
     let wall = SystemTime::now();
     let mut saved = merge_saved(disk, base, limiters, now);
-    saved.insert(
-        base.to_owned(),
-        limiters
-            .iter_mut()
-            .map(|(policy, limiter)| (*policy, limiter.snapshot_kept(now, wall)))
-            .collect(),
-    );
+    let site = saved.entry(base.to_owned()).or_default();
+    for (policy, limiter) in limiters.iter_mut() {
+        let name = serde_json::to_value(policy)?;
+        let kept = serde_json::to_value(limiter.snapshot_kept(now, wall))?;
+        site.insert(name.as_str().unwrap_or_default().to_owned(), kept);
+    }
     let written = serde_json::to_vec(&saved)
         .map_err(std::io::Error::other)
         .and_then(|bytes| disk.write_file(LIMITS_FILE, &bytes));
