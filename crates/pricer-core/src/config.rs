@@ -43,6 +43,10 @@ pub struct Config {
     /// Rare, magic and normal items and gems wait for Search instead of
     /// being searched at once (EE2's "smart initial search").
     pub wait_for_search: bool,
+    /// Price checks' trade searches go with the player's GGG sign-in, when
+    /// they are signed in: the trade site takes bigger searches then (since
+    /// 2026-12-30 it refuses most from a visitor). Off: always anonymous.
+    pub price_checks_signed_in: bool,
     /// Show the floating menu button, which opens the app's windows
     /// (Market at a glance, the campaign tracker, the Trader...).
     pub menu_button: bool,
@@ -349,6 +353,7 @@ impl Default for Config {
             game_dir: String::new(),
             collapse_listings: true,
             wait_for_search: true,
+            price_checks_signed_in: true,
             menu_button: true,
             game_look: true,
             ui_scale_pct: 100,
@@ -610,6 +615,10 @@ const KEYS: &[(&str, &str)] = &[
     (
         "wait_for_search",
         "rare/magic items and most gems wait for Search",
+    ),
+    (
+        "price_checks_signed_in",
+        "price checks use your GGG sign-in, for bigger searches",
     ),
     (
         "menu_button",
@@ -1415,6 +1424,7 @@ mod tests {
             game_dir: "D:/Games/Path of Exile 2".into(),
             collapse_listings: false,
             wait_for_search: false,
+            price_checks_signed_in: false,
             boss_timer_button: false,
             boss_timer_x: 12,
             boss_timer_y: 34,

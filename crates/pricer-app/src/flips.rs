@@ -27,6 +27,7 @@ pub struct Request<'a> {
 pub fn run(req: &Request) -> Result<()> {
     let pricer = Pricer::new(req.config, req.cache_dir, &crate::check::endpoints())
         .context("can't look for flips")?;
+    let pricer = crate::check::signed_in(pricer, req.config, req.cache_dir);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;

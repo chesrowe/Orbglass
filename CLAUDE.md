@@ -87,8 +87,12 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    real trade site (the upgrade watch's weighted searches too: the same
    searches, at most 6 an hour): the site refuses a weighted search to anyone not signed
    in, and the user chose on 2026-12-16 that these go signed in, as PoB's
-   own Trader's do. Never to a stand-in. Everything else (price checks'
-   searches and fetches, the exchange) stays anonymous.
+   own Trader's do. Price checks' searches and fetches carry it too when the
+   player is signed in and `price_checks_signed_in` is on (the default; Ches,
+   2026-12-30, the day the site cut what it takes from a visitor), and so do
+   the prices My shop, the crafting and the flip finder ask for by the same
+   check. Never to a stand-in. Everything else (the exchange, the flip
+   finder's hunts, free searches) stays anonymous.
    The Orbglass Agent uses the user's own Anthropic API key (each friend's their
    own, Ches 2026-12-26): kept with DPAPI in `claude.dat`, never in the
    config, a log, a test, a fixture or a bug report, sent only to

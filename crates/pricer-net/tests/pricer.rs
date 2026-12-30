@@ -1601,6 +1601,116 @@ fn too_complex() -> ResponseTemplate {
         .insert_header("X-Rate-Limit-Ip-State", "1:10:0")
 }
 
+/// A pricer signed in to GGG, whose sign-in may go to the stand-in.
+fn signed_in(pricer: Pricer) -> Pricer {
+    pricer
+        .with_league("Standard")
+        .with_sign_in_anywhere()
+        .with_sign_in(std::sync::Arc::new(|| {
+            Box::pin(async { Some(Bearer::new("at-check")) })
+        }))
+}
+
+/// Which of the trade site's requests (its lists aside) had the sign-in.
+async fn who_asked(sites: &Sites) -> Vec<bool> {
+    let requests = sites.trade.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| !r.url.path().contains("/data/"))
+        .map(|r| r.headers.contains_key("authorization"))
+        .collect()
+}
+
+/// 2026-12-30: the trade site cut what it takes from a visitor, and refused
+/// waystones and uniques' rolls that it had taken the night before.
+#[tokio::test]
+async fn a_price_check_goes_with_the_players_sign_in() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = signed_in(sites.pricer());
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    // The search and both fetches.
+    assert_eq!(who_asked(&sites).await, [true, true, true]);
+    // poe.ninja never sees it.
+    let ninja = sites.ninja.received_requests().await.unwrap();
+    assert!(
+        ninja
+            .iter()
+            .all(|r| !r.headers.contains_key("authorization"))
+    );
+}
+
+#[tokio::test]
+async fn a_price_check_is_anonymous_when_the_setting_is_off() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = signed_in(sites.pricer_with(|c| c.price_checks_signed_in = false));
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    assert_eq!(who_asked(&sites).await, [false, false, false]);
+}
+
+/// A stand-in site isn't GGG's: rule 7.
+#[tokio::test]
+async fn a_price_check_never_gives_a_stand_in_the_sign_in() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = sites
+        .pricer()
+        .with_league("Standard")
+        .with_sign_in(std::sync::Arc::new(|| {
+            Box::pin(async { panic!("not even asked for") })
+        }));
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    assert_eq!(who_asked(&sites).await, [false, false, false]);
+}
+
+/// A sign-in GGG no longer takes must not end price checks: the check goes
+/// on as a visitor's.
+#[tokio::test]
+async fn a_refused_sign_in_leaves_the_check_anonymous() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(header("authorization", "Bearer at-check"))
+        .respond_with(ResponseTemplate::new(401))
+        .with_priority(1)
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = signed_in(sites.pricer());
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    assert_eq!(who_asked(&sites).await, [true, false, false, false]);
+}
+
+/// The site's own words don't say where to log in; the app's do. Once
+/// signed in, they don't ask for it again.
+#[tokio::test]
+async fn a_check_too_complex_says_what_the_player_can_do() {
+    let sites = Sites::new().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(too_complex())
+        .mount(&sites.trade)
+        .await;
+    let visitor = sites.pricer().with_league("Standard");
+    let e = visitor.check(&rare()).await.unwrap_err();
+    assert!(e.too_complex());
+    assert!(e.to_string().contains("Settings > Character import"), "{e}");
+    let e = signed_in(sites.pricer()).check(&rare()).await.unwrap_err();
+    assert!(e.too_complex());
+    let e = e.to_string();
+    assert!(!e.contains("sign in") && e.contains("untick"), "{e}");
+}
+
 /// The currency list asks poe.ninja for a few items' pages, each kept, and
 /// the trade site for nothing.
 #[tokio::test]

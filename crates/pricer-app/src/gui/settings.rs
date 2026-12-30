@@ -487,6 +487,16 @@ fn price_checks(ui: &mut egui::Ui, c: &mut Config) {
          right away. Off: every item is searched right away.",
     );
     ui.checkbox(
+        &mut c.price_checks_signed_in,
+        "Use my GGG sign-in for price checks",
+    )
+    .on_hover_text(
+        "The trade site refuses all but small searches from someone who isn't signed in. \
+         On: price checks use the sign-in from Settings > Character import, so GGG can see \
+         that they are yours. Without a sign-in, or with this off, they stay anonymous and \
+         ask for fewer modifiers.",
+    );
+    ui.checkbox(
         &mut c.price_copied_items,
         "Price items copied in the game (Ctrl+C)",
     )
@@ -657,7 +667,8 @@ fn character_import(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) 
         RichText::new(
             "The sign-in uses Path of Building's own GGG client, which GGG's rules don't allow \
              other tools to use. It is also used for the searches in Trade for items (the trade \
-             site allows those only when signed in), and for nothing else. It is kept encrypted \
+             site allows those only when signed in) and for price checks (it allows bigger ones \
+             then; Settings > Price checks turns that off), and for nothing else. It is kept encrypted \
              for your Windows account only. An import replaces the character's build (a copy of \
              the old one is kept).",
         )

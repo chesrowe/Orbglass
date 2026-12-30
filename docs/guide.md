@@ -230,10 +230,21 @@ GGG has reportedly locked an account over a tool that travelled this way:
 so this is your choice. Each press sends three requests, all with the
 session: a search for that listing alone, a fetch of it (the site gives
 the travel token only to a logged-in fetch) and the press itself. Price
-checks' own searches stay anonymous. When the site says the item is in
+checks never use this session (they use the GGG sign-in, if anything: see
+"Signed-in price checks"). When the site says the item is in
 demand, the button turns into "Travel anyway?", as the site's page asks;
 only that second press travels anyway. A listing that has sold meanwhile
 says so ("search again").
+
+**Signed-in price checks:** since 2026-12-30 the trade site refuses all but
+small searches from someone who isn't signed in ("Query is too complex").
+So when you are signed in under Settings > Character import, price checks
+go with that sign-in, and GGG can see that they are yours. Settings > Price
+checks > "Use my GGG sign-in for price checks" turns it off. Not signed
+in, or with a sign-in that can't search the trade site (sign out and in
+again once), checks are anonymous as before, and one that is too big says
+what to do. The prices in My shop, Crafting and Flips come from the same
+check and go the same way.
 
 An item with rune sockets gets a "Sockets" section: how many it has, how
 many are empty, and which runes, soul cores, idols or abyssal eyes sit in
@@ -2433,7 +2444,7 @@ listings, ten at a time, under the same rate limits as a price check, of
 which it always leaves a price check's share.
 The trade site takes these weighted searches only signed in, so they go
 with your GGG sign-in from Settings > Character import, as PoB's
-own Trader's do (nothing else is sent signed in). A sign-in made before
+own Trader's do (price checks use the same sign-in). A sign-in made before
 the Trader came can't trade: sign out and in again once. Needs your
 character's build and that sign-in. `poe2-pricer trader` does the same from the command line
 (`--slot Helmet` prints PoB's search; `--search` sends it and lists what
@@ -2947,6 +2958,7 @@ key (`alert_move_pct: invalid type …`).
 | `game_dir` | `""` | The game's install folder, for currency icons; empty means find the Steam install |
 | `collapse_listings` | `true` | One listing a seller; `false` shows a seller's repeats as "×N" |
 | `wait_for_search` | `true` | Rare and magic items and most gems wait for Search (EE2's smart initial search) |
+| `price_checks_signed_in` | `true` | Send price checks' trade searches with your GGG sign-in, when you're signed in under Character import; `false`: always anonymously |
 | `boss_timer_button` | `true` | Show the boss timer's hourglass over the game |
 | `boss_timer_x`, `boss_timer_y` | `16`, `280` | Where it is; drag it to move it |
 | `boss_timer_auto` | `false` | Start and stop the boss timer by the boss's health bar on the screen |

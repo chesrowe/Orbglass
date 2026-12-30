@@ -37,7 +37,7 @@ pub fn pause() -> Duration {
 /// worth asking about.
 pub fn about_the_item(e: &NetError) -> bool {
     match e {
-        NetError::Api { .. } | NetError::NotExchanged { .. } => true,
+        NetError::Api { .. } | NetError::TooComplex { .. } | NetError::NotExchanged { .. } => true,
         // 403 blocks the app and 429 counts its requests, whatever was asked.
         NetError::Status { status, .. } => {
             (400..500).contains(status) && ![401, 403, 429].contains(status)
@@ -60,8 +60,9 @@ pub fn run(
             "whose shop? Name the account (--account Name#1234), or sign in to GGG under Settings > Character import"
         );
     };
-    let mut pricer = Pricer::new(config, cache_dir, &crate::check::endpoints())
+    let pricer = Pricer::new(config, cache_dir, &crate::check::endpoints())
         .context("can't read the shop")?;
+    let mut pricer = crate::check::signed_in(pricer, config, cache_dir);
     if let Some(league) = league {
         pricer = pricer.with_league(league);
     }

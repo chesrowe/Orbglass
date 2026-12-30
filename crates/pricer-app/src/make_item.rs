@@ -79,6 +79,7 @@ pub fn run(req: Request) -> Result<()> {
         Start::List => serde_json::to_value(can_have(&maker, &kit))?,
         Start::Make => {
             let pricer = Pricer::new(&req.config, &req.cache_dir, &crate::check::endpoints())
+                .map(|p| crate::check::signed_in(p, &req.config, &req.cache_dir))
                 .map_err(|e| e.to_string());
             let pricer = pricer.as_ref();
             let notes =

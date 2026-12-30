@@ -323,7 +323,8 @@ pub fn fetch_characters(
 
 /// The sign-in for the Trader's searches on the real trade site: the
 /// saved one (renewed when it has ended), only if GGG granted it trade.
-/// Sent with the Trader's searches and fetches and nowhere else (rule 7).
+/// Sent with the searches and fetches of the Trader and of price checks, and
+/// nowhere else (rule 7).
 pub async fn trade_bearer(contact_email: &str, cache_dir: &Path) -> Result<Bearer> {
     let client = client(contact_email)?;
     let token = match token(&client, &token_file(cache_dir)).await {
@@ -338,6 +339,34 @@ pub async fn trade_bearer(contact_email: &str, cache_dir: &Path) -> Result<Beare
         bail!("{}", pricer_net::pricer::TRADER_SIGN_IN);
     }
     Ok(Bearer::new(&token.access_token))
+}
+
+/// How a [`pricer_net::Pricer`] gets the sign-in for its price checks
+/// (`Pricer::with_sign_in`). Not being signed in is no failure here, nor is a
+/// sign-in that can't be renewed now: the check then goes anonymously, as all
+/// did before 2026-12-30.
+pub fn for_price_checks(contact_email: &str, cache_dir: &Path) -> pricer_net::pricer::SignIn {
+    let (contact, cache_dir) = (contact_email.to_owned(), cache_dir.to_owned());
+    std::sync::Arc::new(move || {
+        let (contact, cache_dir) = (contact.clone(), cache_dir.clone());
+        Box::pin(async move {
+            // Looked at first, so that a player who never signed in costs
+            // nothing and leaves no line in the log at every check.
+            let saved = load_token(&token_file(&cache_dir))?;
+            if !saved.can_trade() || saved.ended(now_unix()) {
+                return None;
+            }
+            trade_bearer(&contact, &cache_dir)
+                .await
+                .inspect_err(|e| {
+                    tracing::warn!(
+                        error = format!("{e:#}"),
+                        "a price check goes without the sign-in"
+                    );
+                })
+                .ok()
+        })
+    })
 }
 
 /// The signed-in account's name (`Name#1234`), as GGG gave it with the

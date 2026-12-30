@@ -12,7 +12,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use pricer_core::bulk::{self, BulkBook};
@@ -38,7 +39,7 @@ use crate::cache::DiskCache;
 use crate::error::NetError;
 use crate::live::Session;
 use crate::ninja::{self, NinjaClient};
-use crate::trade::{self, FETCH_BATCH, HttpTradeClient, TradeClient};
+use crate::trade::{self, Bearer, FETCH_BATCH, HttpTradeClient, TradeClient};
 
 /// The most listings fetched for one check (EE2's ceiling).
 pub const MAX_LISTINGS: usize = 10 * FETCH_BATCH;
@@ -327,6 +328,14 @@ fn is_real(base: &str) -> bool {
     base.trim_end_matches('/') == trade::BASE_URL.trim_end_matches('/')
 }
 
+/// Asks for the player's GGG sign-in, for one price check: renewed when it
+/// has ended, `None` when they aren't signed in (or not for trade). Asked
+/// each time, not kept here: a sign-in lasts hours and this program days, and
+/// the player may sign out in between. Keeping and renewing it is the app's
+/// business (DPAPI), which this crate knows nothing of.
+pub type SignIn =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Option<Bearer>> + Send>> + Send + Sync>;
+
 pub struct Pricer {
     config: Config,
     league_override: Option<String>,
@@ -348,7 +357,10 @@ pub struct Pricer {
     /// has found one too complex (until then: all of PoB's when signed in,
     /// [`trader::START_MODS`] when not).
     trader_mods: Mutex<Option<usize>>,
-    /// The Trader's GGG sign-in goes to a stand-in too: only for tests
+    /// Where a price check gets the player's GGG sign-in
+    /// ([`Self::with_sign_in`]); `None`: they all go anonymously.
+    sign_in: Option<SignIn>,
+    /// The GGG sign-in goes to a stand-in too: only for tests
     /// ([`Self::with_sign_in_anywhere`]).
     sign_in_anywhere: bool,
     /// Where listings this pricer fetched for rares are kept for the
@@ -420,6 +432,7 @@ impl Pricer {
             ninja_league: Mutex::new(None),
             live_base: trade::BASE_URL.to_owned(),
             trader_mods: Mutex::new(None),
+            sign_in: None,
             sign_in_anywhere: false,
             // Only listings from the real site are worth a backtest.
             observed: is_real(&endpoints.trade)
@@ -442,7 +455,30 @@ impl Pricer {
         self
     }
 
-    /// Sends the Trader's sign-in to whatever trade site `endpoints` named:
+    /// Has price checks' searches and fetches go with the player's GGG
+    /// sign-in, when they are signed in and the config lets it
+    /// (`price_checks_signed_in`). On 2026-12-30 the trade site cut what it
+    /// takes from a visitor so far that a waystone or a unique's rolls were
+    /// refused as "too complex", and it takes more from someone signed in
+    /// (Ches chose this the same day).
+    pub fn with_sign_in(mut self, sign_in: SignIn) -> Self {
+        self.sign_in = Some(sign_in);
+        self
+    }
+
+    /// The sign-in for one price check, or `None` to send it anonymously.
+    /// Never for a stand-in (rule 7), so it isn't even asked for then.
+    async fn price_check_bearer(&self) -> Option<Bearer> {
+        let sign_in = self.sign_in.as_ref()?;
+        let allowed = self.config.price_checks_signed_in
+            && (self.trades_on_the_real_site() || self.sign_in_anywhere);
+        if !allowed {
+            return None;
+        }
+        sign_in().await
+    }
+
+    /// Sends the GGG sign-in to whatever trade site `endpoints` named:
     /// only for tests against a stand-in, never the overlay (rule 7).
     pub fn with_sign_in_anywhere(mut self) -> Self {
         self.sign_in_anywhere = true;
@@ -872,6 +908,26 @@ impl Pricer {
         self.search_in(&league, plan, None).await
     }
 
+    /// One search of a price check. The site's own words when it finds one
+    /// too big ("reduce the amount of filters used", "logging in will
+    /// increase this limit") say neither where to log in nor that a check
+    /// has modifiers to untick, so the app's own are given instead.
+    async fn ask(
+        &self,
+        league: &str,
+        plan: &QueryPlan,
+        bearer: Option<&Bearer>,
+    ) -> Result<pricer_core::trade::SearchResult, NetError> {
+        let request = plan.to_request();
+        let answer = self.trade.search_signed_in(league, &request, bearer).await;
+        answer.map_err(|e| match e.too_complex() {
+            true => NetError::TooComplex {
+                signed_in: bearer.is_some(),
+            },
+            false => e,
+        })
+    }
+
     async fn search_in(
         &self,
         league: &str,
@@ -885,13 +941,26 @@ impl Pricer {
         // instant buyout is sure to be among them (another shows by whether
         // the seller is online).
         let itself = u64::from(own.is_some_and(|o| o.listing.fee.is_some()));
-        let mut found = self.trade.search(league, &plan.to_request()).await?;
+        // One sign-in for the whole check: its later searches and its fetches
+        // go as its first search did.
+        let mut signed = self.price_check_bearer().await;
+        let mut found = match self.ask(league, &plan, signed.as_ref()).await {
+            // The site doesn't take the sign-in (taken back on GGG's side,
+            // say): better a small search as a visitor than none at all.
+            Err(NetError::Status { status: 401, .. }) if signed.is_some() => {
+                tracing::warn!("the trade site refused the sign-in; searching without it");
+                signed = None;
+                self.ask(league, &plan, None).await?
+            }
+            other => other?,
+        };
+        let bearer = signed.as_ref();
         let mut note = None;
         let mut widened = plan.status == ListingStatus::Securable
             && found.total.saturating_sub(itself) < MIN_SECURABLE;
         if widened {
             plan.status = ListingStatus::Available;
-            match self.trade.search(league, &plan.to_request()).await {
+            match self.ask(league, &plan, bearer).await {
                 Ok(more) => found = more,
                 // What instant buyout found is still worth showing (when it
                 // found anything: otherwise the error says more).
@@ -908,7 +977,7 @@ impl Pricer {
         if found.total <= itself {
             dropped = plan.drop_lowest_tier();
             if !dropped.is_empty() {
-                found = self.trade.search(league, &plan.to_request()).await?;
+                found = self.ask(league, &plan, bearer).await?;
             }
         }
 
@@ -920,14 +989,14 @@ impl Pricer {
         let ids = &found.result[..found.result.len().min(most)];
         let mut batches = ids.chunks(FETCH_BATCH);
         let mut results = match batches.next() {
-            Some(first) => self.trade.fetch(&found.id, first).await?,
-            None => self.trade.fetch(&found.id, &[]).await?,
+            Some(first) => self.trade.fetch_signed_in(&found.id, first, bearer).await?,
+            None => self.trade.fetch_signed_in(&found.id, &[], bearer).await?,
         };
         for batch in batches {
             if sellers(&results) >= target {
                 break;
             }
-            match self.trade.fetch(&found.id, batch).await {
+            match self.trade.fetch_signed_in(&found.id, batch, bearer).await {
                 Ok(more) => results.extend(more),
                 // What was fetched is still worth showing.
                 Err(e) => {
@@ -1962,6 +2031,9 @@ impl Pricer {
         let lean = own
             .filter(|s| s.league == league)
             .map_or(1.0, shop::Shop::leaning);
+        // Only a rare being priced goes signed in, as any price check: the
+        // hunts are the app's own, at all hours, and stay anonymous.
+        let mut bearer = None;
         let found = match &look {
             flips::Look::Hunt(hunt) => {
                 let body = watch.search(hunt, limits.spend);
@@ -2002,7 +2074,11 @@ impl Pricer {
                 // settings this is the search My shop's price begins with
                 // (`flip_priced`), which then costs none of its own.
                 let request = query::build(&item, &options).to_request();
-                let found = self.trade.search(&league, &request).await;
+                bearer = self.price_check_bearer().await;
+                let found = self
+                    .trade
+                    .search_signed_in(&league, &request, bearer.as_ref())
+                    .await;
                 found.map_err(|e| skipped(c, e))?
             }
         };
@@ -2012,7 +2088,10 @@ impl Pricer {
         };
         let listings = match &look {
             _ if ids.is_empty() => Vec::new(),
-            flips::Look::Rare(_) => self.trade.fetch(&found.id, &ids).await?,
+            flips::Look::Rare(_) => {
+                let bearer = bearer.as_ref();
+                self.trade.fetch_signed_in(&found.id, &ids, bearer).await?
+            }
             _ => self.trade.fetch_now(&found.id, &ids).await?,
         };
         let url = trade::search_page_url(&league, &found.id);
