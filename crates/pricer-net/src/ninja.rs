@@ -117,18 +117,17 @@ impl NinjaClient {
     }
 
     /// Keeps the budget's use for the next run, with the other programs'
-    /// kept meanwhile (written outside the lock).
+    /// kept meanwhile. Written with the budget held: what it notes as on disk
+    /// must be what was written last, whichever request kept it.
     fn keep_budget(&self) -> std::io::Result<()> {
         self.merge_budget();
-        let snapshot = self
-            .budget
-            .lock()
-            .unwrap()
-            .snapshot_kept(Instant::now(), SystemTime::now());
+        let mut budget = self.budget.lock().unwrap();
+        let snapshot = budget.snapshot(Instant::now(), SystemTime::now());
         let json = serde_json::to_vec(&snapshot).expect("a snapshot always serializes");
         let kept = self.disk.write_file(BUDGET_FILE, &json);
-        if let Err(e) = &kept {
-            tracing::warn!(error = %e, "could not keep poe.ninja's budget");
+        match &kept {
+            Ok(()) => budget.note_kept(&snapshot),
+            Err(e) => tracing::warn!(error = %e, "could not keep poe.ninja's budget"),
         }
         kept
     }

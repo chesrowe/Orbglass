@@ -805,6 +805,25 @@ impl Advisor {
                     b.session.base.name == session.base.name
                         && b.session.item.item_level == session.item.item_level
                 });
+                // After a result picked by hand, the same modifiers only bring
+                // the item's real rolls: that step is counted already, and the
+                // next one isn't done. (No step the advisor tells of changes
+                // the rolls alone.)
+                let same_mods = |b: &&Brought| {
+                    let ids = |i: &CraftItem| {
+                        let mut ids: Vec<_> = i.mods.iter().map(|m| m.id.clone()).collect();
+                        ids.sort();
+                        ids
+                    };
+                    b.by_hand
+                        && b.session.item.rarity == session.item.rarity
+                        && ids(&b.session.item) == ids(&session.item)
+                };
+                let cost = if same.filter(same_mods).is_some() {
+                    0.0
+                } else {
+                    cost
+                };
                 let spent = same.map_or(0.0, |b| b.spent + cost);
                 let sold_for = same.and(sold_for);
                 self.item = Some(Brought {
@@ -1460,6 +1479,49 @@ pub(crate) mod tests {
         a.bring(ring(79, CHAOS));
         settle(&mut a, &kit);
         assert_eq!(a.spent(), 0.0);
+    }
+
+    /// The player says what came up, and then copies the item itself to have
+    /// its real rolls. That is no second step: nothing was used in between.
+    #[test]
+    fn copying_the_item_after_picking_its_result_uses_nothing_more() {
+        let kit = kit();
+        let mut a = with_costs(&kit);
+        a.set_budget("9 exalted".into());
+        settle(&mut a, &kit);
+        a.show(Some(0));
+        let landed = a.answer.as_ref().unwrap().crafts[0].results[0].landed[0]
+            .item
+            .clone();
+        let mut really = landed.clone();
+        a.got(landed);
+        settle(&mut a, &kit);
+        let spent = a.spent();
+        assert!(spent > 0.0);
+        a.show(Some(0));
+
+        // The same modifiers, one rolled otherwise.
+        let new = really.mods.last_mut().unwrap();
+        let line = new.lines[0].clone();
+        let rolled: String = line.chars().filter(char::is_ascii_digit).collect();
+        let other = rolled.parse::<u32>().unwrap() + 1;
+        new.lines[0] = line.replace(&rolled, &other.to_string());
+        let found = a.found().unwrap().clone();
+        let mut item = priced::as_checked(&found, &really, |_| None);
+        item.copied = copy_text(&found.copied, &really);
+        a.bring(pricer_core::parse(&item.copied).unwrap());
+        settle(&mut a, &kit);
+        assert!(
+            a.session().unwrap().item.mods.last().unwrap().lines[0].contains(&other.to_string()),
+            "the real roll is taken"
+        );
+        assert_eq!(a.spent(), spent);
+
+        // The next one that changes the modifiers is a step again.
+        a.show(Some(0));
+        a.bring(ring(80, ""));
+        settle(&mut a, &kit);
+        assert!(a.spent() > spent);
     }
 
     /// A row of Chaos Orbs comes with the step that says where it ends.

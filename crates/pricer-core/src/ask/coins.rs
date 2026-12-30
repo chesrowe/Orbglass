@@ -171,7 +171,13 @@ fn short(before: &str, text: &str) -> Option<(usize, &'static str)> {
     let (_, name, plain) = SHORT.iter().find(|(s, ..)| *s == lower)?;
     // "a non-div item", "the ex-owner".
     let after = &text[said.len()..];
-    if after.starts_with(['-', '\'', '\u{2019}']) && after[1..].starts_with(char::is_alphabetic) {
+    let joined = after.strip_prefix(['-', '\'', '\u{2019}']);
+    if joined.is_some_and(|rest| rest.starts_with(char::is_alphabetic)) {
+        return None;
+    }
+    // "a chance to Poison" is in half of the game's own lines, so an amount in
+    // words says nothing here.
+    if lower == "chance" && !before.trim_end().ends_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
     if !plain && !amount(before) {
@@ -260,6 +266,34 @@ mod tests {
         ] {
             assert_eq!(found(text), Vec::<&str>::new(), "{text}");
         }
+    }
+
+    /// Models write curly apostrophes, which are three bytes long: looking one
+    /// byte past it broke off the drawing, and the overlay with it.
+    #[test]
+    fn a_curly_apostrophe_after_a_short_word_is_no_trouble() {
+        for text in [
+            "2 divine\u{2019}s worth",
+            "the ex\u{2019}s",
+            "5 chaos\u{2019}",
+        ] {
+            found(text);
+        }
+        assert_eq!(found("5 div\u{2019}, no more"), ["Divine Orb"]);
+        assert_eq!(found("the vaals\u{2019} price"), ["Vaal Orb"]);
+    }
+
+    /// "a chance" is in half of the game's own lines, and is never an orb.
+    #[test]
+    fn a_chance_to_do_something_is_no_orb() {
+        for text in [
+            "It gives you a chance to Poison on hit",
+            "there's a chance of it",
+            "One chance is all you get",
+        ] {
+            assert_eq!(found(text), Vec::<&str>::new(), "{text}");
+        }
+        assert_eq!(found("an Orb of Chance"), ["Orb of Chance"]);
     }
 
     /// Each has a picture to draw.

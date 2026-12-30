@@ -97,9 +97,11 @@ pub struct RotationWindow {
     /// A rotation being worked out for its boss's life alone
     /// ([`RotationWindow::ask_lives`]): the ask, its build and itself.
     life_asked: Option<(u64, PathBuf, Rotation)>,
-    /// Those tried, once each: one PoB can't work out would be asked for
-    /// ever.
-    lives_tried: Vec<(PathBuf, Rotation)>,
+    /// Those asked for that brought no life, each with the time of its build's
+    /// file: one PoB can't work out would be asked for ever, but may well
+    /// work once the build is another. One that did bring its life goes from
+    /// here ([`RotationWindow::life_came`]).
+    lives_tried: Vec<(PathBuf, Option<SystemTime>, Rotation)>,
     /// How soon each rotation's boss dies now ([`RotationWindow::dies_in`]).
     deaths: Vec<Death>,
     /// Whether what the app finds out by itself may be kept: not on a run
@@ -278,16 +280,26 @@ impl RotationWindow {
             return Vec::new();
         }
         let shown = self.open && self.build.as_deref() == Some(build);
+        let saved = changed_at(build);
         let next = self
             .kept
             .without_a_life(&crate::rotation::build_key(build))
             .into_iter()
             .filter(|r| !(shown && r.shown_name() == self.rotation.shown_name()))
-            .find(|r| !self.lives_tried.iter().any(|(b, t)| b == build && t == r));
+            .find(|r| {
+                !self
+                    .lives_tried
+                    .iter()
+                    .any(|(b, at, t)| b == build && *at == saved && t == r)
+            });
         let Some(rotation) = next else {
             return Vec::new();
         };
-        self.lives_tried.push((build.to_owned(), rotation.clone()));
+        // The same asked of the build as it was before says nothing now.
+        self.lives_tried
+            .retain(|(b, _, t)| !(b == build && *t == rotation));
+        self.lives_tried
+            .push((build.to_owned(), saved, rotation.clone()));
         let id = self.queue.ask(TraderAsk::Rotation(rotation.clone()));
         self.life_asked = Some((id, build.to_owned(), rotation));
         self.queue.take()
@@ -304,6 +316,14 @@ impl RotationWindow {
         let Some(fight) = worked.result.as_ref().and_then(|r| r.fight) else {
             return;
         };
+        if fight.life.is_some() {
+            // It worked, so it may be asked again: the same time given anew
+            // (set to another and back, or the boss timer's average back
+            // where it was) comes without a life, and kept here it would
+            // never be given one until the app is started again.
+            self.lives_tried
+                .retain(|(b, _, t)| !(b == build && t == asked));
+        }
         let name = asked.shown_name();
         let key = crate::rotation::build_key(build);
         let unchanged = self
@@ -2866,6 +2886,69 @@ mod tests {
         assert_eq!(kept.others[&key], [named("Maps", "Cyclone")]);
         // Closed all along: asked of PoB when it opens, not before.
         assert!(w.take_asks().is_empty() && w.wants_info());
+    }
+
+    /// Audit (2026-12-30): a time was only ever worked out once until the app
+    /// was started again. Set to another and back in the optimizer, the boss
+    /// had no life any more and its row said "(working out their life)" for
+    /// good; the same after a time PoB failed on, though the build was put
+    /// right since.
+    #[test]
+    fn a_time_given_again_has_its_boss_worked_out_again() {
+        use pricer_core::pob::CalcBuild;
+        use pricer_core::rotation::{FightResult, RotationResult};
+        let dir = tempfile::tempdir().unwrap();
+        let build = dir.path().join("build.xml");
+        std::fs::write(&build, "one").unwrap();
+        let mut w = RotationWindow::new();
+        w.set_store(dir.path().join("mine.json"));
+        w.set_build(&build);
+        w.rotation = Rotation {
+            name: "Bossing".into(),
+            steps: vec![Step::new("Viper Strike")],
+            ..Rotation::default()
+        };
+        w.edited();
+        w.keeps = true;
+        // As the optimizer sets it, and what PoB is then asked.
+        let give = |w: &mut RotationWindow, seconds| {
+            let given = FightLength {
+                seconds: Some(seconds),
+                ..FightLength::default()
+            };
+            w.set_fight(&build, "Bossing", given);
+            w.ask_lives(&build).pop().map(|(id, _)| id)
+        };
+        let worked = |seconds: f64| {
+            let mut w = RotationWorked::without(CalcBuild::default(), None);
+            w.result = Some(RotationResult {
+                fight: Some(FightResult {
+                    seconds,
+                    life: Some(seconds * 1000.0),
+                    ..FightResult::default()
+                }),
+                ..RotationResult::default()
+            });
+            Ok(TraderAnswer::Rotation(Box::new(w)))
+        };
+        for seconds in [10.0, 12.0, 10.0] {
+            let id = give(&mut w, seconds).expect("asked for");
+            w.answered(id, worked(seconds));
+            assert_eq!(w.rotation.boss_life, Some(seconds * 1000.0));
+            assert!(w.ask_lives(&build).is_empty(), "it is known");
+        }
+        // One that can't be worked out isn't asked for over and over...
+        let id = give(&mut w, 20.0).expect("asked for");
+        w.answered(id, Err("no such skill".into()));
+        assert!(w.ask_lives(&build).is_empty());
+        // ...but is once the build is another.
+        let later = SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(&build)
+            .and_then(|f| f.set_modified(later))
+            .unwrap();
+        assert_eq!(w.ask_lives(&build).len(), 1);
     }
 
     /// Closed while Path of Building worked, and the build changed: the
