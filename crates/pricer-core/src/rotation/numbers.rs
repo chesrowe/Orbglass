@@ -269,6 +269,12 @@ pub struct StepNumbers {
     /// patch's lines). None: one, the game's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extracts: Option<f64>,
+    /// Separate hits one use lands on an enemy, when more than one: a dual
+    /// wielding strike "hits with both weapons" (Viper Strike with two
+    /// daggers: 2). `extracts` counts what all of them take together, so
+    /// each hit's own ailment grows by its share of it. None: one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strikes: Option<f64>,
     /// An attack that doesn't break Stealth (Ethereal Knives: "Using this
     /// Skill from Stealth does not break Stealth"; PoB's skill type
     /// DoesNotBreakStealth): what lasts "until the next attack" (Shroud's

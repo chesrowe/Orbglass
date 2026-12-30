@@ -82,8 +82,10 @@ impl Mechanic for Impale {
 
     /// An attack hit that can't Impale Extracts one Impale from each enemy
     /// it hits (or [`StepNumbers::extracts`], when lines add more: "Hits
-    /// that can inflict Impale cannot Extract it"). One hit a use: a dual
-    /// wielding strike's second hand isn't counted. An Extracted Impale's
+    /// that can inflict Impale cannot Extract it"). A dual wielding
+    /// strike that hits with both weapons Extracts with each hit: the
+    /// driver's `extracts` counts both, and each hit's poison grows by its
+    /// own share ([`StepNumbers::strikes`]). An Extracted Impale's
     /// stored damage is dealt to its enemy, and is counted to the step
     /// that Impaled (what the Impale is worth is that skill's), as hit
     /// damage. It is part of the Extracting hit, so it is also what this

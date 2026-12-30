@@ -29,6 +29,7 @@ fn numbers(use_time: f64, hit: f64, ailments: Vec<AilmentNumbers>) -> StepNumber
         impales: None,
         attack_hit: false,
         extracts: None,
+        strikes: None,
         keeps_stealth: false,
         stored_uses: None,
         weapon_set: None,
@@ -2572,6 +2573,48 @@ fn an_extracted_impale_feeds_the_poison_of_the_hit() {
         .unwrap();
     assert!(close(r.dps, 60.0 + 100.0 / 2.0), "{}", r.dps);
     assert!(close(s.ailment_dps, 60.0), "{}", s.ailment_dps);
+}
+
+/// Viper Strike with two daggers hits once with each: two Impales a use,
+/// and each hit's Poison grows by the one its own hit Extracted, not by
+/// both (Ches asked what a second dagger is worth, 2026-12-30).
+#[test]
+fn each_hit_of_a_dual_wielding_strike_extracts_for_its_own_poison() {
+    let knives = StepNumbers {
+        impales: Some(ImpaleNumbers {
+            per_use: 2.0,
+            magnitude: 100.0,
+            spectral: false,
+            limit: None,
+            ..ImpaleNumbers::default()
+        }),
+        ..numbers(1.0, 0.0, vec![])
+    };
+    let strike = StepNumbers {
+        attack_hit: true,
+        extracts: Some(2.0),
+        strikes: Some(2.0),
+        ..numbers(
+            1.0,
+            0.0,
+            vec![AilmentNumbers {
+                per_damage: Some(0.5),
+                // One Poison from each hand, both counting.
+                ..poison(2.0, 10.0, 2.0, Some(2.0))
+            }],
+        )
+    };
+    let steps = [step("Ethereal Knives"), step("Viper Strike")];
+    let r = sim(&steps, &[one(knives), one(strike)], None).unwrap();
+    // Two Poisons that last the 2 s cycle, each 10 of its own + 0.5 x one
+    // Impale's 100; both Impales' own 200 is dealt once a cycle beside them.
+    let s = r
+        .steps
+        .iter()
+        .find(|s| s.label.starts_with("Viper"))
+        .unwrap();
+    assert!(close(s.ailment_dps, 2.0 * 60.0), "{}", s.ailment_dps);
+    assert!(close(r.dps, 2.0 * 60.0 + 200.0 / 2.0), "{}", r.dps);
 }
 
 /// Necrosectomy ("15% increased Impale Magnitude per Necrotic Poison on

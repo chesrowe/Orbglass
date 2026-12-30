@@ -14532,13 +14532,26 @@ rotation_numbers_of = function(env, out)
 				-- Poison.
 				local per_damage
 				if kind == "Poison" and single then
-					local from = 0
+					local from, off = 0, 0
 					for _, t in ipairs({ "Physical", "Chaos", "Lightning", "Cold", "Fire" }) do
 						if t == "Physical" or t == "Chaos" or mods:Flag(cfg, t .. "CanPoison") or mods:Flag(cfg, "CanPoison") then
 							from = from + (num(out[t .. "StoredCombinedAvg"]) or 0)
+							off = off + (out.OffHand and num(out.OffHand[t .. "StoredCombinedAvg"]) or 0)
 						end
 					end
-					if from > 0 then per_damage = single / from end
+					-- Dual wielding, PoB works the hands out one after the
+					-- other and writes PoisonUnmitigatedDamage over with the
+					-- off hand's, which is worked out last; the hit's damage
+					-- is both hands' average. So the worth of a point goes
+					-- by the off hand's own hit, and the one application is
+					-- the average of the two hands' (one poison from each).
+					local both = skill.activeEffect.statSet.skillFlags or {}
+					if both.bothWeaponAttack and off > 0 then
+						per_damage = single / off
+						single = per_damage * from
+					elseif from > 0 then
+						per_damage = single / from
+					end
 				end
 				facts.ailments[#facts.ailments + 1] = {
 					kind = kind,
@@ -14738,7 +14751,15 @@ rotation_numbers_of = function(env, out)
 			-- certain, the rest a chance; the same average). Sent only when
 			-- more than one.
 			local extra = mods:Sum("BASE", cfg, "ImpaleExtraExtractChance")
-			local by = facts.impales and other or 1
+			-- A strike that "hits with both weapons" when dual wielding
+			-- lands two hits, and "Attack Hits against Impaled targets
+			-- Extract" with each: two Impales a use. Counted as one until
+			-- 2026-12-30, while its whole damage was put on both hands'
+			-- poisons (Ches asked what a second dagger is worth).
+			local strikes = flags.bothWeaponAttack and skill.skillData
+				and skill.skillData.doubleHitsWhenDualWielding and 2 or 1
+			if strikes > 1 then facts.strikes = strikes end
+			local by = facts.impales and other or strikes
 			if extra > 0 or by ~= 1 then facts.extracts = by * (1 + extra / 100) end
 		end
 	end)
