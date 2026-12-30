@@ -991,6 +991,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       item price checked with the tab on screen is the one to make; the
       cheapest way shows as steps beside what buying one costs; copied again
       with everything on it, it is done.
+- [ ] In the overlay: "Make an item" for something only one seller has: "from
+      1 seller" stands under the buying price, and under the verdict that it
+      isn't a sure price. Not automated: needs live prices.
 - [ ] In the game: make something cheap with it (a ring with one resistance):
       after each step the price check key shows the next one, no price panel
       opens. Not automated: needs a person crafting.

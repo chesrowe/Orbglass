@@ -1018,7 +1018,10 @@ essence's, a desecrated or a Bloodforged modifier. It shows
 
 - what buying one costs (one trade search for all of them together, once the
   list has rested for ten seconds, and kept for an hour) beside
-  what making one costs on average, and which is cheaper;
+  what making one costs on average, and which is cheaper. Under the price
+  stands how many sellers it rests on ("from 1 seller"); with few of them, or
+  prices far apart, it says that buying may cost much more once the cheap ones
+  are gone;
 - the cheapest way as numbered steps, starting with the Normal base to get;
 - "What you might roll": how often, and what to do then;
 - "What you'll need": how many of each orb and base on average, and what half of
