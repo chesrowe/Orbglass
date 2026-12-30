@@ -211,6 +211,13 @@ pub fn builds_folder(setting: &str) -> Option<PathBuf> {
 /// Why there is no build, with the setting empty.
 pub const NO_BUILD: &str = "no build for your character yet";
 
+/// Said wherever the player can sign in to import their character. The app
+/// signs in as Path of Building, so GGG's page asks to let that in and never
+/// names Orbglass; without this it looks like the wrong page, or like
+/// something that needs Path of Building installed (Ches, 2026-12-30).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const SIGN_IN_PAGE: &str = "GGG's sign-in page will say Path of Building. That's expected: your character is imported into Orbglass's own built-in copy of it.";
+
 /// What to do about there being no build, for a window's text. The app
 /// makes a build by importing the character, so that needs the GGG sign-in
 /// and nothing else.

@@ -224,7 +224,7 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Result<String, account::
         return None;
     }
     let text = match &result {
-        Ok(_) => "Signed in. Orbglass can now import your character and search the trade site for upgrades. You can close this tab.".to_owned(),
+        Ok(_) => "Signed in. Orbglass can now import your character into its built-in copy of Path of Building, and search the trade site for upgrades. You can close this tab.".to_owned(),
         Err(e) => format!("The sign-in didn't work: {e}"),
     };
     let body = format!(
@@ -601,6 +601,7 @@ pub fn run(req: &Request, sign_in_first: bool, sign_out_only: bool) -> Result<()
     }
     if sign_in_first || !signed_in(&req.cache_dir) {
         println!("Opening GGG's sign-in page in the browser...");
+        println!("{}", pob::SIGN_IN_PAGE);
         let account = sign_in(&req.contact_email, &req.cache_dir, &|url| {
             open::that(url).map_err(Into::into)
         })?;

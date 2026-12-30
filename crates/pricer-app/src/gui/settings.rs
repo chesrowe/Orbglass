@@ -575,6 +575,10 @@ fn character_import(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) 
          (in your browser) and it happens by itself. GGG ends each sign-in after 7 days, \
          and the app then asks you to sign in again.",
     );
+    // Before the button and while the browser is open: when the page is seen.
+    if s.pob_account.is_none() {
+        ui.label(crate::pob::SIGN_IN_PAGE);
+    }
     ui.horizontal_wrapped(|ui| {
         ui.label(match &s.pob_account {
             Some(a) if !a.is_empty() => format!("Signed in as {a}."),

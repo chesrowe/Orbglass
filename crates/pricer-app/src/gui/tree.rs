@@ -174,8 +174,12 @@ fn import_button(ui: &mut Ui, import: &Import, planned: bool) -> bool {
         .on_hover_text(if import.signed_in {
             "Bring in the passives you've spent in game, with your items and skills, from \
              your GGG account"
+                .to_owned()
         } else {
-            "Opens the Settings: sign in to GGG there (Character import) first"
+            format!(
+                "Opens the Settings: sign in to GGG there (Character import) first. {}",
+                crate::pob::SIGN_IN_PAGE
+            )
         })
         .clicked()
 }

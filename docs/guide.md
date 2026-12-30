@@ -1238,7 +1238,9 @@ new ones are made beside them. PoB's own settings (which hold its
 sign-in) are never opened.
 
 **Importing your character, by itself:** in Settings, under "Character
-import", press Sign in: GGG's sign-in page opens in your browser. A build
+import", press Sign in: GGG's sign-in page opens in your browser. The page says Path of Building,
+not Orbglass: your character is imported into the app's own built-in copy of
+it, and nothing needs installing. A build
 window opened with no build yet has the same button. GGG ends each sign-in
 after 7 days, and no app can make it last longer: a price check then says so,
 and its "Sign in again" button opens GGG's page and imports your character

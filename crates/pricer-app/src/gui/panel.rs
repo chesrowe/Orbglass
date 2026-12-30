@@ -342,7 +342,10 @@ fn import_button(ui: &mut Ui, import: &PobImport) -> bool {
              then compare again",
         )
     } else {
-        button.on_hover_text("Sign in to GGG in Settings first (Character import)")
+        button.on_hover_text(format!(
+            "Sign in to GGG in Settings first (Character import). {}",
+            crate::pob::SIGN_IN_PAGE
+        ))
     }
     .clicked()
 }
@@ -780,6 +783,14 @@ fn on_character(
                         .color(egui::Color32::from_rgb(232, 196, 104)),
                 )
                 .wrap(),
+            );
+        }
+        // Here the button opens the browser itself, with no Settings between
+        // to say whose page that will be.
+        if import.ended || import.signing_in {
+            ui.add(
+                egui::Label::new(RichText::new(crate::pob::SIGN_IN_PAGE).small().color(MUTED))
+                    .wrap(),
             );
         }
         if let Some(a) = plan_line(ui, import) {

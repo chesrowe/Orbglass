@@ -55,12 +55,25 @@ pub fn signed_in(ctx: &egui::Context) -> bool {
         .signed_in
 }
 
+/// What the button does, on hover.
+fn hover(signed_in: bool) -> String {
+    if signed_in {
+        "Brings in your character's items, skills and passive tree from your GGG account".into()
+    } else {
+        format!(
+            "Opens the Settings, where you sign in to GGG under Character import. {}",
+            crate::pob::SIGN_IN_PAGE
+        )
+    }
+}
+
 /// The button that signs in (or, signed in, imports), for a window that
 /// needs GGG's answers but no build.
 pub fn sign_in_button(ui: &mut Ui) {
+    let signed_in = signed_in(ui.ctx());
     let pressed = ui
-        .button(label(signed_in(ui.ctx())))
-        .on_hover_text("Opens the Settings, where you sign in to GGG under Character import")
+        .button(label(signed_in))
+        .on_hover_text(hover(signed_in))
         .clicked();
     if pressed {
         ui.ctx().data_mut(|d| d.insert_temp(press_id(), true));
@@ -84,12 +97,13 @@ pub fn show(ui: &mut Ui, problem: &str) {
     }
     let pressed = ui
         .button(label(import.signed_in))
-        .on_hover_text(if import.signed_in {
-            "Brings in your character's items, skills and passive tree from your GGG account"
-        } else {
-            "Opens the Settings, where you sign in to GGG under Character import"
-        })
+        .on_hover_text(hover(import.signed_in))
         .clicked();
+    if !import.signed_in {
+        ui.add(
+            egui::Label::new(RichText::new(crate::pob::SIGN_IN_PAGE).small().color(MUTED)).wrap(),
+        );
+    }
     if pressed {
         ui.ctx().data_mut(|d| d.insert_temp(press_id(), true));
         ui.ctx().request_repaint();
