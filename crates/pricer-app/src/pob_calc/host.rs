@@ -227,6 +227,14 @@ fn install_item_rules(lua: &mlua::Lua) -> mlua::Result<()> {
         "kalguuran_supports",
         lua.create_function(|_, level: f64| Ok(item_rules::kalguuran_supports(level as u32)))?,
     )?;
+    // The socket-bound runes a rune's line on an item can be of.
+    rules.set(
+        "bound_by_line",
+        lua.create_function(|_, line: String| {
+            let names = pricer_core::socketables::bound_by_line(&line);
+            Ok(names.map(|n| n.split(" or ").map(str::to_owned).collect::<Vec<_>>()))
+        })?,
+    )?;
     lua.globals().set("POE2_PRICER_RULES", rules)
 }
 

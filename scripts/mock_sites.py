@@ -719,7 +719,15 @@ class Mock:
         mods = [f"+{life} to maximum Life", f"+{res}% to Fire Resistance"]
         if i % 3 == 0:
             mods.append(f"+{8 + i % 5} to Strength")
+        # Every sceptre is sold with a rune that can never be taken out
+        # (Astrid's Creativity, which a listing doesn't name): one kind has
+        # it, so a script can look at it and the others stay as they were.
+        bound = {
+            "sockets": [{"group": 0, "type": "rune"}],
+            "runeMods": ["Can have 1 additional [Crafted] Modifier"],
+        } if category == "weapon.sceptre" else {}
         return {
+            **bound,
             "rarity": "Rare", "name": f"Mock {kind} {i}", "typeLine": base, "baseType": base,
             "ilvl": 80, "identified": True, "frameType": 2,
             "explicitMods": mods,

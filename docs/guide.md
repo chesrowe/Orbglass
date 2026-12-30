@@ -2381,7 +2381,13 @@ of the skills you actually use in turn, which is slower than PoB's own
 stats; a rotation whose enemies die measures how fast packs die, not a
 long fight), whether your
 item's runes and anoint are put on each listing before it's scored (PoB's
-default), corruption mods, mirrored items and the most to pay. "Highest
+default), corruption mods, mirrored items and the most to pay. A few runes
+can never be taken out of an item (the game calls them socket-bound:
+Astrid's Creativity, the "Legacy of" runes...). A listing sold with one is
+scored with it, never as if yours could take its place, and says so under
+it ("Astrid's Creativity can never be taken out of it"); upgrades told of,
+the optimizer's items to buy, the Flips tab and a price check's listings
+say it too. "Highest
 level" starts at your character's level in the build (change it, or
 empty it for any). A build with more than one weapon set gets "Weapon
 set I / II": the rows show that set's weapons, and every search and score

@@ -2429,12 +2429,11 @@ trade_score_in = function(b, req)
 				entry.error = "doesn't go in " .. slot.slotName
 				return
 			end
-			-- "Copy Current": the worn item's anoint and augments, as the
-			-- Trader puts them on each result.
-			if req.augments == "Copy Current" and itemsTab.CopyAnointsAndAugments then
-				local had = copyTable(item.runes or {}, true)
-				itemsTab:CopyAnointsAndAugments(item, true, true, slot.slotName)
-				worn_augments.uncopy(b, slot.slotName, item, had)
+			-- Those it is sold with: what is copied may be bound as well.
+			local _, bound = worn_augments.bound_sockets(item)
+			entry.bound = bound
+			if req.augments == "Copy Current" or req.augments == "Remove" then
+				worn_augments.dress(b, slot.slotName, item, req.augments)
 				item = new_item(item:BuildRaw())
 			end
 			entry.text = item.raw or item:BuildRaw()
@@ -5018,14 +5017,81 @@ local function socket_bound(name)
 	return false
 end
 
--- An item's sockets that hold a socket-bound rune (index -> true).
-local function bound_sockets(item)
-	local bound = {}
-	for at = 1, (item and item.itemSocketCount or 0) do
-		if socket_bound(item.runes[at]) then bound[at] = true end
+-- Names the socket-bound runes PoB missed on an item, by their lines.
+--
+-- A listing gives a rune's lines and no name. PoB finds the name by the line
+-- with its exact numbers, and where the numbers aren't those it works out
+-- (an item with "increased effect of Socketed Augment Items") it leaves the
+-- socket nameless: copying the worn item's runes then put one in the place
+-- of a rune that never comes out (Ches's friend paid 7 divines for one,
+-- 2026-12-30). The words alone tell a socket-bound rune, whatever its numbers.
+local function name_bound(item)
+	local count = item.itemSocketCount or 0
+	if count == 0 then return end
+	local lines, holds, changed = {}, {}, false
+	for _, line in ipairs(item.runeModLines or {}) do
+		local names = POE2_PRICER_RULES.bound_by_line(StripEscapes(line.line or ""))
+		if names then
+			local set = {}
+			for _, name in ipairs(names) do set[name] = true end
+			lines[#lines + 1] = { names = names, set = set }
+		end
 	end
-	return bound
+	for at = 1, count do holds[at] = item.runes[at] or "None" end
+	local broad, own = item:GetSocketedAugmentTypes()
+	for _, line in ipairs(lines) do
+		local named = false
+		for _, rune in ipairs(holds) do named = named or line.set[rune] or false end
+		if not named then
+			-- Of the runes with this line, the one that goes in such an item.
+			local missing = line.names[1]
+			for _, name in ipairs(line.names) do
+				local db = data.itemMods.Runes[name] or {}
+				if db[broad] or db[own] then missing = name break end
+			end
+			-- Its socket: one where PoB took it for another socket-bound rune
+			-- that shares a line with it, else a nameless one, else the last
+			-- whose rune can be replaced.
+			local place, free
+			for at = 1, count do
+				for _, other in ipairs(lines) do
+					if other.set[missing] and other.set[holds[at]] then place = place or at end
+				end
+			end
+			for at = 1, count do
+				if holds[at] == "None" then place = place or at end
+				if not socket_bound(holds[at]) then free = at end
+			end
+			place = place or free
+			if place then
+				holds[place] = missing
+				changed = true
+			end
+		end
+	end
+	if changed then
+		for at = 1, count do item.runes[at] = holds[at] end
+		-- PoB's own lines for the runes, as when one is picked in its editor.
+		item:UpdateRunes()
+		item:BuildAndParseRaw()
+	end
 end
+
+-- An item's sockets that hold a socket-bound rune (index -> true), and those
+-- runes' names.
+local function bound_sockets(item)
+	local bound, names = {}, setmetatable({}, { __jsontype = "array" })
+	if item then name_bound(item) end
+	for at = 1, (item and item.itemSocketCount or 0) do
+		if socket_bound(item.runes[at]) then
+			bound[at] = true
+			names[#names + 1] = item.runes[at]
+		end
+	end
+	return bound, names
+end
+-- For the Trader's scores, written above this.
+worn_augments.bound_sockets = bound_sockets
 
 -- Counting the limited socketables the character has on, in one place for
 -- the Items window, the optimizer, the Trader and the Check-up.
@@ -5143,6 +5209,43 @@ function worn_augments.uncopy(b, slot_name, item, had)
 	end
 	if changed then item:UpdateRunes() end
 	return changed
+end
+
+-- A listing with the runes and anoint it would have once bought: the one
+-- place for it, for the Trader, the upgrade watch and the optimizer.
+-- "Copy Current": the worn item's, as PoB's own Trader puts them on each
+-- result; "Remove": none. The listing's socket-bound runes stay either way,
+-- as they do in the game. `item` is changed; the caller reads it anew.
+function worn_augments.dress(b, slot_name, item, how)
+	local itemsTab = b.itemsTab
+	local count = item.itemSocketCount or 0
+	local bound = bound_sockets(item)
+	local had = copyTable(item.runes or {}, true)
+	if how == "Copy Current" and itemsTab.CopyAnointsAndAugments then
+		itemsTab:CopyAnointsAndAugments(item, true, true, slot_name)
+		-- PoB leaves alone only the ones it offers for such an item: put
+		-- back any other.
+		local lost = false
+		for at in pairs(bound) do
+			if item.runes[at] ~= had[at] then
+				item.runes[at] = had[at]
+				lost = true
+			end
+		end
+		if lost then item:UpdateRunes() end
+		worn_augments.uncopy(b, slot_name, item, had)
+	elseif how == "Remove" then
+		for at = 1, count do
+			if not bound[at] then item.runes[at] = "None" end
+		end
+		item:UpdateRunes()
+		-- The anoint, but not a corruption's enchantment, which stays too.
+		local kept = {}
+		for _, line in ipairs(item.enchantModLines or {}) do
+			if not StripEscapes(line.line or ""):find("^Allocates ") then kept[#kept + 1] = line end
+		end
+		item.enchantModLines = kept
+	end
 end
 
 -- What is past its limit over the weapon sets together, a line each. One
@@ -10992,16 +11095,14 @@ function full_rage.optimize(req)
 				-- a fresh copy, so the listing as it comes stays at hand:
 				-- when the two together are over the slot's budget, or what's
 				-- copied can't be priced under one, the listing is tried bare.
-				-- (PoB leaves the listing's own socket-bound runes where they
-				-- are when it copies: those sockets stay as they are for good.)
+				-- (The listing's own socket-bound runes stay where they are:
+				-- those sockets stay as they are for good.)
 				local bound = bound_sockets(item)
 				if itemsTab.CopyAnointsAndAugments and not item_rules.bejewelled(item) then
 					local worn = itemsTab.items[slots_saved[name] or slot.selItemId or 0]
 					local fresh_ok, fresh = pcall(new_item, b, { source = "text", item = l.text })
 					if worn and fresh_ok and fresh then
-						local had = copyTable(fresh.runes or {}, true)
-						pcall(itemsTab.CopyAnointsAndAugments, itemsTab, fresh, true, true, name)
-						worn_augments.uncopy(b, name, fresh, had)
+						pcall(worn_augments.dress, b, name, fresh, "Copy Current")
 						local again, copied = pcall(new_item, b, { source = "text", item = fresh:BuildRaw() })
 						if again and copied and copied.base then
 							local extra = copied_cost(item, copied)

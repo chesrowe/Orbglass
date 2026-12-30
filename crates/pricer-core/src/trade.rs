@@ -963,6 +963,17 @@ pub enum ModGroup {
 }
 
 impl FetchedItem {
+    /// The warning that a rune of it can never be replaced, by its lines (a
+    /// listing names no rune).
+    pub fn permanent_rune(&self) -> Option<String> {
+        let lines: Vec<String> = self
+            .rune_mods
+            .iter()
+            .map(|m| plain_text(m.text()))
+            .collect();
+        crate::socketables::bound_warning(lines.iter().map(String::as_str))
+    }
+
     pub fn details(&self) -> ItemDetails {
         let title = match (self.name.trim(), self.type_line.trim()) {
             ("", base) => base.to_owned(),

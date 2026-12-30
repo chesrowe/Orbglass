@@ -5149,6 +5149,7 @@ fn listing_buttons(
                 .color(MUTED),
         );
     }
+    super::travel::permanent_rune(ui, bought.result.item.permanent_rune());
     ui.horizontal(|ui| {
         if stable(ui, ("listing-open", id), |ui| {
             ui.small_button("Open on trade site")

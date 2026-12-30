@@ -2458,6 +2458,11 @@ that names are covered; it never touches the PC's clipboard. By hand:
       scored by PoB, best first, and the total adds them up. Needs PoB.
 - [ ] (Harness, `trader`) "Open" by the picked listing sends one search
       for that listing alone (with its seller) and opens its page.
+- [ ] (Harness, `trader_bound_rune`) A listing sold with a rune that can
+      never be taken out says so under it and in its tooltip, with "Copy
+      yours" on. On the live site: such a listing (search for "Can have 1
+      additional Crafted Modifier") says it too, one with "increased effect
+      of Socketed Augment Items" beside a "Legacy of" rune above all.
 - [ ] On the live site: "Open" by a picked listing opens a trade page
       showing that very listing (seller, price and mods match).
 - [ ] `poe2-pricer trader --slot Helmet` on your own build: PoB weighs

@@ -778,6 +778,11 @@ cargo run --release -p pricer-app -- preview --file fixtures/items/ee2_unique_it
   - "Can this item take that?" is answered only by `craft/takes.rs`, which
     asks the rules above; what a changed build has that the game doesn't allow,
     by `checkup::not_allowed` (`compare --rules`).
+  - Which runes can never be taken out lives only in `socketables` (`is_bound`
+    by name, `bound_by_line` by a listing's words, as a listing names none);
+    what a listing holds once the player's runes are on it, only in
+    driver.lua's `worn_augments.dress`. Every screen that offers an item to
+    buy shows `gui/travel.rs`'s `permanent_rune` (Ches, 2026-12-30).
   - What to ask for an item of one's own lives only in `shop::Worth::to_ask`
     (My shop's suggestions and the flip finder's "sell for").
   - Routing lives only in `route.rs` (the exchange category -> poe.ninja
