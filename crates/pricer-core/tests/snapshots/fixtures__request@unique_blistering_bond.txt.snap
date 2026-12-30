@@ -1,0 +1,42 @@
+---
+source: crates/pricer-core/tests/fixtures.rs
+expression: request
+input_file: fixtures/items/unique_blistering_bond.txt
+---
+{
+  "query": {
+    "status": {
+      "option": "securable"
+    },
+    "name": "Blistering Bond",
+    "type": "Ruby Ring",
+    "stats": [
+      {
+        "type": "and",
+        "filters": []
+      }
+    ],
+    "filters": {
+      "type_filters": {
+        "filters": {
+          "rarity": {
+            "option": "unique"
+          },
+          "category": {
+            "option": "accessory.ring"
+          }
+        }
+      },
+      "misc_filters": {
+        "filters": {
+          "corrupted": {
+            "option": "false"
+          }
+        }
+      }
+    }
+  },
+  "sort": {
+    "price": "asc"
+  }
+}

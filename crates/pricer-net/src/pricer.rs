@@ -29,6 +29,7 @@ use pricer_core::query::{self, QueryOptions, QueryPlan};
 use pricer_core::route::{Route, route};
 use pricer_core::runeshape;
 use pricer_core::sales::Reported;
+use pricer_core::search_size;
 use pricer_core::shop;
 use pricer_core::trade::FetchResult;
 use pricer_core::trader;
@@ -357,6 +358,8 @@ pub struct Pricer {
     /// has found one too complex (until then: all of PoB's when signed in,
     /// [`trader::START_MODS`] when not).
     trader_mods: Mutex<Option<usize>>,
+    /// Limits on a search's size below what [`Self::search_limit`] assumes.
+    limits_met: Mutex<LimitsMet>,
     /// Where a price check gets the player's GGG sign-in
     /// ([`Self::with_sign_in`]); `None`: they all go anonymously.
     sign_in: Option<SignIn>,
@@ -377,6 +380,38 @@ pub struct Pricer {
     /// a good list is kept a day, but a failure isn't kept anywhere, so
     /// without this each of the thirty gems would ask for it again.
     items_refused: Mutex<Option<std::time::Instant>>,
+}
+
+/// How long a smaller limit the trade site showed is kept to. It moved more
+/// than once on 2026-12-30, so not for long: a check that finds it still
+/// there costs one search more.
+const LIMIT_MEMO: Duration = Duration::from_secs(3600);
+/// The most searches one price check sends (rule 8).
+const MOST_SEARCHES: u32 = 3;
+
+/// The limits on a search's size the site has shown, and when: a visitor's
+/// and a signed-in player's, which it says is higher.
+#[derive(Default)]
+struct LimitsMet {
+    visitor: Option<(u32, std::time::Instant)>,
+    signed_in: Option<(u32, std::time::Instant)>,
+}
+
+impl LimitsMet {
+    fn of(&mut self, signed_in: bool) -> &mut Option<(u32, std::time::Instant)> {
+        if signed_in {
+            &mut self.signed_in
+        } else {
+            &mut self.visitor
+        }
+    }
+}
+
+/// How a price check's searching goes: the searches it may still send, and
+/// the mods left out to make one fit.
+struct Asked {
+    left: u32,
+    left_out: Vec<String>,
 }
 
 /// How long a refused item list is left before a gem asks for it again.
@@ -432,6 +467,7 @@ impl Pricer {
             ninja_league: Mutex::new(None),
             live_base: trade::BASE_URL.to_owned(),
             trader_mods: Mutex::new(None),
+            limits_met: Mutex::new(LimitsMet::default()),
             sign_in: None,
             sign_in_anywhere: false,
             // Only listings from the real site are worth a backtest.
@@ -908,24 +944,69 @@ impl Pricer {
         self.search_in(&league, plan, None).await
     }
 
-    /// One search of a price check. The site's own words when it finds one
-    /// too big ("reduce the amount of filters used", "logging in will
-    /// increase this limit") say neither where to log in nor that a check
-    /// has modifiers to untick, so the app's own are given instead.
+    /// One search of a price check, made to fit what the site takes
+    /// ([`pricer_core::search_size`]). Refused as too big all the same, it is
+    /// sent again smaller, while the check has searches `left` (rule 8), and
+    /// the limit it met is kept for the next ones. The site's own words then
+    /// ("reduce the amount of filters used", "logging in will increase this
+    /// limit") say neither where to log in nor that a check has modifiers to
+    /// untick, so the app's own are given instead.
     async fn ask(
         &self,
         league: &str,
-        plan: &QueryPlan,
+        plan: &mut QueryPlan,
         bearer: Option<&Bearer>,
+        asked: &mut Asked,
     ) -> Result<pricer_core::trade::SearchResult, NetError> {
-        let request = plan.to_request();
-        let answer = self.trade.search_signed_in(league, &request, bearer).await;
-        answer.map_err(|e| match e.too_complex() {
-            true => NetError::TooComplex {
-                signed_in: bearer.is_some(),
-            },
-            false => e,
-        })
+        loop {
+            let limit = self.search_limit(bearer.is_some());
+            let fitted = plan.fitted(limit);
+            asked.left_out.extend(fitted.left_out);
+            asked.left = asked.left.saturating_sub(1);
+            let answer = self
+                .trade
+                .search_signed_in(league, &fitted.request, bearer)
+                .await;
+            let e = match answer {
+                Err(e) if e.too_complex() => e,
+                other => return other,
+            };
+            tracing::info!(error = %e, score = fitted.score, limit, "a price check too complex");
+            // One already bigger than the limit (mods ticked by hand) was only
+            // sent in case the site takes more by now: its refusal teaches
+            // nothing, and nothing more may be left out of it.
+            let smaller = fitted.score <= limit;
+            if smaller {
+                let fewer = fitted.score * 2 / 3;
+                *self.limits_met.lock().unwrap().of(bearer.is_some()) =
+                    Some((fewer, std::time::Instant::now()));
+            }
+            if !smaller
+                || asked.left == 0
+                || plan
+                    .clone()
+                    .fitted(self.search_limit(bearer.is_some()))
+                    .score
+                    >= fitted.score
+            {
+                return Err(NetError::TooComplex {
+                    signed_in: bearer.is_some(),
+                });
+            }
+        }
+    }
+
+    /// The biggest search to send, by [`pricer_core::search_size::score`]:
+    /// what the site last refused, for [`LIMIT_MEMO`], or else what it takes
+    /// from a visitor. How much it takes from someone signed in isn't known,
+    /// so there the site is asked first.
+    fn search_limit(&self, signed_in: bool) -> u32 {
+        let met = *self.limits_met.lock().unwrap().of(signed_in);
+        match met {
+            Some((limit, at)) if at.elapsed() < LIMIT_MEMO => limit,
+            _ if signed_in => u32::MAX,
+            _ => search_size::VISITOR_LIMIT,
+        }
     }
 
     async fn search_in(
@@ -944,13 +1025,18 @@ impl Pricer {
         // One sign-in for the whole check: its later searches and its fetches
         // go as its first search did.
         let mut signed = self.price_check_bearer().await;
-        let mut found = match self.ask(league, &plan, signed.as_ref()).await {
+        let mut asked = Asked {
+            left: MOST_SEARCHES,
+            left_out: Vec::new(),
+        };
+        let first = self.ask(league, &mut plan, signed.as_ref(), &mut asked);
+        let mut found = match first.await {
             // The site doesn't take the sign-in (taken back on GGG's side,
             // say): better a small search as a visitor than none at all.
             Err(NetError::Status { status: 401, .. }) if signed.is_some() => {
                 tracing::warn!("the trade site refused the sign-in; searching without it");
                 signed = None;
-                self.ask(league, &plan, None).await?
+                self.ask(league, &mut plan, None, &mut asked).await?
             }
             other => other?,
         };
@@ -958,9 +1044,11 @@ impl Pricer {
         let mut note = None;
         let mut widened = plan.status == ListingStatus::Securable
             && found.total.saturating_sub(itself) < MIN_SECURABLE;
+        // Only while it may still search: one made smaller has used some up.
+        widened &= asked.left > 0;
         if widened {
             plan.status = ListingStatus::Available;
-            match self.ask(league, &plan, bearer).await {
+            match self.ask(league, &mut plan, bearer, &mut asked).await {
                 Ok(more) => found = more,
                 // What instant buyout found is still worth showing (when it
                 // found anything: otherwise the error says more).
@@ -974,11 +1062,26 @@ impl Pricer {
             }
         }
         let mut dropped = Vec::new();
-        if found.total <= itself {
+        if found.total <= itself && asked.left > 0 {
             dropped = plan.drop_lowest_tier();
             if !dropped.is_empty() {
-                found = self.ask(league, &plan, bearer).await?;
+                found = self.ask(league, &mut plan, bearer, &mut asked).await?;
             }
+        }
+
+        if !asked.left_out.is_empty() {
+            let mods = asked.left_out.join(" / ").replace('\n', ", ");
+            let why = if bearer.is_some() {
+                "the trade site found the whole search too big"
+            } else {
+                "the trade site only allows small searches from someone who isn't signed in \
+                 (Settings > Character import)"
+            };
+            let said = format!("searched without {mods}: {why}");
+            note = Some(match note {
+                Some(n) => format!("{n}; {said}"),
+                None => said,
+            });
         }
 
         let (target, most) = if own.is_some() {
@@ -2073,8 +2176,9 @@ impl Pricer {
                 // Kept a few minutes, as a price check's: with the usual
                 // settings this is the search My shop's price begins with
                 // (`flip_priced`), which then costs none of its own.
-                let request = query::build(&item, &options).to_request();
+                let mut plan = query::build(&item, &options);
                 bearer = self.price_check_bearer().await;
+                let request = plan.fitted(self.search_limit(bearer.is_some())).request;
                 let found = self
                     .trade
                     .search_signed_in(&league, &request, bearer.as_ref())

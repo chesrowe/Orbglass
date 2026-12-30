@@ -1711,6 +1711,99 @@ async fn a_check_too_complex_says_what_the_player_can_do() {
     assert!(!e.contains("sign in") && e.contains("untick"), "{e}");
 }
 
+/// A stand-in that, as the real site, refuses a search by its size, and
+/// finds five of anything else.
+async fn takes_up_to(sites: &Sites, limit: u32) {
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(move |r: &wiremock::Request| {
+            let body = r.body_json().unwrap();
+            if pricer_core::search_size::score(&body) > limit {
+                too_complex()
+            } else {
+                json(search_answer("q", &ids("f", 5), 5))
+            }
+        })
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/"))
+        .respond_with(json(weighted_fetch(&ids("f", 5), 1.0)))
+        .mount(&sites.trade)
+        .await;
+}
+
+async fn searches(sites: &Sites) -> usize {
+    let requests = sites.trade.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| r.method.as_str() == "POST")
+        .count()
+}
+
+/// Every roll of a unique, as "Search exact rolls" asks for them.
+async fn exact_rolls(pricer: &Pricer) -> pricer_core::query::QueryPlan {
+    let ring = item(&fixture("items", "unique_blistering_bond.txt"));
+    let mut plan = pricer.plan(&ring).await;
+    assert_eq!(plan.stats.len(), 7);
+    for s in &mut plan.stats {
+        s.enabled = true;
+    }
+    plan
+}
+
+/// The ring Ches was refused on 2026-12-30, by the limit of that day.
+#[tokio::test]
+async fn a_visitor_s_search_is_made_to_fit_before_it_is_sent() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 100).await;
+    let pricer = sites.pricer().with_league("Standard");
+    let plan = exact_rolls(&pricer).await;
+    let quote = pricer.search(plan).await.unwrap();
+    assert_eq!(searches(&sites).await, 1);
+    assert!(quote.plan.stats.iter().all(|s| s.enabled), "no mod lost");
+    assert!(quote.note.is_none(), "{:?}", quote.note);
+}
+
+/// The limit moved that day: a lower one costs a search once, and the
+/// player is told what wasn't searched for.
+#[tokio::test]
+async fn a_lower_limit_is_found_out_and_kept_to() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 65).await;
+    let pricer = sites.pricer().with_league("Standard");
+    let plan = exact_rolls(&pricer).await;
+    let quote = pricer.search(plan.clone()).await.unwrap();
+    assert_eq!(searches(&sites).await, 2);
+    let note = quote.note.expect("what was left out");
+    assert!(
+        note.contains("searched without Bleeding you inflict"),
+        "{note}"
+    );
+    assert!(note.contains("isn't signed in"), "{note}");
+    // Another search (the same one is answered from memory).
+    let mut other = plan;
+    other.stats[1].min = Some(20.0);
+    pricer.search(other).await.unwrap();
+    assert_eq!(searches(&sites).await, 3);
+}
+
+/// Mods ticked by hand are searched as they stand or not at all, and a
+/// check never sends more than three searches (rule 8).
+#[tokio::test]
+async fn a_search_that_cant_be_made_to_fit_is_said_and_not_repeated() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 20).await;
+    let pricer = sites.pricer().with_league("Standard");
+    let mut plan = exact_rolls(&pricer).await;
+    assert!(pricer.search(plan.clone()).await.unwrap_err().too_complex());
+    assert!(searches(&sites).await <= 3);
+    let before = searches(&sites).await;
+    plan.by_hand = true;
+    assert!(pricer.search(plan).await.unwrap_err().too_complex());
+    assert_eq!(searches(&sites).await, before + 1);
+}
+
 /// The currency list asks poe.ninja for a few items' pages, each kept, and
 /// the trade site for nothing.
 #[tokio::test]

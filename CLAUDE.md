@@ -162,6 +162,8 @@ crates/
     sales.rs                           what the player really sold, by the trade site's history: read,
                                        told apart from each other, held against what the app had said
                                        (it moves no rating; Ches, 2026-12-19)
+    search_size.rs                     how big a search is as the trade site counts it (its limit for a
+                                       visitor, 2026-12-30), and a price check's made to fit: what goes first
     shop.rs                            My shop: the seller search, what each listing is worth,
                                        too cheap / too dear / sitting, what left and what sold
                                        (cache shop.json), how sales move the suggestions

@@ -242,8 +242,12 @@ So when you are signed in under Settings > Character import, price checks
 go with that sign-in, and GGG can see that they are yours. Settings > Price
 checks > "Use my GGG sign-in for price checks" turns it off. Not signed
 in, or with a sign-in that can't search the trade site (sign out and in
-again once), checks are anonymous as before, and one that is too big says
-what to do. The prices in My shop, Crafting and Flips come from the same
+again once), checks are anonymous as before and made to fit what the site
+allows: first by leaving out what a search says twice (a unique's name
+already says its kind), then the modifiers that say least about the price.
+Those are unticked, and a note under the price names them. Modifiers you
+ticked yourself are never left out: a search too big with them says what to
+do. The prices in My shop, Crafting and Flips come from the same
 check and go the same way.
 
 An item with rune sockets gets a "Sockets" section: how many it has, how
