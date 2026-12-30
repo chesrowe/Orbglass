@@ -97,9 +97,11 @@ pub struct RotationWindow {
     /// A rotation being worked out for its boss's life alone
     /// ([`RotationWindow::ask_lives`]): the ask, its build and itself.
     life_asked: Option<(u64, PathBuf, Rotation)>,
-    /// Those tried, once each: one PoB can't work out would be asked for
-    /// ever.
-    lives_tried: Vec<(PathBuf, Rotation)>,
+    /// Those asked for that brought no life, each with the time of its build's
+    /// file: one PoB can't work out would be asked for ever, but may well
+    /// work once the build is another. One that did bring its life goes from
+    /// here ([`RotationWindow::life_came`]).
+    lives_tried: Vec<(PathBuf, Option<SystemTime>, Rotation)>,
     /// How soon each rotation's boss dies now ([`RotationWindow::dies_in`]).
     deaths: Vec<Death>,
     /// Whether what the app finds out by itself may be kept: not on a run
@@ -278,16 +280,26 @@ impl RotationWindow {
             return Vec::new();
         }
         let shown = self.open && self.build.as_deref() == Some(build);
+        let saved = changed_at(build);
         let next = self
             .kept
             .without_a_life(&crate::rotation::build_key(build))
             .into_iter()
             .filter(|r| !(shown && r.shown_name() == self.rotation.shown_name()))
-            .find(|r| !self.lives_tried.iter().any(|(b, t)| b == build && t == r));
+            .find(|r| {
+                !self
+                    .lives_tried
+                    .iter()
+                    .any(|(b, at, t)| b == build && *at == saved && t == r)
+            });
         let Some(rotation) = next else {
             return Vec::new();
         };
-        self.lives_tried.push((build.to_owned(), rotation.clone()));
+        // The same asked of the build as it was before says nothing now.
+        self.lives_tried
+            .retain(|(b, _, t)| !(b == build && *t == rotation));
+        self.lives_tried
+            .push((build.to_owned(), saved, rotation.clone()));
         let id = self.queue.ask(TraderAsk::Rotation(rotation.clone()));
         self.life_asked = Some((id, build.to_owned(), rotation));
         self.queue.take()
@@ -304,6 +316,14 @@ impl RotationWindow {
         let Some(fight) = worked.result.as_ref().and_then(|r| r.fight) else {
             return;
         };
+        if fight.life.is_some() {
+            // It worked, so it may be asked again: the same time given anew
+            // (set to another and back, or the boss timer's average back
+            // where it was) comes without a life, and kept here it would
+            // never be given one until the app is started again.
+            self.lives_tried
+                .retain(|(b, _, t)| !(b == build && t == asked));
+        }
         let name = asked.shown_name();
         let key = crate::rotation::build_key(build);
         let unchanged = self
