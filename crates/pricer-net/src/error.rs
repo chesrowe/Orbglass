@@ -37,6 +37,14 @@ pub enum NetError {
         code: i64,
         message: String,
     },
+    /// GGG no longer takes the player's sign-in: it lasts 7 days from when
+    /// they signed in, however often it is renewed (GGG's developer docs on
+    /// public clients). Nothing but signing in again helps, so this is told
+    /// apart from every other failure, and says where to do it.
+    #[error(
+        "your sign-in to GGG has ended (GGG ends each one after 7 days): sign in again under Settings > Character import"
+    )]
+    SignInEnded,
     #[error("{service} answered HTTP {status}")]
     Status { service: &'static str, status: u16 },
     /// A 403 with an HTML page: a Cloudflare challenge, not the API.

@@ -17,6 +17,22 @@ use crate::rate_limit::{parse_retry_after, read_headers};
 
 const SERVICE: &str = "pathofexile.com";
 
+/// `e` as the end of the sign-in, when GGG's answer had one of `codes`.
+/// GGG's own words ("Refresh token doesn't exist or has expired") are for
+/// the log: they mean nothing to a player.
+fn ended(e: NetError, codes: &[i64]) -> NetError {
+    let code = match &e {
+        NetError::Api { code, .. } => *code,
+        NetError::Status { status, .. } => i64::from(*status),
+        _ => return e,
+    };
+    if !codes.contains(&code) {
+        return e;
+    }
+    tracing::warn!(error = %e, "GGG no longer takes the sign-in");
+    NetError::SignInEnded
+}
+
 /// A PKCE pair and the state for one sign-in.
 #[derive(Debug, Clone)]
 pub struct SignIn {
@@ -126,16 +142,15 @@ impl AccountClient {
         Ok(t)
     }
 
-    /// A new token for `old`, by its refresh token.
+    /// A new token for `old`, by its refresh token. That one is used up by
+    /// it, and the new one ends when the old one would have: 7 days after the
+    /// player signed in. [`NetError::SignInEnded`] once GGG refuses it.
     pub async fn refresh(&self, old: &Token) -> Result<Token, NetError> {
-        let refresh = old.refresh_token.as_deref().ok_or(NetError::Api {
-            service: SERVICE,
-            code: 401,
-            message: "the sign-in has ended: sign in again".into(),
-        })?;
+        let refresh = old.refresh_token.as_deref().ok_or(NetError::SignInEnded)?;
         let mut t = self
             .token(account::refresh_form(refresh), Some(refresh))
-            .await?;
+            .await
+            .map_err(|e| ended(e, &[400, 401]))?;
         if t.account.is_none() {
             t.account.clone_from(&old.account);
         }
@@ -167,7 +182,8 @@ impl AccountClient {
         let url = format!("{}/character/{}", self.api, account::REALM);
         let body = self
             .send(self.http.get(&url).bearer_auth(&token.access_token))
-            .await?;
+            .await
+            .map_err(|e| ended(e, &[401]))?;
         account::read_characters(&body).map_err(|e| NetError::Unexpected {
             service: SERVICE,
             message: e.to_string(),
@@ -183,7 +199,8 @@ impl AccountClient {
         let url = format!("{}{}", self.api, account::character_path(name));
         let body = self
             .send(self.http.get(&url).bearer_auth(&token.access_token))
-            .await?;
+            .await
+            .map_err(|e| ended(e, &[401]))?;
         account::read_character(&body).map_err(|e| NetError::Unexpected {
             service: SERVICE,
             message: e.to_string(),

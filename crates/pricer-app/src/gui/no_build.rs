@@ -95,7 +95,7 @@ pub fn show(ui: &mut Ui, problem: &str) {
         ui.ctx().request_repaint();
     }
     // Only a failure: "Signed in." says nothing the button doesn't.
-    if import.status.starts_with("Import failed") || import.status.starts_with("Not signed in:") {
+    if crate::pob_import::is_problem(&import.status) {
         ui.add(egui::Label::new(RichText::new(&import.status).small().color(BAD)).wrap());
     }
 }

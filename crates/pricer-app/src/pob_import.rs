@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use pricer_core::account::{self, Token};
+use pricer_net::NetError;
 use pricer_net::account::{AccountClient, SignIn, character_hash};
 use pricer_net::trade::Bearer;
 
@@ -72,6 +73,33 @@ fn save_token(path: &Path, token: &Token) -> Result<()> {
     let sealed = crate::gui::session::protect(&plain)?;
     // Renamed into place: a half-written one would read as signed out.
     crate::config_file::write_atomically(path, &sealed)
+}
+
+/// Holds the sign-in's file for this program alone until the answer is
+/// dropped, waiting for any other that has it. The overlay, a long search
+/// (from an exe of its own) and the command line share one sign-in, and its
+/// refresh token works once: two that renewed at the same time would leave
+/// one of them refused. A file beside it, as the sign-in's own is replaced
+/// whole by each save; Windows lets go of a crashed program's.
+fn hold(path: &Path) -> Result<std::fs::File> {
+    let lock = path.with_extension("lock");
+    if let Some(dir) = lock.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock)
+        .with_context(|| format!("opening {}", lock.display()))?;
+    file.lock()
+        .with_context(|| format!("holding {}", lock.display()))?;
+    Ok(file)
+}
+
+/// Whether `e` is that GGG no longer takes the sign-in.
+fn sign_in_ended(e: &anyhow::Error) -> bool {
+    matches!(e.downcast_ref(), Some(NetError::SignInEnded))
 }
 
 /// Forgets the sign-in.
@@ -139,7 +167,11 @@ pub fn sign_in(
     open(&url).context("opening the sign-in page in the browser")?;
     let code = wait_for_code(&listener, &pkce.state, SIGN_IN_WAIT)?;
     let token = runtime()?.block_on(client.exchange(&code, &pkce, port))?;
-    save_token(&token_file(cache_dir), &token)?;
+    let file = token_file(cache_dir);
+    // After a renewal going on elsewhere, which would save the old sign-in's
+    // answer over this one.
+    let _held = hold(&file)?;
+    save_token(&file, &token)?;
     Ok(token.account)
 }
 
@@ -213,25 +245,47 @@ fn answer(mut stream: TcpStream, state: &str) -> Option<Result<String, account::
 /// A usable token: the saved one, refreshed (and saved again) when it has
 /// ended.
 async fn token(client: &AccountClient, file: &Path) -> Result<Token> {
-    // One at a time: a refresh token works once, so when an import, the
+    // One at a time in this program (and see [`hold`] for the others): a refresh token works once, so when an import, the
     // campaign tracker and a Trader search came due together on an ended
     // sign-in, each sent it, and all but the first were refused (GGG may
     // take a second use as a stolen token and end the sign-in). The ones
     // after the first read the token it saved.
     static RENEWING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _renewing = RENEWING.lock().await;
-    let saved = load_token(file).context(
-        "not signed in to GGG: sign in under Settings > Character import (or `poe2-pricer pob-import --sign-in`)",
-    )?;
+    let load = || {
+        load_token(file).context("not signed in to GGG: sign in under Settings > Character import")
+    };
+    let saved = load()?;
     if saved.fresh(now_unix()) {
         return Ok(saved);
     }
-    let token = client
-        .refresh(&saved)
-        .await
-        .context("renewing the sign-in")?;
-    save_token(file, &token)?;
-    Ok(token)
+    // Waited for on a thread of its own: another program holds it for as long
+    // as GGG takes to answer, and this one's other work goes on meanwhile.
+    let path = file.to_owned();
+    let _held = tokio::task::spawn_blocking(move || hold(&path)).await??;
+    // Read again: whoever held it has renewed it.
+    let saved = load()?;
+    if saved.fresh(now_unix()) {
+        return Ok(saved);
+    }
+    match client.refresh(&saved).await {
+        Ok(token) => {
+            save_token(file, &token)?;
+            Ok(token)
+        }
+        Err(NetError::SignInEnded) => {
+            // A copy of the app from before the lock (a long search keeps the
+            // exe it was started with) may have renewed it under us.
+            if let Some(theirs) = load_token(file).filter(|t| t.fresh(now_unix())) {
+                return Ok(theirs);
+            }
+            // Never sent again: every import and look of the campaign
+            // tracker would, for an answer that can't change.
+            save_token(file, &saved.refused())?;
+            Err(NetError::SignInEnded.into())
+        }
+        Err(e) => Err(anyhow::Error::from(e).context("renewing the sign-in")),
+    }
 }
 
 /// The character's whole answer from GGG (for the campaign tracker's
@@ -272,10 +326,14 @@ pub fn fetch_characters(
 /// Sent with the Trader's searches and fetches and nowhere else (rule 7).
 pub async fn trade_bearer(contact_email: &str, cache_dir: &Path) -> Result<Bearer> {
     let client = client(contact_email)?;
-    let token = token(&client, &token_file(cache_dir)).await.context(
-        "the trade site allows these searches only when you're signed in: sign in under Settings \
-         > Character import",
-    )?;
+    let token = match token(&client, &token_file(cache_dir)).await {
+        // It says what to do itself.
+        Err(e) if sign_in_ended(&e) => return Err(e),
+        other => other.context(
+            "the trade site allows these searches only when you're signed in: sign in under \
+             Settings > Character import",
+        )?,
+    };
     if !token.can_trade() {
         bail!("{}", pricer_net::pricer::TRADER_SIGN_IN);
     }
@@ -291,9 +349,9 @@ pub fn account_name(cache_dir: &Path) -> Option<String> {
         .filter(|name| !name.trim().is_empty())
 }
 
-/// Whether a sign-in is kept.
+/// Whether a sign-in is kept, and GGG hasn't ended it.
 pub fn signed_in(cache_dir: &Path) -> bool {
-    token_file(cache_dir).exists()
+    load_token(&token_file(cache_dir)).is_some_and(|t| !t.ended(now_unix()))
 }
 
 /// What an import is asked to do.
@@ -541,7 +599,7 @@ pub fn run(req: &Request, sign_in_first: bool, sign_out_only: bool) -> Result<()
         println!("Signed out.");
         return Ok(());
     }
-    if sign_in_first || load_token(&file).is_none() {
+    if sign_in_first || !signed_in(&req.cache_dir) {
         println!("Opening GGG's sign-in page in the browser...");
         let account = sign_in(&req.contact_email, &req.cache_dir, &|url| {
             open::that(url).map_err(Into::into)
@@ -586,7 +644,18 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// What the overlay's importer finished.
 enum Done {
     SignedIn(Result<Option<String>, String>),
-    Imported(Box<Result<Outcome, String>>),
+    Imported(Box<Result<Outcome>>),
+}
+
+/// What a price check and the build windows say when GGG has ended the
+/// sign-in, beside a button that signs in: shorter than
+/// [`NetError::SignInEnded`], which has to say where that is.
+const ENDED: &str = "Your sign-in to GGG has ended (GGG ends each one after 7 days). Sign in again to import your character.";
+
+/// Whether the importer's status is something gone wrong, for the windows
+/// that show only that.
+pub fn is_problem(status: &str) -> bool {
+    status.starts_with("Import failed") || status.starts_with("Not signed in:") || status == ENDED
 }
 
 /// The overlay's side: a sign-in or an import at a time, each on a thread
@@ -599,6 +668,13 @@ pub struct Importer {
     last_look: Option<Instant>,
     /// The sign-in's account, when signed in (`Some("")`: name unknown).
     pub account: Option<String>,
+    /// GGG ended the sign-in: signing in again is all there is to do, so
+    /// the price check's button does that.
+    pub ended: bool,
+    /// What runs is a sign-in, not an import.
+    pub signing_in: bool,
+    /// An import was wanted when the player had to sign in: it follows.
+    import_after: bool,
     /// The sign-in may search the trade site (the Trader); a sign-in kept
     /// from before the app asked for trade may not.
     pub can_trade: bool,
@@ -614,15 +690,21 @@ impl Importer {
     pub fn new(cache_dir: Option<&Path>) -> Importer {
         let token = cache_dir.and_then(|d| load_token(&token_file(d)));
         let can_trade = token.as_ref().is_some_and(Token::can_trade);
-        let account = token.map(|t| t.account.unwrap_or_default());
+        let ended = token.as_ref().is_some_and(|t| t.ended(now_unix()));
+        let account = token
+            .filter(|_| !ended)
+            .map(|t| t.account.unwrap_or_default());
         Importer {
             running: None,
             last_import: None,
             last_look: None,
             account,
+            ended,
+            signing_in: false,
+            import_after: false,
             can_trade,
             sign_ins: 0,
-            status: String::new(),
+            status: if ended { ENDED.into() } else { String::new() },
         }
     }
 
@@ -693,6 +775,7 @@ impl Importer {
         if self.busy() {
             return;
         }
+        self.signing_in = true;
         self.status = "Waiting for the sign-in in the browser...".into();
         self.spawn(wake, move || {
             Done::SignedIn(
@@ -704,10 +787,31 @@ impl Importer {
         });
     }
 
+    /// Signs in because an import was asked for, which follows once signed
+    /// in ([`Self::take_import_after`]).
+    pub fn sign_in_to_import(
+        &mut self,
+        contact_email: String,
+        cache_dir: PathBuf,
+        wake: impl Fn() + Send + 'static,
+    ) {
+        if self.busy() {
+            return;
+        }
+        self.import_after = true;
+        self.sign_in(contact_email, cache_dir, wake);
+    }
+
+    /// Whether the import asked for before signing in can go now (once).
+    pub fn take_import_after(&mut self) -> bool {
+        !self.busy() && self.account.is_some() && std::mem::take(&mut self.import_after)
+    }
+
     pub fn sign_out(&mut self, cache_dir: &Path) {
         self.status = match sign_out(&token_file(cache_dir)) {
             Ok(()) => {
                 self.account = None;
+                self.ended = false;
                 "Signed out.".into()
             }
             Err(e) => format!("Couldn't sign out: {e:#}"),
@@ -721,9 +825,7 @@ impl Importer {
         }
         self.last_import = Some(Instant::now());
         self.status = "Importing the character...".into();
-        self.spawn(wake, move || {
-            Done::Imported(Box::new(import(&req).map_err(|e| format!("{e:#}"))))
-        });
+        self.spawn(wake, move || Done::Imported(Box::new(import(&req))));
     }
 
     /// Takes in a finished sign-in or import; true when a build was saved.
@@ -736,11 +838,14 @@ impl Importer {
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.running = None;
+                self.signing_in = false;
+                self.import_after = false;
                 self.status = "The import stopped unexpectedly (see the log).".into();
                 return false;
             }
         };
         self.running = None;
+        self.signing_in = false;
         // A sign-in as Err, an import as Ok: one match below.
         let done = match done {
             Done::Imported(import) => Ok(*import),
@@ -756,6 +861,7 @@ impl Importer {
                         .unwrap_or_default()
                 );
                 self.account = Some(account.unwrap_or_default());
+                self.ended = false;
                 // A new sign-in asks for trade too.
                 self.can_trade = true;
                 self.sign_ins += 1;
@@ -764,6 +870,7 @@ impl Importer {
             Err(Err(e)) => {
                 tracing::warn!(error = %e, "the GGG sign-in");
                 self.status = format!("Not signed in: {e}");
+                self.import_after = false;
                 false
             }
             Ok(Ok(out)) => {
@@ -791,9 +898,16 @@ impl Importer {
                 self.status = status;
                 true
             }
+            Ok(Err(e)) if sign_in_ended(&e) => {
+                self.account = None;
+                self.ended = true;
+                self.status = ENDED.into();
+                false
+            }
             Ok(Err(e)) => {
+                let e = format!("{e:#}");
                 tracing::warn!(error = %e, "importing the character into Path of Building");
-                if e.contains("not signed in") || e.contains("sign in again") {
+                if e.contains("not signed in") {
                     self.account = None;
                 }
                 self.status = format!("Import failed: {e}");
@@ -994,6 +1108,46 @@ mod tests {
         let (_tx, rx) = std::sync::mpsc::channel();
         importer.running = Some(rx);
         assert_eq!(importer.look(15, start + min(60)), None);
+    }
+
+    /// An import GGG refuses the sign-in for: the player is signed out here
+    /// (so nothing imports by itself), told so without error text, and the
+    /// import they wanted follows once they have signed in again.
+    #[test]
+    fn an_ended_sign_in_is_offered_again_and_the_import_follows() {
+        let mut importer = Importer::new(None);
+        importer.account = Some("Name#1234".into());
+        let answer = |importer: &mut Importer, done: Done| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(done).unwrap();
+            importer.running = Some(rx);
+            importer.poll()
+        };
+        // As it comes out of an import, with whatever is said around it.
+        let refused = anyhow::Error::from(NetError::SignInEnded).context("asking GGG");
+        assert!(!answer(
+            &mut importer,
+            Done::Imported(Box::new(Err(refused)))
+        ));
+        assert!(importer.ended && importer.account.is_none());
+        assert_eq!(importer.status, ENDED);
+        assert!(is_problem(&importer.status));
+        assert!(!importer.due(15));
+
+        // Not finished in the browser: said, still offered, and no import is
+        // left waiting for some later sign-in.
+        importer.import_after = true;
+        answer(&mut importer, Done::SignedIn(Err("no answer".into())));
+        assert!(importer.ended && is_problem(&importer.status));
+        assert!(!importer.import_after);
+
+        importer.import_after = true;
+        assert!(!importer.take_import_after());
+        answer(&mut importer, Done::SignedIn(Ok(Some("Name#1234".into()))));
+        assert!(!importer.ended);
+        // Once.
+        assert!(importer.take_import_after());
+        assert!(!importer.take_import_after());
     }
 
     #[test]

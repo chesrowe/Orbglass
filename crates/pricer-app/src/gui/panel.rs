@@ -237,9 +237,13 @@ pub enum Action {
 pub struct PobImport {
     /// Signed in to GGG: the button imports; else it opens the Settings.
     pub signed_in: bool,
+    /// GGG ended the sign-in: the button signs in again (and imports).
+    pub ended: bool,
     /// An import (or sign-in) is running.
     pub busy: bool,
-    /// Why the last import failed.
+    /// What runs is the sign-in, which waits for the player's browser.
+    pub signing_in: bool,
+    /// What went wrong with the last import or sign-in, as a whole line.
     pub failed: Option<String>,
     /// The build has a plan (edits not saved): PoB's numbers include it.
     pub plan: bool,
@@ -309,7 +313,12 @@ fn plan_line(ui: &mut Ui, import: &PobImport) -> Option<Action> {
 fn import_button(ui: &mut Ui, import: &PobImport) -> bool {
     if import.busy {
         ui.spinner();
-        ui.label(RichText::new("Importing...").small().color(MUTED));
+        let doing = if import.signing_in {
+            "Waiting for you to sign in, in your browser..."
+        } else {
+            "Importing..."
+        };
+        ui.label(RichText::new(doing).small().color(MUTED));
         return false;
     }
     let button = super::look::word_button(
@@ -318,9 +327,16 @@ fn import_button(ui: &mut Ui, import: &PobImport) -> bool {
         "button",
         None,
         super::look::Size::Small,
-        "Import from game",
+        if import.ended {
+            "Sign in again"
+        } else {
+            "Import from game"
+        },
     );
-    if import.signed_in {
+    if import.ended {
+        button
+            .on_hover_text("Opens GGG's sign-in page in your browser, then imports your character")
+    } else if import.signed_in {
         button.on_hover_text(
             "Import your character's items, skills and passive tree into this build now, \
              then compare again",
@@ -759,7 +775,7 @@ fn on_character(
         if let Some(why) = &import.failed {
             ui.add(
                 egui::Label::new(
-                    RichText::new(format!("Import failed: {why}"))
+                    RichText::new(why)
                         .small()
                         .color(egui::Color32::from_rgb(232, 196, 104)),
                 )

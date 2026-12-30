@@ -804,6 +804,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       character requests and their 429 handling (stand-ins), PoB's import
       of a hand-written character (`the_installed_pob_imports_a_character`,
       ignored, with PoB installed). The real sign-in needs a person.
+- [ ] A sign-in GGG has ended (7 days after signing in): a price check says
+      so in plain words, "Sign in again" beside the build opens GGG's page,
+      and the character is imported once signed in, with no other press.
 - [x] PoB's own DPS numbers (2026-12-13): `pob --item --dps` and a harness
       run against the installed PoB and the user's real build: a test ring
       came out at -6.8% Full DPS in Ring 1 and -3.8% in Ring 2, with PoB's
