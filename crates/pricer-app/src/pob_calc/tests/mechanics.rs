@@ -882,8 +882,10 @@ fn a_copy_of_pobs_source_reads_impale_lines_with_the_patch() {
     assert_eq!(ik.limit, Some(25.0));
     assert!(!pk.spectral && ik.spectral);
     assert!(plain_s.attack_hit && s.attack_hit);
-    assert_eq!(plain_s.extracts, None);
-    assert_eq!(s.extracts, Some(1.5));
+    // Two daggers in hand, and Viper Strike hits with both: an Impale each
+    // (one for the pair until 2026-12-30), and 1.5 each with the line.
+    assert_eq!(plain_s.extracts, Some(2.0));
+    assert_eq!(s.extracts, Some(3.0));
     // What an Extracted Impale's damage is worth to the strike's Poison:
     // one application over the damage PoB worked it out from. Poison is
     // 20% of the hit a second, times the build's Poison magnitude
