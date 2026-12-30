@@ -557,6 +557,11 @@ class Mock:
         self.stats = trade_list("stats", lists)
         self.static = trade_list("static", lists)
         self.lock = threading.Lock()
+        # When this stand-in started. A sale's time never changes on the real
+        # site, and the app tells one sale from another by it: counted from
+        # each request's own time, every reading would hold the same sales
+        # again as new ones.
+        self.started = datetime.datetime.now(datetime.timezone.utc)
         # The last search's currency filter (`trade_filters.price.option`).
         self.priced_in = None
         # The Trader's last weighted search's category (`armour.helmet`).
@@ -741,7 +746,6 @@ class Mock:
         """The account's sales, as the site's History page asks for them. The
         shape is hand-written from what other open tools read (GGG documents
         none of it). Each names a buyer, who the app must not keep."""
-        now = datetime.datetime.now(datetime.timezone.utc)
         out = []
 
         def add(at, id_, amount, currency, item):
@@ -755,8 +759,8 @@ class Mock:
             _, _, amount, currency = SHOP[i]
             add(at, f"S{i}", amount, currency, listed["item"])
         for i, (hours, amount, currency, mods) in enumerate(SOLD_BEFORE):
-            ring = flip_ring(f"H{i}", i, 1, mods, now)["item"]
-            add(now - datetime.timedelta(hours=hours), f"H{i}", amount, currency, ring)
+            ring = flip_ring(f"H{i}", i, 1, mods, self.started)["item"]
+            add(self.started - datetime.timedelta(hours=hours), f"H{i}", amount, currency, ring)
         return {"result": out}
 
     def fetch_listings(self, ids):
