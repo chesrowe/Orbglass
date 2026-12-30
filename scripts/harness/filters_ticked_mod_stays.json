@@ -1,0 +1,23 @@
+{
+  "about": "A search of the app's own mods that finds nothing leaves the lowest-tier one out; ticked again by hand, it stays ticked and nothing is left out, and the panel says that nothing matches (Ches, 2026-12-30: Search only unticked it again). The filters are open for the first search too: drawing them must not count as choosing. (quick_mods = false: the bow's top mods are its DPS alone, which has no mod to leave out.)",
+  "steps": [
+    {"config": {"quick_mods": false}},
+    {"price": "../../fixtures/items/ee2_rare_item.txt"},
+    {"wait": "ready"},
+    {"click": "Search filters"},
+    {"mock": {"forget": true, "results": 0}},
+    {"click": "Search"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/panel/content/quote/dropped/0", "equals": "Adds 9 to 13 Cold Damage"}},
+    {"expect_requests": {"method": "POST", "path": "/search", "count": 3}},
+    {"expect_text": "searched without"},
+    {"click": {"label": "Adds 9 to 13 Cold Damage", "role": "CheckBox"}},
+    {"expect_state": {"path": "/panel/content/plan/by_hand", "equals": true}},
+    {"click": "Search"},
+    {"wait": "ready"},
+    {"expect_state": {"path": "/panel/content/quote/dropped/0", "exists": false}},
+    {"expect_state": {"path": "/panel/content/quote/plan/by_hand", "equals": true}},
+    {"expect_text": "Nothing for sale matches every filter you chose"},
+    {"expect_gone": "searched without"}
+  ]
+}

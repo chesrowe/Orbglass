@@ -119,6 +119,13 @@ pub struct QueryPlan {
     #[serde(skip)]
     pub as_base: bool,
     pub stats: Vec<StatFilter>,
+    /// The player chose the mods themself (ticked, unticked or changed a
+    /// limit): the search is sent as it stands, and finding nothing is its
+    /// answer. Leaving a mod out ([`Self::drop_lowest_tier`]) is for the
+    /// app's own choice of mods. Done to the player's, it took their tick
+    /// straight off again, as if Search did nothing (Ches, 2026-12-30).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
     /// Which selection of mods is on ([`crate::quick`]): `None` for an
     /// item that has only the one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -414,6 +421,7 @@ pub fn build(item: &ParsedItem, options: &QueryOptions) -> QueryPlan {
             .iter()
             .map(|s| stat_filter(s, item, options, local))
             .collect(),
+        by_hand: false,
         selection: None,
         selections: None,
         totals: Vec::new(),
@@ -1009,8 +1017,12 @@ impl QueryPlan {
     /// summed from several mods loses only that mod's share, and goes when
     /// none is left. Never leaves a search of implicits alone (or of
     /// nothing): that would price every base of the kind. Returns the lines
-    /// dropped; none when nothing changed.
+    /// dropped; none when nothing changed, as with mods the player chose
+    /// ([`Self::by_hand`]).
     pub fn drop_lowest_tier(&mut self) -> Vec<String> {
+        if self.by_hand {
+            return Vec::new();
+        }
         // Each enabled filter's mods, with their tiers.
         fn mods(s: &StatFilter) -> Vec<(usize, Option<u32>)> {
             match &s.merged {
@@ -1680,6 +1692,21 @@ mod tests {
             .map(|s| s.mod_index)
             .collect();
         assert_eq!(mods.len(), 1, "{:?}", p.stats);
+    }
+
+    /// Mods the player ticked stay ticked, though the search finds nothing;
+    /// a press of "Search all mods" is the app's choice of mods again.
+    #[test]
+    fn mods_chosen_by_hand_are_never_dropped() {
+        let mut p = plan(&format!(
+            "{BOW}{{ Prefix Modifier \"a\" (Tier: 1) }}\nAdds 5(4-6) to 10(9-11) Fire Damage\n{{ Suffix Modifier \"c\" (Tier: 2) }}\n10% increased Attack Speed"
+        ));
+        p.by_hand = true;
+        let before = p.clone();
+        assert!(p.drop_lowest_tier().is_empty());
+        assert_eq!(p, before);
+        p.by_hand = false;
+        assert!(!p.drop_lowest_tier().is_empty());
     }
 
     /// The enabled Physical Damage filters: (text, min).

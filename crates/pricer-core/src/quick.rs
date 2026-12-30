@@ -144,6 +144,8 @@ impl QueryPlan {
             Selection::All => both.all.apply(self),
         }
         self.selection = Some(to);
+        // The app's choice of mods again, whatever the player had ticked.
+        self.by_hand = false;
         true
     }
 }
@@ -850,7 +852,9 @@ mod tests {
         assert_eq!(full.selection, None, "quick_mods = false: no switch");
         let mut p = plan("ee2_armour_high_value_rare_item.txt", true);
         let top = p.clone();
+        p.by_hand = true;
         assert!(p.select(Selection::All));
+        assert!(!p.by_hand, "the app's choice of mods again");
         assert_eq!(p.selection, Some(Selection::All));
         assert_eq!(on(&p), on(&full));
         assert_eq!(p.defences, full.defences);

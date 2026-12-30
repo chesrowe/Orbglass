@@ -367,7 +367,10 @@ instant-buyout search that finds fewer than 5 is sent again as "instant buyout
 and in person", and a search that finds nothing is tried once more without its
 lowest-tier mod (a stat summed from two mods then asks only for the other
 mod's share; mods without a tier, an implicit too, go before a pseudo total,
-and a retry that would leave only the base's implicit isn't sent).
+and a retry that would leave only the base's implicit isn't sent). Once you
+tick, untick or change a mod in the Search filters yourself, your mods are searched
+exactly as you set them and none is left out, even when that finds nothing;
+"Search all mods" and "Search top mods" are the app's choice of mods again.
 Listing prices are converted with poe.ninja's currency rates into
 `display_currency` (divines once a price is worth one), and each seller is
 shown once, at their cheapest. For something that stacks (splinters, say), the
