@@ -758,7 +758,9 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
 - [ ] Price checks with the GGG sign-in (2026-12-30), signed in under
       Character import: a waystone with all its mods, and "Search exact
       rolls" on a unique, find listings instead of "too complex". With "Use
-      my GGG sign-in for price checks" off, a big search says to sign in.
+      my GGG sign-in for trade searches" off, a big search says to sign in.
+- [ ] Signed in (2026-12-30): Flips, My shop and the optimizer's uniques find
+      listings as before, and the log has no "refused the sign-in".
 - [ ] The Settings window draws (it, and the market window, are extra
       windows like the panel; their drawing has only been seen in `preview`
       pictures, not on a screen).
@@ -1733,6 +1735,8 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] `poe2-pricer trade-search --name <a unique> --corrupted --sockets 3`
   against the real site lists corrupted 3-socket copies, cheapest first,
   and its link opens the same search on the trade site.
+- [ ] Signed in under Settings > Character import, the first line of its
+  answer says "signed in" (`--json`: `"signed_in": true`).
 - [ ] A misspelt `--name` is refused with close names offered.
 - [ ] `--stat "maximum Life=80"` finds the stat by its words; words in
   several stats are refused with their ids listed.

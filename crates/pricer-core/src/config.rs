@@ -43,8 +43,9 @@ pub struct Config {
     /// Rare, magic and normal items and gems wait for Search instead of
     /// being searched at once (EE2's "smart initial search").
     pub wait_for_search: bool,
-    /// Price checks' trade searches go with the player's GGG sign-in, when
-    /// they are signed in: the trade site takes bigger searches then (since
+    /// Price checks and the app's other trade searches (Ches, 2026-12-30:
+    /// "make them all use it") go with the player's GGG sign-in, when they
+    /// are signed in: the trade site takes bigger searches then (since
     /// 2026-12-30 it refuses most from a visitor). Off: always anonymous.
     pub price_checks_signed_in: bool,
     /// Show the floating menu button, which opens the app's windows
@@ -618,7 +619,7 @@ const KEYS: &[(&str, &str)] = &[
     ),
     (
         "price_checks_signed_in",
-        "price checks use your GGG sign-in, for bigger searches",
+        "trade searches use your GGG sign-in, for bigger searches",
     ),
     (
         "menu_button",

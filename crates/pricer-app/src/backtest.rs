@@ -29,8 +29,9 @@ use pricer_core::trade::{
     Choice, Filters, Group, Num, PriceFilter, Query, Sort, StatGroup, StatGroupKind, TradeFilters,
     TradeRequest, TradeStatList, TypeFilters,
 };
+use pricer_net::pricer::How;
 use pricer_net::trade::HttpTradeClient;
-use pricer_net::{NetError, Pricer, TradeClient};
+use pricer_net::{NetError, Pricer};
 
 use crate::check::endpoints;
 
@@ -135,7 +136,8 @@ pub fn collect(
     league: Option<String>,
 ) -> Result<()> {
     std::fs::create_dir_all(out).with_context(|| format!("can't make {}", out.display()))?;
-    let mut pricer = Pricer::new(config, cache_dir, &endpoints()).context("can't search")?;
+    let pricer = Pricer::new(config, cache_dir, &endpoints()).context("can't search")?;
+    let mut pricer = crate::check::signed_in(pricer, config, cache_dir);
     if let Some(league) = league {
         pricer = pricer.with_league(league);
     }
@@ -192,12 +194,17 @@ pub fn collect(
                     continue;
                 }
                 let request = request(category, min, max, wanted.instant);
-                let found = paced(trade, || trade.search(&league, &request)).await?;
+                let request = serde_json::to_value(&request)?;
+                let search = || pricer.search_as_player(&league, &request, How::Kept);
+                let (found, bearer) = paced(trade, search).await?;
                 tokio::time::sleep(PAUSE).await;
                 let ids = &found.result[..found.result.len().min(wanted.per_bracket)];
                 let mut got = 0;
                 for batch in ids.chunks(10) {
-                    let results = paced(trade, || trade.fetch(&found.id, batch)).await?;
+                    let results = paced(trade, || {
+                        trade.fetch_signed_in(&found.id, batch, bearer.as_ref())
+                    })
+                    .await?;
                     tokio::time::sleep(PAUSE).await;
                     for result in results {
                         if seen.insert(result.id.clone()) {

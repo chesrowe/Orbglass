@@ -1417,7 +1417,8 @@ enum Command {
     /// 3-socket <unique> go for?" without an item to copy. Named filters
     /// below, laid over an optional raw query for anything else the site
     /// takes. One search, then fetches of ten until --listings are in.
-    /// Anonymous, through the same rate limiter as the overlay's checks.
+    /// Sent with the player's GGG sign-in, as price checks are, through the
+    /// same rate limiter, and only into the room it leaves for a price check.
     TradeSearch {
         /// A unique's name; its base is looked up in the trade site's item
         /// list (close names are suggested when it isn't found).

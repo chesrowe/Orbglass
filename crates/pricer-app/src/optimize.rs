@@ -651,7 +651,11 @@ pub fn run(req: Request) -> Result<()> {
             &crate::check::endpoints(),
         );
         Some(pricer.map(|pricer| RareShop {
-            pricer: std::sync::Arc::new(pricer),
+            pricer: std::sync::Arc::new(crate::check::signed_in(
+                pricer,
+                &req.config,
+                &req.cache_dir,
+            )),
             handle: runtime.handle().clone(),
             cache_dir: req.cache_dir.clone(),
             contact: req.config.contact_email.clone(),

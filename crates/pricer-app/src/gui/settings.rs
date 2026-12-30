@@ -488,12 +488,13 @@ fn price_checks(ui: &mut egui::Ui, c: &mut Config) {
     );
     ui.checkbox(
         &mut c.price_checks_signed_in,
-        "Use my GGG sign-in for price checks",
+        "Use my GGG sign-in for trade searches",
     )
     .on_hover_text(
         "The trade site refuses all but small searches from someone who isn't signed in. \
-         On: price checks use the sign-in from Settings > Character import, so GGG can see \
-         that they are yours. Without a sign-in, or with this off, they stay anonymous and \
+         On: price checks and the app's other trade searches (Flips, My shop, the optimizer, \
+         the agent) use the sign-in from Settings > Character import, so GGG can see that they \
+         are yours. Without a sign-in, or with this off, they stay anonymous, and price checks \
          ask for fewer modifiers.",
     );
     ui.checkbox(

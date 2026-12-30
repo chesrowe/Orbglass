@@ -91,8 +91,11 @@ The full spec is `docs/spec.md`. Where it is silent, do what Exiled Exchange 2
    player is signed in and `price_checks_signed_in` is on (the default; Ches,
    2026-12-30, the day the site cut what it takes from a visitor), and so do
    the prices My shop, the crafting and the flip finder ask for by the same
-   check. Never to a stand-in. Everything else (the exchange, the flip
-   finder's hunts, free searches) stays anonymous.
+   check. The app's other searches and their fetches go by the same switch since
+   2026-12-30 (Ches: "Yes, make them all use it"): the flip finder's hunts, the uniques'
+   listings, My shop, the Kalguuran gems, the exceptional bases, `trade-search`
+   (`Pricer::search_as_player`; a new kind of search goes through it). Never to
+   a stand-in. The exchange and live alerts' plain fetches stay anonymous.
    The Orbglass Agent uses the user's own Anthropic API key (each friend's their
    own, Ches 2026-12-26): kept with DPAPI in `claude.dat`, never in the
    config, a log, a test, a fixture or a bug report, sent only to

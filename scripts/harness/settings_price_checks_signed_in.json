@@ -5,7 +5,7 @@
     {"wait": "ready"},
     {"click": "Price checks"},
     {"expect_state": {"path": "/config/price_checks_signed_in", "equals": true}},
-    {"click": "Use my GGG sign-in for price checks"},
+    {"click": "Use my GGG sign-in for trade searches"},
     {"shot": "settings-signed-in.png"},
     {"click": {"label": "Save", "exact": true}},
     {"wait_ms": 500},

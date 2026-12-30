@@ -667,6 +667,7 @@ pub fn run(req: Request) -> Result<()> {
         .context("set a budget first: --budget \"3 divine\"")?;
     let pricer =
         pricer_net::pricer::Pricer::new(&req.config, &req.cache_dir, &crate::check::endpoints())?;
+    let pricer = crate::check::signed_in(pricer, &req.config, &req.cache_dir);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
         .enable_all()

@@ -240,15 +240,17 @@ says so ("search again").
 small searches from someone who isn't signed in ("Query is too complex").
 So when you are signed in under Settings > Character import, price checks
 go with that sign-in, and GGG can see that they are yours. Settings > Price
-checks > "Use my GGG sign-in for price checks" turns it off. Not signed
+checks > "Use my GGG sign-in for trade searches" turns it off. Not signed
 in, or with a sign-in that can't search the trade site (sign out and in
 again once), checks are anonymous as before and made to fit what the site
 allows: first by leaving out what a search says twice (a unique's name
 already says its kind), then the modifiers that say least about the price.
 Those are unticked, and a note under the price names them. Modifiers you
 ticked yourself are never left out: a search too big with them says what to
-do. The prices in My shop, Crafting and Flips come from the same
-check and go the same way.
+do. The app's other trade searches go the same way: My shop, Crafting,
+Flips, the uniques the optimizer and the Trader look up, the Kalguuran gems,
+the exceptional bases and the agent's searches. The bulk exchange and live
+alerts' listings never carry the sign-in.
 
 An item with rune sockets gets a "Sockets" section: how many it has, how
 many are empty, and which runes, soul cores, idols or abyssal eyes sit in
@@ -2431,14 +2433,14 @@ three that help your build most are looked up on the trade site by name,
 the five cheapest listings of each (one per seller) scored by their own
 rolls. With a most to pay, uniques poe.ninja prices above it are passed
 over. In a jewel socket it goes with Regular jewels. It costs up to three
-more searches a "Find best", sent without your sign-in.
+more searches a "Find best".
 A listing picked in one row isn't the first pick of
 another, so two sockets start on two jewels. "Must have..." adds mods every search must have, each
 with a least value if you like ("at least 10 Dexterity"): search the
 trade site's mods by name, kept as `trader_required`. "Clear all" empties
 every slot's results. "Open" by the picked listing shows that listing
 on the trade site (the site has no page for one listing, so the app
-sends one search, anonymously, for that seller's item of that base, item
+sends one search for that seller's item of that base, item
 level and price, and opens its page). An instant-buyout listing has
 "Travel to hideout" in place of "Open" once you've logged in: it
 takes you to the seller's hideout (see the price panel's Travel to
@@ -2483,7 +2485,7 @@ Buying is always yours to do: the app never travels by itself.
 These looks never hold up a price check: one only goes out when the trade
 site's limits have room to spare for a whole price check besides. Each is at
 most one search and one fetch. The searches for rares go with your GGG
-sign-in, as "Find best" does; those for uniques go without. Path of Building
+sign-in, as "Find best" does; those for uniques go as price checks do. Path of Building
 is started for a look only when there is something new to weigh, at low
 priority, and not when the PC is short of memory (the line under the box says
 so). `poe2-pricer upgrades --budget "3 divine" --looks 3` does a few looks
@@ -2910,8 +2912,10 @@ the site's own JSON (a whole request or its `query`), which the flags are
 laid over. It lists matching listings cheapest first, one per seller, with
 their mods and the estimate a check would give; `--listings N` fetches
 more (up to 100), `--json` prints it all, and `--dry-run` only prints
-the request. It goes through the same rate limiter as the overlay, so
-it can't spend the trade site's limits faster than checks do.
+the request. It goes with your GGG sign-in, as price checks do (the same
+switch turns it off), and through the same rate limiter as the overlay. It
+always leaves room for a whole price check, so yours never wait for it: with
+less room than that it is refused, and says when to try again.
 
 **Backtest.** `backtest collect` takes ten rare listings in each of 30
 price brackets (under 1.5 ex to over 40,000 ex) for each trade category
@@ -2968,7 +2972,7 @@ key (`alert_move_pct: invalid type …`).
 | `game_dir` | `""` | The game's install folder, for currency icons; empty means find the Steam install |
 | `collapse_listings` | `true` | One listing a seller; `false` shows a seller's repeats as "×N" |
 | `wait_for_search` | `true` | Rare and magic items and most gems wait for Search (EE2's smart initial search) |
-| `price_checks_signed_in` | `true` | Send price checks' trade searches with your GGG sign-in, when you're signed in under Character import; `false`: always anonymously |
+| `price_checks_signed_in` | `true` | Send price checks and the app's other trade searches with your GGG sign-in, when you're signed in under Character import; `false`: always anonymously |
 | `boss_timer_button` | `true` | Show the boss timer's hourglass over the game |
 | `boss_timer_x`, `boss_timer_y` | `16`, `280` | Where it is; drag it to move it |
 | `boss_timer_auto` | `false` | Start and stop the boss timer by the boss's health bar on the screen |
