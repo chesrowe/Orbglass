@@ -658,7 +658,7 @@ pub(super) struct Proven<'a> {
 impl<'a> Proven<'a> {
     /// Of what a search found, what an item with everything searched for is
     /// sure to bring.
-    const HAS_ALL: f64 = 0.6;
+    const HAS_ALL: f64 = crate::estimate::SURE_SHARE;
     /// The same when it has one modifier a tier lower. With more missing than
     /// that a search says nothing: 1 in 5 sold for a tenth.
     const A_TIER_LESS: f64 = 0.45;

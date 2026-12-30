@@ -24,8 +24,14 @@ const GAP_AFTER: usize = 3;
 /// A cheap listing up at least this long isn't a mistake or bait: buyers
 /// have had time to take it, so its price is what the market asks.
 const FRESH: u64 = 3_600;
+/// Of the price a trade search gives an item, what an item like it is sure to
+/// bring: 4 in 5 of 877 real listings asked more than this beside those that
+/// had what they had (`how_low_the_low_end_has_to_be`, 2026-12-29). For
+/// advice that spends the player's money on the strength of a price: the
+/// crafting advice and the flip finder both go by it.
+pub const SURE_SHARE: f64 = 0.6;
 /// Confidence is high from this many counted sellers, low under the second.
-const SELLERS_HIGH: usize = 6;
+pub const SELLERS_HIGH: usize = 6;
 const SELLERS_LOW: usize = 3;
 /// The middle half of the counted prices, as a share of the fair price: high
 /// confidence up to the first, low past the second.

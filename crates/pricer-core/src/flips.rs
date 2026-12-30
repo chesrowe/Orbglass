@@ -36,6 +36,15 @@
 //! to send the player travelling, as it is often off by half: the flip must
 //! pay at the lower of the two ([`Find::sold_as_shop_says`]).
 //!
+//! **And it must pay when the sale goes badly.** What others ask isn't what
+//! buyers pay: the ones standing there are those nobody bought. Of the first
+//! rares flagged on the real site (four days to 2026-12-30), one guessed at
+//! 5 divines sold for 5 Chaos Orbs, one at 2 divines didn't at 10, and one at
+//! 1.9 went for 1. Ches had to keep lowering them after days unsold. So a
+//! find must make the least profit at the careful end of its price
+//! ([`Worth::careful`]), the measured share the crafting advice goes by, and
+//! is shown with both ends. Fewer finds, but ones that pay.
+//!
 //! This also deals with a unique's rolls without having to judge them: the
 //! cheapest copies are the worst ones, so a copy far under the others sells
 //! at the worst copy's price even if it is one.
@@ -56,6 +65,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::estimate::SELLERS_HIGH;
 use crate::item::ParsedItem;
 use crate::ninja::{ExchangeOverview, ItemOverview};
 use crate::price::{Money, Rates, thin_traded};
@@ -87,8 +97,13 @@ pub const LEAST_SHARE: f64 = 0.10;
 pub const LEAST_OTHERS: usize = 5;
 /// The same for a rare, of sellers whose item isn't clearly better than it
 /// ([`BETTER`]): "only when several similar ones are listed for clearly
-/// more" (told to Ches, 2026-12-26). Not five, as few rares have five likes.
-pub const LEAST_ALIKE: usize = 3;
+/// more" (told to Ches, 2026-12-26). As many as the estimate wants before it
+/// is sure of a price ([`SELLERS_HIGH`]). It was three, "as few rares have
+/// five likes": but those few are what it was wrong about. The three finds
+/// Ches paid for by 2026-12-30 had four to six listings to go by, their own
+/// among them, were guessed at 2 to 5 divines, and brought or asked Chaos
+/// Orbs.
+pub const LEAST_ALIKE: usize = SELLERS_HIGH;
 /// A rare whose mods rate this many times another's is a better item, and
 /// its price says nothing of what the lesser one sells for.
 const BETTER: f64 = 1.15;
@@ -630,6 +645,10 @@ pub struct Find {
     /// What it makes in exalted, for ranking; and as shown.
     pub gain: f64,
     pub profit: Money,
+    /// What it makes when the sale goes badly. `None` for finds kept by a
+    /// version that didn't say.
+    #[serde(default)]
+    pub least: Option<Money>,
     /// What to ask for it.
     pub resale: Money,
     /// What the next cheapest one asks.
@@ -652,10 +671,27 @@ impl Find {
         Money::of(&self.listing)
     }
 
+    /// "1.2 div to 2.3 div": what it makes, the careful end first; one
+    /// amount when they read the same. The same words wherever a find is
+    /// told of.
+    pub fn makes(&self) -> String {
+        match self.low_end() {
+            Some(least) => format!("{least} to {}", self.profit),
+            None => self.profit.to_string(),
+        }
+    }
+
+    /// [`Self::least`] when it says something [`Self::profit`] doesn't.
+    pub fn low_end(&self) -> Option<&Money> {
+        let least = self.least.as_ref()?;
+        (least.to_string() != self.profit.to_string()).then_some(least)
+    }
+
     /// The find with the price My shop would give the item: `worth` by its
     /// check, moved by the player's own sales (`lean`). `None` when that
-    /// isn't known, or when it no longer pays at the lower of that price and
-    /// the one it was found by (just under the next ask).
+    /// isn't known, or when it doesn't pay at the lower of that price's
+    /// careful end ([`Worth::careful`]) and the one it was found by (just
+    /// under the next ask).
     pub fn sold_as_shop_says(
         mut self,
         worth: Option<&Worth>,
@@ -669,13 +705,15 @@ impl Find {
             },
             rules.rates,
         );
-        let price = worth?.to_ask(lean, divine)?;
+        let worth = worth?;
+        let price = worth.to_ask(lean, divine)?;
         let ask = asked(self.listing.listing.price.as_ref()?, rules.rates)?;
         // `gain` is still by the next ask here.
-        let lower = price.min(ask + self.gain);
+        let lower = worth.careful(price).min(ask + self.gain);
         if !rules.pays(ask, lower) {
             return None;
         }
+        self.least = Some(rules.show(lower - ask)?);
         self.gain = price - ask;
         self.profit = rules.show(self.gain)?;
         self.resale = rules.show(price)?;
@@ -761,6 +799,8 @@ impl Rules<'_> {
                 .collect(),
             gain,
             profit: self.show(gain)?,
+            // Known once My shop's check has priced it.
+            least: None,
             resale: self.show(resale)?,
             next: self.show(next)?,
             exchange,
@@ -1332,7 +1372,7 @@ mod tests {
     fn a_find_sells_for_what_my_shop_would_ask() {
         let rates = rates();
         let r = rules(&rates);
-        let found = asking(&[200.0, 400.0, 410.0, 420.0, 430.0, 440.0]);
+        let found = asking(&[100.0, 400.0, 410.0, 420.0, 430.0, 440.0]);
         // Just under the next ask: 380.
         let find = judge(&target(1000.0), &found, 50, &r, "").unwrap();
         let worth = |fast, fair, unsure| Worth {
@@ -1345,10 +1385,12 @@ mod tests {
             basis: String::new(),
         };
         let priced = |w: Worth, lean| find.clone().sold_as_shop_says(Some(&w), lean, &r);
-        // My shop's fair price, whole divines (100 exalted) when near one.
+        // What sells soon, whole divines (100 exalted) when near one.
         let f = priced(worth(400.0, 450.0, false), 1.0).unwrap();
-        assert_eq!(f.resale.to_string(), "4.5 div");
-        assert_eq!((f.gain, f.profit.to_string()), (250.0, "2.5 div".into()));
+        assert_eq!(f.resale.to_string(), "4 div");
+        assert_eq!((f.gain, f.profit.to_string()), (300.0, "3 div".into()));
+        // And 60% of it when the sale goes badly.
+        assert_eq!(f.makes(), "1.4 div to 3 div");
         // Unsure: what sells soon.
         let f = priced(worth(350.0, 800.0, true), 1.0).unwrap();
         assert_eq!(f.resale.to_string(), "3.5 div");
@@ -1529,17 +1571,14 @@ mod tests {
         let rates = rates();
         let r = rules(&rates);
         let c = candidate(&r);
-        let mut found = vec![
-            c.listing.clone(),
-            ring("a", 300.0, &GOOD),
-            ring("b", 320.0, &GOOD),
-        ];
+        let mut found = vec![c.listing.clone()];
+        found.extend((0..5).map(|i| ring(&format!("a{i}"), 300.0 + 10.0 * f64::from(i), &GOOD)));
         assert!(
-            judge_rare(&c, &found, 3, &r, "").is_none(),
-            "two aren't several"
+            judge_rare(&c, &found, 6, &r, "").is_none(),
+            "five aren't enough to go by"
         );
-        found.push(ring("d", 340.0, &GOOD));
-        let f = judge_rare(&c, &found, 4, &r, "").unwrap();
+        found.push(ring("d", 350.0, &GOOD));
+        let f = judge_rare(&c, &found, 7, &r, "").unwrap();
         assert_eq!(f.name, "Mock Loop, Ruby Ring");
         assert!((f.gain - 235.0).abs() < 1e-9);
         assert_eq!(f.others.len(), 3);
@@ -1551,7 +1590,50 @@ mod tests {
             ("20% increased Cast Speed", "S1"),
         ];
         found.push(ring("e", 60.0, &better));
-        assert!(judge_rare(&c, &found, 5, &r, "").is_none());
+        assert!(judge_rare(&c, &found, 8, &r, "").is_none());
+    }
+
+    /// The shape of a find Ches could still see on 2026-12-30: 5 chaos for a
+    /// quarterstaff "to sell for 3 divines", while others like it had stood
+    /// at 2 for days. What it surely brings is no divine more than it costs.
+    #[test]
+    fn a_rare_that_pays_only_if_it_sells_at_the_top_is_no_flip() {
+        let rates = rates();
+        let r = rules(&rates);
+        let c = candidate(&r);
+        let mut found = vec![c.listing.clone()];
+        found.extend((0..6).map(|i| ring(&format!("a{i}"), 200.0, &GOOD)));
+        let find = judge_rare(&c, &found, 7, &r, "").expect("pays under the next ask");
+        let worth = Worth {
+            fast: 200.0,
+            fair: 300.0,
+            unsure: false,
+            at_least: false,
+            capped: false,
+            worthless: false,
+            basis: "6 sellers".into(),
+        };
+        assert!(
+            find.clone()
+                .sold_as_shop_says(Some(&worth), 1.0, &r)
+                .is_none()
+        );
+        // At twice the price it pays even then: 240 for what cost 50.
+        let (fast, fair) = (400.0, 600.0);
+        let f = find
+            .sold_as_shop_says(
+                Some(&Worth {
+                    fast,
+                    fair,
+                    ..worth
+                }),
+                1.0,
+                &r,
+            )
+            .unwrap();
+        assert_eq!(f.resale.to_string(), "4 div");
+        // Still never counted above the next ask less 5%: 190, not 240.
+        assert_eq!(f.makes(), "1.4 div to 3.5 div");
     }
 
     #[test]

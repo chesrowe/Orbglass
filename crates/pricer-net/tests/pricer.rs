@@ -1400,7 +1400,7 @@ async fn the_flip_finder_leaves_room_for_a_price_check() {
         .respond_with(json(fixture("http/trade", "stats.json")))
         .mount(&sites.trade)
         .await;
-    let likes = ids("b", 5);
+    let likes = ids("b", 6);
     let search = |id: &str, found: &[String], used: u32| {
         json(search_answer(id, found, found.len() as u64))
             .insert_header("X-Rate-Limit-Policy", "trade-search-request-limit")
@@ -1458,8 +1458,10 @@ async fn the_flip_finder_leaves_room_for_a_price_check() {
     };
     assert_eq!(find.listing.id, "cheap");
     assert_eq!(find.others.len(), 3);
-    // Sold for the fair price of 2000 to 2400, less the 100 it costs.
-    assert!((find.gain - 2100.0).abs() < 1.0, "{}", find.gain);
+    // Sold for what sells soon beside 2000 to 2500, the second cheapest's
+    // 2100, less the 100 it costs. At worst 60% of that: 1260 less 100.
+    assert!((find.gain - 2000.0).abs() < 1.0, "{}", find.gain);
+    assert_eq!(find.makes(), "1.28 div to 2.2 div");
     // That is My shop's price for it, out of the same answers (each search
     // and fetch here is sent once).
     let (worth, _) = pricer.shop_worth(&find.listing).await.unwrap();

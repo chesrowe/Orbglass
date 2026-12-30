@@ -660,7 +660,8 @@ instant buyout, the ones worth changing first. A public tab priced for
 whispers is left out.
 
 - **Too cheap, too expensive, or sitting too long** (up three days or more and
-  still above what buys fast), each with a price to ask instead. The price
+  still above what buys fast), each with a price to ask instead: for one too
+  cheap, what sells soon. The price
   is changed in the game, in your shop tab: the app only looks.
 - **Compare** opens the trade search the item was priced by, and **Price
   again** prices it now.
@@ -712,9 +713,15 @@ of the game's screen when it finds one, in town or your hideout only, with
   beside it: point at a price to see that item's mods, and at the find to see
   its own, before you travel.
 - "Sell for" is the price **My shop** would suggest for the item, moved by your
-  own sales as there. A find is only listed if it still makes enough at the
-  lower of that price and a little under the next cheapest one. The two tabs
-  can still differ later on, once the market has moved.
+  own sales as there: what sells soon, not the middle of what others ask.
+  The two tabs can still differ later on, once the market has moved.
+- "To make 1.2 div to 2.3 div": the first is what it makes if the sale goes
+  badly, the second what it makes at "Sell for". What others ask isn't what
+  buyers pay, so a find is only listed if the **first** one is still the least
+  you asked for, with at least six other sellers of a rare like it. (The
+  careful end is 60% of the price, as in the crafting advice, and never above
+  what the next cheapest one asks.) If you see too few finds, lower "make at
+  least".
 - For its first hour or two it is mostly learning how good a ring, a belt or
   a bow has to be before anyone pays for it, so finds are fewer at first (and
   again after you change the limits).

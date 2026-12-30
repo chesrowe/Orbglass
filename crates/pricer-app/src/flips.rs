@@ -127,6 +127,10 @@ fn print_find(f: &Find, json: bool) {
     let price = f.price().map_or_else(String::new, |p| p.to_string());
     println!(
         "FLIP {}: buy for {price}, sell for {} (makes {}; next ask {}) {}",
-        f.name, f.resale, f.profit, f.next, f.url
+        f.name,
+        f.resale,
+        f.makes(),
+        f.next,
+        f.url
     );
 }
