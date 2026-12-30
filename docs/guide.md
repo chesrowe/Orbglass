@@ -750,6 +750,10 @@ of the game's screen when it finds one, in town or your hideout only, with
 - For its first hour or two it is mostly learning how good a ring, a belt or
   a bow has to be before anyone pays for it, so finds are fewer at first (and
   again after you change the limits).
+- The trade site only allows so many modifiers in one search. When it refuses a
+  look for that, the next look for the same kind of item asks for fewer at a
+  time and works through the rest in turns. An item that needs too many to be
+  priced is skipped, and the tab says so. There is nothing you need to do.
 - Plain bases and consumables are left out: bots buy those within seconds.
 - Your own price checks always come first: a look is only made when the trade
   site's limits have room to spare for it.

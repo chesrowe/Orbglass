@@ -261,6 +261,22 @@ pub struct HistoryQuote {
     pub age: Duration,
 }
 
+/// Why a rare's look came to nothing when the trade site found its search too
+/// complex: it is passed over, as its mods are what it is priced by. The
+/// site's own words tell the player to use fewer filters and to log in, and
+/// the flip finder has neither to offer (issue 427).
+fn skipped(rare: &flips::Candidate, e: NetError) -> NetError {
+    if !e.too_complex() {
+        return e;
+    }
+    tracing::info!(error = %e, "a rare too complex to price");
+    let name = flips::title(&rare.listing.item);
+    NetError::NotReady(format!(
+        "the trade site doesn't allow a search with as many modifiers as {name} needs, \
+         so it was skipped. You don't need to do anything"
+    ))
+}
+
 /// How a look of the flip finder went.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FlipLook {
@@ -1697,9 +1713,7 @@ impl Pricer {
             })?;
             let found = match self.trade.search_sparing(&league, &body, bearer).await {
                 Ok(found) => found,
-                Err(NetError::Api { message, .. })
-                    if message.contains("too complex") && done + 1 < trader::MAX_SEARCHES =>
-                {
+                Err(e) if e.too_complex() && done + 1 < trader::MAX_SEARCHES => {
                     done += 1;
                     let Some(fewer) = trader::fewer_mods(keep) else {
                         return Err(NetError::Unexpected {
@@ -1842,8 +1856,8 @@ impl Pricer {
             }
         })?;
         let found = self.trade.search_value(&league, &body, bearer).await;
-        if let Err(NetError::Api { message, .. }) = &found
-            && message.contains("too complex")
+        if let Err(e) = &found
+            && e.too_complex()
             && let Some(fewer) = trader::fewer_mods(keep)
         {
             tracing::info!(
@@ -1950,8 +1964,26 @@ impl Pricer {
             .map_or(1.0, shop::Shop::leaning);
         let found = match &look {
             flips::Look::Hunt(hunt) => {
-                let body = hunt.search(limits.spend, watch.level(hunt));
-                self.trade.search_now(&league, &body).await?
+                let body = watch.search(hunt, limits.spend);
+                match self.trade.search_now(&league, &body).await {
+                    // Not sent again smaller at once: a look is one search.
+                    Err(e) if e.too_complex() && watch.too_complex(hunt, now) => {
+                        tracing::info!(
+                            kind = hunt.category,
+                            "too complex a hunt; the next has fewer mods"
+                        );
+                        return Ok(Some(FlipLook {
+                            what: FlipKind::Hunt(hunt.category),
+                            new: false,
+                            total: 0,
+                            fetched: 0,
+                            level: watch.level(hunt),
+                            ask: None,
+                            read: Vec::new(),
+                        }));
+                    }
+                    other => other?,
+                }
             }
             flips::Look::Named(target) => self.trade.search_now(&league, &target.search()).await?,
             flips::Look::Rare(c) => {
@@ -1970,7 +2002,8 @@ impl Pricer {
                 // settings this is the search My shop's price begins with
                 // (`flip_priced`), which then costs none of its own.
                 let request = query::build(&item, &options).to_request();
-                self.trade.search(&league, &request).await?
+                let found = self.trade.search(&league, &request).await;
+                found.map_err(|e| skipped(c, e))?
             }
         };
         let ids = match &look {
@@ -2035,7 +2068,7 @@ impl Pricer {
                         watch.again(&look);
                         return Err(e);
                     }
-                    other => other?,
+                    other => other.map_err(|e| skipped(c, e))?,
                 };
                 let name = flips::title(&c.listing.item);
                 tracing::info!(

@@ -140,6 +140,13 @@ const TOO_STRICT_FOR: u64 = 24 * 3600;
 const WAIT: u64 = 3600;
 /// One look in this many is for a unique or a gem.
 const NAMED_TURN: u64 = 5;
+/// How long the trade site is taken to refuse a search of all of a hunt's
+/// mods ([`Watch::too_complex`]), in seconds. Not for ever: it has moved
+/// that limit before, and says nothing when it does.
+const FEWER_FOR: u64 = 24 * 3600;
+/// The fewest mods a hunt still asks for any of: with one, it would find
+/// whatever has that one.
+const FEWEST_WANTS: usize = 2;
 /// The dearer ones shown beside a find.
 const SHOWN: usize = 3;
 /// The fewest listings poe.ninja must have seen of a unique: something
@@ -367,10 +374,15 @@ impl Hunt {
     /// knows better has passed it over. `level`: how strict
     /// ([`Strictness`]).
     pub fn search(&self, spend: f64, level: u32) -> Value {
+        self.search_for(self.wants, spend, level)
+    }
+
+    /// [`Self::search`], asking for these of its mods only
+    /// ([`Watch::search`]).
+    fn search_for(&self, wants: &[Want], spend: f64, level: u32) -> Value {
         let harder = 1.0 + STEP * f64::from(level);
-        let need = (self.need + level / STEPS_A_MOD).min(self.wants.len() as u32);
-        let filters: Vec<Value> = self
-            .wants
+        let need = (self.need + level / STEPS_A_MOD).min(wants.len() as u32);
+        let filters: Vec<Value> = wants
             .iter()
             .map(|(id, min)| {
                 let mut min = min * harder;
@@ -447,6 +459,18 @@ impl Default for Strictness {
             since: 0,
         }
     }
+}
+
+/// How many of a kind's mods the trade site takes in one search, once it
+/// has refused more.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Fewer {
+    /// So many a search.
+    keep: usize,
+    /// Where in the hunt's list the next search's begin.
+    from: usize,
+    /// When the site last refused one (unix seconds): see [`FEWER_FOR`].
+    since: u64,
 }
 
 /// A rare a hunt found good for its price, waiting to be priced.
@@ -918,6 +942,8 @@ pub struct Watch {
     looked: BTreeMap<String, u64>,
     /// How strict each kind's hunts are, by category.
     strict: BTreeMap<String, Strictness>,
+    /// The kinds whose mods don't all fit into one search, by category.
+    fewer: BTreeMap<String, Fewer>,
     /// Rares waiting to be priced, the best bargain first.
     candidates: Vec<Candidate>,
     /// Rares rated already, by listing id -> when: a hunt goes on to those
@@ -957,6 +983,8 @@ impl Watch {
         for kept in [&mut self.told, &mut self.rated] {
             kept.retain(|_, at| now.saturating_sub(*at) < TOLD_KEPT);
         }
+        self.fewer
+            .retain(|_, f| now.saturating_sub(f.since) < FEWER_FOR);
     }
 
     /// How many seconds until the next look may be.
@@ -1029,6 +1057,46 @@ impl Watch {
         }
     }
 
+    /// The search for `hunt` now: as strict as it is by now, with as many of
+    /// its mods as the trade site takes.
+    pub fn search(&self, hunt: &Hunt, spend: f64) -> Value {
+        let level = self.level(hunt);
+        match self.fewer.get(hunt.category) {
+            Some(f) => {
+                let mods = hunt.wants.iter().cycle().skip(f.from);
+                let some: Vec<Want> = mods.take(f.keep).copied().collect();
+                hunt.search_for(&some, spend, level)
+            }
+            None => hunt.search(spend, level),
+        }
+    }
+
+    /// The trade site called `hunt`'s search too complex, at `now`: from its
+    /// next turn on, which comes at once, it asks for fewer of its mods at a
+    /// time. Not the same ones each time: the hunt goes on through its list
+    /// ([`Self::hunted`]), or an amulet's skill levels, the last there,
+    /// would never be looked for. How many the site takes can't be known
+    /// beforehand: it tells nobody, and has lowered it before.
+    ///
+    /// `false`: there is nothing left to take out.
+    pub fn too_complex(&mut self, hunt: &Hunt, now: u64) -> bool {
+        let before = self.fewer.get(hunt.category).copied();
+        let asked = before.map_or(hunt.wants.len(), |f| f.keep);
+        let keep = asked * 2 / 3;
+        if keep < FEWEST_WANTS {
+            return false;
+        }
+        let from = before.map_or(0, |f| f.from);
+        let fewer = Fewer {
+            keep,
+            from,
+            since: now,
+        };
+        self.fewer.insert(hunt.category.to_owned(), fewer);
+        self.looked.remove(hunt.category);
+        true
+    }
+
     /// How strict `hunt` is now, for [`Hunt::search`].
     pub fn level(&self, hunt: &Hunt) -> u32 {
         self.strictness(hunt).level
@@ -1091,6 +1159,11 @@ impl Watch {
     pub fn hunted(&mut self, hunt: &Hunt, hunted: &Hunted, rules: &Rules) -> usize {
         if self.too_cheap(hunt, hunted, rules) {
             return 0;
+        }
+        // The mods this search had no room for are the next one's. Only now:
+        // a stricter search is for the same mods again.
+        if let Some(f) = self.fewer.get_mut(hunt.category) {
+            f.from = (f.from + f.keep) % hunt.wants.len().max(1);
         }
         let mut good: Vec<(f64, Candidate)> = Vec::new();
         for l in hunted.listings {
@@ -1535,6 +1608,57 @@ mod tests {
         // Not back and forth between the two on the same day.
         assert_eq!(found(&dross, 200, 1000 + 3600), START - 1);
         assert_eq!(found(&dross, 200, 1000 + 25 * 3600), START);
+    }
+
+    /// Issue 427: the trade site refused a hunt's search as too complex, and
+    /// the same search was sent again at its every turn.
+    #[test]
+    fn a_hunt_too_complex_for_the_site_asks_for_its_mods_by_turns() {
+        let hunt = |c: &str| HUNTS.iter().find(|h| h.category == c).unwrap();
+        let amulet = hunt("accessory.amulet");
+        let asked = |w: &Watch| -> Vec<String> {
+            let filters = w.search(amulet, 500.0)["query"]["stats"][0]["filters"].clone();
+            let id = |f: &Value| f["id"].as_str().unwrap().to_owned();
+            filters.as_array().unwrap().iter().map(id).collect()
+        };
+        let mut w = Watch::default();
+        w.settle("a", 1000);
+        w.looked.insert(amulet.category.into(), 1000);
+        let all = asked(&w);
+        assert_eq!(all.len(), 10);
+        assert!(w.too_complex(amulet, 1000));
+        assert!(w.looked.is_empty(), "its turn again at once");
+        let first = asked(&w);
+        assert_eq!(first, all[..6]);
+        // The next search has the rest, the four kinds of skill levels.
+        let rates = rates();
+        let rules = Rules {
+            now: 1000,
+            ..rules(&rates)
+        };
+        let none = Hunted {
+            listings: &[],
+            cheapest: true,
+            total: 50,
+        };
+        w.hunted(amulet, &none, &rules);
+        let second = asked(&w);
+        assert_eq!(second[..4], all[6..]);
+        assert_eq!(second[4..], all[..2]);
+        // Refused again: fewer still, but never one alone.
+        assert!(w.too_complex(amulet, 1100));
+        assert_eq!(asked(&w).len(), 4);
+        assert!(w.too_complex(amulet, 1100));
+        assert_eq!(asked(&w).len(), 2);
+        assert!(!w.too_complex(amulet, 1100));
+        // It is kept, and tried whole again another day.
+        let mut w = Watch::from_json(&serde_json::to_string(&w).unwrap());
+        w.settle("a", 1100 + FEWER_FOR - 1);
+        assert_eq!(asked(&w).len(), 2);
+        w.settle("a", 1100 + FEWER_FOR);
+        assert_eq!(asked(&w), all);
+        // A weapon is hunted by its damage alone: nothing to take out.
+        assert!(!w.too_complex(hunt("weapon.bow"), 1000));
     }
 
     #[test]

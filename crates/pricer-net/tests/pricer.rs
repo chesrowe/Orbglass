@@ -1510,6 +1510,97 @@ async fn the_flip_finder_leaves_room_for_a_price_check() {
     assert_eq!(after.looks, 2, "it wasn't a look");
 }
 
+/// Issue 427: the site refused a hunt as too complex, and the finder failed
+/// at that kind's every turn with the site's advice to use fewer filters.
+/// The next look asks for fewer mods; each look is still one search.
+#[tokio::test]
+async fn a_hunt_too_complex_for_the_site_is_smaller_the_next_time() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    // The first hunt is for rings, by seven mods; energy shield is the last.
+    let last = "explicit.stat_3489782002";
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(body_string_contains(last))
+        .respond_with(too_complex())
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(body_string_contains("accessory.ring"))
+        .respond_with(json(search_answer("hunt", &["cheap".to_owned()], 1)))
+        .with_priority(9)
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/trade2/fetch/cheap"))
+        .respond_with(json(
+            serde_json::json!({ "result": [flip_ring("cheap", 100.0)] }).to_string(),
+        ))
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    let pricer = sites.pricer().with_league("Standard");
+    let look = |watch, now| pricer.flip_look(watch, "1 divine", "1 divine", None, now);
+    let (watch, first) = look(pricer_core::flips::Watch::default(), 1000).await;
+    let first = first.unwrap().unwrap();
+    assert_eq!((first.total, first.fetched), (0, 0));
+    let (_, second) = look(watch, 1100).await;
+    let second = second.unwrap().unwrap();
+    assert_eq!(second.what, first.what);
+    assert_eq!(second.fetched, 1);
+}
+
+/// A rare the site finds too complex to price is passed over, in words that
+/// don't tell the player to log in; any other error is told as it came.
+#[tokio::test]
+async fn a_rare_too_complex_to_price_is_skipped() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(body_string_contains("3days"))
+        .respond_with(json(search_answer("hunt", &["cheap".to_owned()], 1)))
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/trade2/fetch/cheap"))
+        .respond_with(json(
+            serde_json::json!({ "result": [flip_ring("cheap", 100.0)] }).to_string(),
+        ))
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(too_complex())
+        .with_priority(9)
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    let pricer = sites.pricer().with_league("Standard");
+    let look = |watch, now| pricer.flip_look(watch, "1 divine", "1 divine", None, now);
+    let (watch, first) = look(pricer_core::flips::Watch::default(), 1000).await;
+    assert_eq!(first.unwrap().unwrap().fetched, 1);
+    let (_, second) = look(watch, 1100).await;
+    let e = second.unwrap_err().to_string();
+    assert!(e.contains("Doom Loop") && e.contains("skipped"), "{e}");
+    assert!(!e.contains("Logging in"), "{e}");
+}
+
+/// The trade site's answer to a search it finds too big.
+fn too_complex() -> ResponseTemplate {
+    let said = "Query is too complex. Please reduce the amount of filters used.\nLogging in will increase this limit.";
+    let body = serde_json::json!({ "error": { "code": 2, "message": said } });
+    ResponseTemplate::new(400)
+        .set_body_raw(body.to_string(), "application/json")
+        .insert_header("X-Rate-Limit-Rules", "Ip")
+        .insert_header("X-Rate-Limit-Ip", "8:10:60")
+        .insert_header("X-Rate-Limit-Ip-State", "1:10:0")
+}
+
 /// The currency list asks poe.ninja for a few items' pages, each kept, and
 /// the trade site for nothing.
 #[tokio::test]
