@@ -882,8 +882,10 @@ fn a_copy_of_pobs_source_reads_impale_lines_with_the_patch() {
     assert_eq!(ik.limit, Some(25.0));
     assert!(!pk.spectral && ik.spectral);
     assert!(plain_s.attack_hit && s.attack_hit);
-    assert_eq!(plain_s.extracts, None);
-    assert_eq!(s.extracts, Some(1.5));
+    // Two daggers in hand, and Viper Strike hits with both: an Impale each
+    // (one for the pair until 2026-12-30), and 1.5 each with the line.
+    assert_eq!(plain_s.extracts, Some(2.0));
+    assert_eq!(s.extracts, Some(3.0));
     // What an Extracted Impale's damage is worth to the strike's Poison:
     // one application over the damage PoB worked it out from. Poison is
     // 20% of the hit a second, times the build's Poison magnitude
@@ -2594,6 +2596,81 @@ fn perfect_crimes_shade_takes_part_of_each_hit() {
     p.takes("Perfect Crime");
     assert!((hit(&mut p) - without).abs() < 1.0);
     set_patches_off(&[]);
+}
+
+/// Viper Strike "hits with both weapons" with a second dagger in hand (Ches
+/// asked what one is worth, 2026-12-30): two hits a use, each Extracting an
+/// Impale, and a Poison's worth taken from both hands. PoB writes the
+/// Poison's own number over with the off hand's, worked out last, so before
+/// this a strong off hand made both Poisons strong, and swapping the two
+/// daggers changed the numbers.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_second_dagger_strikes_twice_and_poisons_by_both_hands() {
+    use pricer_core::rotation::{Settings, StepAsk, StepNumbers};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let strong = "Rarity: RARE\nStrong Edge\nGlass Shank\n--------\nItem Level: 80\n--------\n\
+                  150% increased Physical Damage\n";
+    let weak = "Rarity: NORMAL\nGlass Shank\n--------\nItem Level: 80\n";
+    let shield = "Rarity: NORMAL\nSplintered Tower Shield\n--------\nItem Level: 80\n";
+    let strike = |main: &str, off: &str| -> StepNumbers {
+        let cache = tempfile::tempdir().unwrap();
+        let mut calc = Calc::start(&pob, cache.path()).unwrap();
+        calc.load(&build).unwrap();
+        for (slot, item) in [("Weapon 1", main), ("Weapon 2", off)] {
+            calc.edit(
+                &Change::Equip {
+                    slot: slot.into(),
+                    item: item.into(),
+                },
+                None,
+            )
+            .unwrap();
+        }
+        let added = Change::AddGem {
+            group: 0,
+            name: "Viper Strike".into(),
+            replace: None,
+        };
+        let build = calc.edit(&added, None).unwrap().build;
+        let at = build.skill_named("Viper Strike").unwrap();
+        let ask = StepAsk {
+            group: at.group,
+            active: at.active,
+            part: None,
+            variants: vec![Settings::new()],
+        };
+        let a = calc.rotation(&[ask], None, None).unwrap();
+        a.steps[0].variants[0].clone()
+    };
+    // What one Poison deals, and what a point of the hit is worth to it.
+    let poison = |n: &StepNumbers| {
+        let p = n.ailments.iter().find(|a| a.kind == "Poison").unwrap();
+        (p.single_dps.unwrap(), p.per_damage.unwrap())
+    };
+    let one = strike(strong, shield);
+    assert!(one.strikes.is_none() && one.extracts.is_none());
+    let mixed = strike(strong, weak);
+    assert_eq!((mixed.strikes, mixed.extracts), (Some(2.0), Some(2.0)));
+    let swapped = strike(weak, strong);
+    let (a, b) = (poison(&mixed), poison(&swapped));
+    println!(
+        "one dagger {:?}, strong and weak {a:?}, swapped {b:?}",
+        poison(&one)
+    );
+    assert!((a.0 / b.0 - 1.0).abs() < 0.01, "whichever hand holds it");
+    assert!((a.1 / b.1 - 1.0).abs() < 0.01);
+    // The average of the two, between two weak ones and two strong ones.
+    let low = poison(&strike(weak, weak)).0;
+    let high = poison(&strike(strong, strong)).0;
+    assert!(
+        (a.0 / ((low + high) / 2.0) - 1.0).abs() < 0.01,
+        "{low} {} {high}",
+        a.0
+    );
 }
 
 /// Belmund's Bane (Ches, 2026-12-26: "worth modeling to see"): "Hits with

@@ -1253,7 +1253,11 @@ impl<'a> Play<'a> {
             }
             let n = numbers_for(e.id);
             e.take_hit_by(hit_of(n), now, Some(i));
-            let inflicted = e.inflict(n, added, i, now);
+            // Each of a dual wielding strike's hits Extracts for itself, and
+            // its poison is worked out from its own damage: all that was
+            // Extracted, given to both poisons, would count it twice.
+            let each_hit = added / n.strikes.filter(|s| *s > 1.0).unwrap_or(1.0);
+            let inflicted = e.inflict(n, each_hit, i, now);
             poisons += inflicted.poisons;
             if k == 0 {
                 main_chance = inflicted.chance;
