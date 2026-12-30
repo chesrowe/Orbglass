@@ -119,9 +119,8 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum BacktestAction {
     /// Take a sample of rare listings into a folder: per category, ten
-    /// listings in each of 18 price brackets, one search and one fetch a
-    /// minute (about 3 hours for the default 11 categories). Run again to
-    /// carry on. The overlay also keeps every rare listing its own checks
+    /// listings in each of 30 price brackets, one request a minute (an hour a
+    /// category; longer while the overlay is in use). Run again to carry on. The overlay also keeps every rare listing its own checks
     /// fetch in `<cache>/backtest/observed`, a sample `run` reads too.
     Collect {
         /// The folder for the sample.
@@ -131,9 +130,16 @@ enum BacktestAction {
         /// the meta's weapons).
         #[arg(long, value_delimiter = ',')]
         categories: Vec<String>,
-        /// Listings kept a category and price bracket (at most 10: one fetch).
+        /// Listings kept a category and price bracket (a request for each ten,
+        /// 100 at most).
         #[arg(long, default_value_t = 10)]
         per_bracket: usize,
+        /// Leave out the price brackets up to this many exalted.
+        #[arg(long, default_value_t = 0.0)]
+        at_least: f64,
+        /// Only listings that can be bought at once.
+        #[arg(long)]
+        instant: bool,
         /// Trade league (default: the config's, else the current challenge league).
         #[arg(long)]
         league: Option<String>,
@@ -1632,6 +1638,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     out,
                     categories,
                     per_bracket,
+                    at_least,
+                    instant,
                     league,
                 } => {
                     let categories = if categories.is_empty() {
@@ -1646,8 +1654,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         &config,
                         &paths.cache_dir,
                         &out,
-                        &categories,
-                        per_bracket.min(10),
+                        &backtest::Wanted {
+                            categories,
+                            per_bracket: per_bracket.min(100),
+                            at_least,
+                            instant,
+                        },
                         league,
                     )?;
                 }

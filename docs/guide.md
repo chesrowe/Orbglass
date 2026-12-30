@@ -1032,7 +1032,10 @@ essence's, a desecrated or a Bloodforged modifier. It shows
 
 - what buying one costs (one trade search for all of them together, once the
   list has rested for ten seconds, and kept for an hour) beside
-  what making one costs on average, and which is cheaper;
+  what making one costs on average, and which is cheaper. Under the price
+  stands how many sellers it rests on ("from 1 seller"); with few of them, or
+  prices far apart, it says that buying may cost much more once the cheap ones
+  are gone;
 - the cheapest way as numbered steps, starting with the Normal base to get;
 - "What you might roll": how often, and what to do then;
 - "What you'll need": how many of each orb and base on average, and what half of
@@ -2805,7 +2808,7 @@ poe2-pricer shop --account Name#1234     # what that account has for sale (for a
 poe2-pricer trade-search --name "Seske's Spoon" --corrupted --sockets 3  # a quick trade search by hand (for agents)
 poe2-pricer phone                       # the phone page without the overlay, on this PC only (for agents; prints a sign-in code)
 poe2-pricer loot-filter                 # write the loot filter once, as its window sets it (--out elsewhere, --scan-bases)
-poe2-pricer backtest collect --out dir --categories weapon.dagger  # sample real rare listings (slow: a search and a fetch a minute)
+poe2-pricer backtest collect --out dir --categories weapon.dagger  # sample real rare listings (slow: a request a minute)
 poe2-pricer backtest run --sample dir   # replay checks against the sample, offline: scores and per-mod evidence
 poe2-pricer icons                       # extract the currency icons, fonts and tooltip art from the game's files
 poe2-pricer log --follow                # what the game's log says: areas, level-ups, buyers, NPC lines
@@ -2850,11 +2853,13 @@ more (up to 100), `--json` prints it all, and `--dry-run` only prints
 the request. It goes through the same rate limiter as the overlay, so
 it can't spend the trade site's limits faster than checks do.
 
-**Backtest.** `backtest collect` takes ten rare listings in each of 18
-price brackets (under 1.5 ex to over 500 ex) for each trade category
-given, at one search and one fetch a minute: the trade site blocked a
-faster collector for 10 minutes, twice, though its published limits were
-only half used. Run it again on the same folder to carry on. `backtest run`
+**Backtest.** `backtest collect` takes ten rare listings in each of 30
+price brackets (under 1.5 ex to over 40,000 ex) for each trade category
+given, at one request a minute, and none while price checks need the room:
+the trade site blocked a faster collector for 10 minutes, twice, though its
+published limits were only half used. `--per-bracket 30` takes more of each,
+`--at-least 8` leaves the cheap ones out, and `--instant` takes only what
+can be bought at once. Run it again on the same folder to carry on. `backtest run`
 then prices every item of the sample as a check would, against the rest of
 the sample (never its own listing or its seller's others), with top mods
 and with all mods, and prints how far the estimates land from the asks

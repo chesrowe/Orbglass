@@ -361,6 +361,9 @@ fn told(m: &Maker, kit: &Kit, mut notes: Vec<String>) -> Told {
         Buy::Found(price) => Some(price),
         Buy::NotAsked | Buy::Asking(_) => None,
     };
+    if matches!(bought, Some(Some(_))) && m.buy_rests.unsure {
+        notes.push("The buying price is unsure: it rests on few sellers, or on prices far apart. Say so, and that buying may cost much more once the cheap ones are gone.".into());
+    }
     notes.push(ODDS.into());
     if let Some(what) = answer.left_out {
         notes.push(format!(
@@ -397,7 +400,10 @@ fn told(m: &Maker, kit: &Kit, mut notes: Vec<String>) -> Told {
             "a new Normal base, its price counted"
         },
         to_buy_one: match bought {
-            Some(Some(price)) => money(price),
+            Some(Some(price)) => match m.buy_rests.on.as_str() {
+                "" => money(price),
+                on => format!("{} (from {on})", money(price)),
+            },
             Some(None) => "nobody sells one now".into(),
             None => "not known".into(),
         },

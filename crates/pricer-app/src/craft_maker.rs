@@ -185,7 +185,7 @@ impl Drop for Working {
 struct Known {
     /// What buying one costs (`None`: nobody sells one), by base and
     /// modifiers. Not by item level: nobody buying a finished item minds it.
-    bought: HashMap<(String, Vec<String>), (Option<f64>, Instant)>,
+    bought: HashMap<(String, Vec<String>), Bought>,
     /// What a Normal base costs, by its item level.
     bases: HashMap<(String, u32), (f64, Instant)>,
 }
@@ -198,6 +198,24 @@ pub enum Buy {
     Asking(u64),
     /// `None`: nobody sells one.
     Found(Option<f64>),
+}
+
+/// What the trade site said of buying one, and when.
+#[derive(Debug, Clone)]
+struct Bought {
+    price: Option<f64>,
+    rests: Rests,
+    at: Instant,
+}
+
+/// How far a buying price can be trusted.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rests {
+    /// "1 seller"; empty when there is no price.
+    pub on: String,
+    /// On few sellers, or prices far apart: once the cheap one is sold, buying
+    /// may cost many times as much.
+    pub unsure: bool,
 }
 
 /// Whether to buy one or to make it.
@@ -246,6 +264,8 @@ pub struct Maker {
     pub base_cost: Option<f64>,
     base_asked: Option<u64>,
     pub buy: Buy,
+    /// What [`Maker::buy`]'s price rests on.
+    pub buy_rests: Rests,
     known: Known,
     /// The goal is still being put together: nothing is searched for before
     /// this, or each modifier added would take a search of its own.
@@ -287,6 +307,7 @@ impl Maker {
             base_cost: None,
             base_asked: None,
             buy: Buy::NotAsked,
+            buy_rests: Rests::default(),
             known: Known::default(),
             rests: None,
             count: 0,
@@ -376,11 +397,14 @@ impl Maker {
     /// The modifiers or the item level were changed.
     pub fn goal_changed(&mut self) {
         self.plans = None;
-        self.buy = self
+        let known = self
             .wanted()
             .and_then(|w| self.known.bought.get(&w))
-            .filter(|(_, at)| at.elapsed() < FRESH)
-            .map_or(Buy::NotAsked, |(price, _)| Buy::Found(*price));
+            .filter(|b| b.at.elapsed() < FRESH);
+        (self.buy, self.buy_rests) = match known {
+            Some(b) => (Buy::Found(b.price), b.rests.clone()),
+            None => Default::default(),
+        };
         // A third of the wait between two searches: ten seconds.
         self.rests = Some(Instant::now() + self.pause / 3);
         self.shown = 0;
@@ -681,6 +705,10 @@ impl Maker {
             }
         };
         self.not_before = Some(Instant::now() + self.pause);
+        let rests = worth.as_ref().map_or_else(Rests::default, |w| Rests {
+            on: w.basis.clone(),
+            unsure: w.unsure,
+        });
         // What one can be had for now, not what a patient seller gets.
         let cost = worth.map(|w| if w.worthless { PLAIN_BASE } else { w.fast });
         if base {
@@ -699,8 +727,14 @@ impl Maker {
         } else {
             self.buy = Buy::Found(cost);
             if let Some(w) = self.wanted() {
-                self.known.bought.insert(w, (cost, Instant::now()));
+                let kept = Bought {
+                    price: cost,
+                    rests: rests.clone(),
+                    at: Instant::now(),
+                };
+                self.known.bought.insert(w, kept);
             }
+            self.buy_rests = rests;
         }
     }
 
@@ -757,7 +791,11 @@ impl Maker {
             "base_cost": self.base_cost,
             "buy": match &self.buy {
                 Buy::NotAsked | Buy::Asking(_) => serde_json::Value::Null,
-                Buy::Found(price) => serde_json::json!({ "price": price }),
+                Buy::Found(price) => serde_json::json!({
+                    "price": price,
+                    "rests_on": self.buy_rests.on,
+                    "unsure": self.buy_rests.unsure,
+                }),
             },
             "answer": self.answer.as_ref().map(|a| serde_json::json!({
                 "cannot": a.cannot,
@@ -840,6 +878,40 @@ mod tests {
             worthless: false,
             basis: String::new(),
         }
+    }
+
+    /// A price from one seller is shown as that, also when it is told again
+    /// without a search.
+    #[test]
+    fn a_buying_price_says_how_many_sellers_it_rests_on() {
+        let kit = kit();
+        let mut m = Maker::new(Duration::ZERO);
+        m.open = true;
+        m.bring(ring(80, CHAOS));
+        m.tick(&kit, "Ctrl+D", || {});
+        assert!(matches!(m.ask(&kit), Some(Ask::Costs(_))));
+        m.costs_answered(Ok((costs(), rates())));
+        settle(&mut m, &kit);
+        while let Some(Ask::Buy(id, _) | Ask::Price(id, _)) = m.ask(&kit) {
+            let one = Worth {
+                unsure: true,
+                basis: "1 seller".into(),
+                ..worth(30.0)
+            };
+            m.price_answered(id, Ok(Some(one)));
+            settle(&mut m, &kit);
+        }
+        let told = Rests {
+            on: "1 seller".into(),
+            unsure: true,
+        };
+        assert_eq!(m.buy_rests, told);
+        let picks = std::mem::take(&mut m.picks);
+        m.goal_changed();
+        assert_eq!(m.buy_rests, Rests::default(), "nothing is wanted");
+        m.picks = picks;
+        m.goal_changed();
+        assert_eq!(m.buy_rests, told);
     }
 
     /// A modifier taken out and put back, or the same thing made once more,

@@ -243,6 +243,11 @@ fn prices(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons) {
             }
         });
     });
+    // How many ask it says whether to believe it: 20 divines from one seller
+    // stood here like any other price (Ches, 2026-12-30).
+    if !m.buy_rests.on.is_empty() {
+        ui.label(RichText::new(format!("from {}", m.buy_rests.on)).color(MUTED));
+    }
     let best = answer.and_then(|a| a.ways.first());
     row(ui, |ui| {
         ui.label(caps(ui, "Making one", 15.0).color(PRICE));
@@ -260,8 +265,15 @@ fn prices(ui: &mut Ui, m: &Maker, answer: Option<&Answer>, icons: &mut Icons) {
     if let (Buy::Found(price), Some(w)) = (&m.buy, best) {
         let (text, colour) = verdict(*price, w.average, m.in_hand().is_some());
         ui.label(caps(ui, text, 17.0).color(colour));
+        if price.is_some() && m.buy_rests.unsure {
+            ui.label(RichText::new(FEW).color(MUTED));
+        }
     }
 }
+
+/// Under the verdict, when few sellers or prices far apart are behind it.
+const FEW: &str = "Not a sure price: too few are for sale, or they ask very different prices. \
+                   Once the cheap ones are gone, buying may cost much more.";
 
 /// Buy or make, in a line.
 fn verdict(buy: Option<f64>, make: f64, in_hand: bool) -> (&'static str, Color32) {
