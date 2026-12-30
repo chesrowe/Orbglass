@@ -306,6 +306,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
 - [ ] A rare's panel opens with "Search filters" closed; opened, it stays
       open through Search, and the next item opens with it closed
       (automated: `filters_closed_at_first` script).
+- [ ] A mod ticked by hand stays ticked through Search, though nothing is found
+      (automated: `filters_ticked_mod_stays` script).
 - [ ] In game, the game's look on your screen's scaling: the header bar's
       ends meet its middle without a seam (a unique's shows it most), and
       a long name shrinks to fit.

@@ -415,6 +415,41 @@ async fn a_search_that_finds_nothing_is_tried_once_without_its_lowest_tier_mod()
     assert_eq!(quote.summary.lowest.unwrap().to_string(), "5 ex");
 }
 
+/// The player's own choice of mods is searched as it stands: nothing found is
+/// the answer, not a reason to take a tick off again (Ches, 2026-12-30: "just
+/// unchecked the mod again, doesn't search").
+#[tokio::test]
+async fn mods_ticked_by_hand_stay_in_a_search_that_finds_nothing() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    Mock::given(method("GET"))
+        .and(path("/api/trade2/data/stats"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&sites.trade)
+        .await;
+    // Instant buyout, then in person too: which listings are looked at is
+    // still widened. A third search, without a mod, would fail the count.
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(json(r#"{"id":"none","result":[],"total":0}"#))
+        .expect(2)
+        .mount(&sites.trade)
+        .await;
+    let all_mods = |c: &mut Config| c.quick_mods = false;
+    let pricer = sites.pricer_with(all_mods).with_league("Standard");
+    let mut plan = pricer.plan(&rare()).await;
+    plan.by_hand = true;
+    let ticks = |p: &pricer_core::query::QueryPlan| -> Vec<bool> {
+        p.stats.iter().map(|s| s.enabled).collect()
+    };
+    let chosen = ticks(&plan);
+
+    let quote = pricer.search(plan).await.unwrap();
+    assert!(quote.dropped.is_empty(), "{:?}", quote.dropped);
+    assert_eq!(ticks(&quote.plan), chosen);
+    assert_eq!(quote.summary.total, 0);
+}
+
 /// Top mods (`pricer_core::quick`, the default): the bow (three flat
 /// elemental prefixes, T1 accuracy, light radius) is searched by its
 /// elemental DPS alone, in one search, which finds enough not to need a

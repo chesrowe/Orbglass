@@ -1754,6 +1754,8 @@ fn drivers(
                 .clicked()
             {
                 plan.stats[i].enabled = true;
+                // Asked for by name: never left out again for finding nothing.
+                plan.by_hand = true;
                 action = Some(Action::Search(Box::new(plan.clone())));
             }
         });
@@ -1858,6 +1860,19 @@ fn trade_price(
                     "Nothing matched every stat; searched without: {}",
                     quote.dropped.join(" / ")
                 ))
+                .small()
+                .color(MUTED),
+            )
+        });
+    }
+    // `quote.plan` is the search as sent; the filters may have changed since.
+    if quote.plan.by_hand && quote.summary.total == 0 {
+        super::look::line(ui, |ui| {
+            ui.label(
+                RichText::new(
+                    "Nothing for sale matches every filter you chose. Untick a mod or lower its \
+                     minimum to find more.",
+                )
                 .small()
                 .color(MUTED),
             )
@@ -2364,9 +2379,24 @@ fn search_filters(ui: &mut Ui, plan: &mut QueryPlan, icons: &mut Icons, id: egui
                 .id_salt("stats")
                 .max_height(220.0)
                 .show(ui, |ui| {
+                    // Told by what the rows left changed, not at each
+                    // widget, so that a new one can't be forgotten.
+                    let before = chosen(plan);
                     stats(ui, plan, icons);
+                    if chosen(plan) != before {
+                        plan.by_hand = true;
+                    }
                 });
         });
+}
+
+/// What the player can change of the mods in the search filters: each one's
+/// tick and limits.
+fn chosen(plan: &QueryPlan) -> Vec<(bool, Option<f64>, Option<f64>)> {
+    let dps = plan.dps.iter().map(|d| (d.enabled, Some(d.min), None));
+    let defences = plan.defences.iter().map(|d| (d.enabled, Some(d.min), None));
+    let stats = plan.stats.iter().map(|s| (s.enabled, s.min, s.max));
+    dps.chain(defences).chain(stats).collect()
 }
 
 /// The item's own filters (its base, item level, quality, sockets,
