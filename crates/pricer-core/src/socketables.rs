@@ -340,6 +340,76 @@ pub fn is_bound(name: &str) -> bool {
         .contains_key(pobs_spelling(name).as_ref())
 }
 
+/// Said to the player of an item with these rune lines, if one of its runes
+/// is socket-bound: they may be about to buy it for its socket.
+pub fn bound_warning<'a>(rune_lines: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut names: Vec<&str> = rune_lines.into_iter().filter_map(bound_by_line).collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| never_taken_out(&names))
+}
+
+/// The words for it, one place for every screen that offers an item.
+pub fn never_taken_out(names: &[impl AsRef<str>]) -> String {
+    let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
+    format!("{} can never be taken out of it", names.join(" and "))
+}
+
+/// The socket-bound rune a line on an item is of. Only for a line that no
+/// rune which can be replaced gives as well.
+pub fn bound_by_line(line: &str) -> Option<&'static str> {
+    static BY_LINE: OnceLock<HashMap<String, String>> = OnceLock::new();
+    BY_LINE
+        .get_or_init(|| {
+            let runes: HashMap<String, Vec<String>> =
+                serde_json::from_str(data::SOCKET_BOUND_JSON).unwrap_or_default();
+            let mut by_line: HashMap<String, Vec<String>> = HashMap::new();
+            for (name, lines) in runes {
+                for line in lines {
+                    by_line.entry(line).or_default().push(name.clone());
+                }
+            }
+            by_line
+                .into_iter()
+                .map(|(line, mut names)| {
+                    // A few lines are of several of them: any of the names.
+                    names.sort_unstable();
+                    (line, names.join(" or "))
+                })
+                .collect()
+        })
+        .get(&without_numbers(line))
+        .map(String::as_str)
+}
+
+/// `Can have 1 additional Crafted Modifier` ->
+/// `Can have # additional Crafted Modifier`, as the list has it.
+pub(crate) fn without_numbers(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.trim().chars().peekable();
+    while let Some(c) = chars.next() {
+        if !c.is_ascii_digit() {
+            out.push(c);
+            continue;
+        }
+        out.push('#');
+        // The rest of the number, with its decimals; a full stop after it
+        // isn't one of them.
+        while let Some(&next) = chars.peek() {
+            let decimal = next == '.' && {
+                let mut ahead = chars.clone();
+                ahead.next();
+                ahead.next().is_some_and(|c| c.is_ascii_digit())
+            };
+            if !next.is_ascii_digit() && !decimal {
+                break;
+            }
+            chars.next();
+        }
+    }
+    out
+}
+
 /// The first socketable of `names` that goes past its limit (counting
 /// those sharing it), if any: one item (or one character's gear) can't
 /// hold them all.

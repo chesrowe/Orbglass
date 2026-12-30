@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::pob::{CalcBuild, CalcLine};
 use crate::price::Rates;
+use crate::socketables;
 use crate::trade::{FetchResult, FetchedItem, ModText, plain_text};
 
 /// Searches one "Find best" may send: the first, and up to two with the
@@ -500,6 +501,10 @@ pub struct Score {
     /// PoB's text for it as scored (your augments on it, when copied).
     #[serde(default)]
     pub text: Option<String>,
+    /// The socket-bound runes it is sold with: they stay in it whatever is
+    /// copied onto it.
+    #[serde(default)]
+    pub bound: Vec<String>,
     /// Why PoB couldn't score it (it doesn't go in the slot...).
     #[serde(default)]
     pub error: Option<String>,
@@ -1208,6 +1213,16 @@ impl Found {
         self.score = Some(score);
     }
 
+    /// The warning that a rune of it can never be replaced. By PoB's reading
+    /// once it is scored: a few of those runes share their line with one that
+    /// can be replaced, and PoB tells them apart by the number.
+    pub fn permanent_rune(&self) -> Option<String> {
+        match &self.score {
+            Some(s) if !s.bound.is_empty() => Some(socketables::never_taken_out(&s.bound)),
+            _ => self.result.item.permanent_rune(),
+        }
+    }
+
     /// `Sol Knot, Prismatic Ring`, or the base alone.
     pub fn title(&self) -> String {
         let item = &self.result.item;
@@ -1680,6 +1695,31 @@ mod tests {
         Corrupted
         ");
         assert_eq!(listed_weight(&it), Some(41.25));
+    }
+
+    #[test]
+    fn a_listing_says_which_rune_can_never_be_replaced() {
+        let sold = |rune: &str| {
+            let item = format!(
+                r#"{{"typeLine": "Glass Shank", "baseType": "Glass Shank",
+                    "sockets": [{{"group": 0}}], "runeMods": ["{rune}"]}}"#
+            );
+            Found::new(listing(&item, "seller", None))
+        };
+        let mut astrids = sold("Can have 1 additional [Crafted] Modifier");
+        let told = "Astrid's Creativity can never be taken out of it";
+        assert_eq!(astrids.permanent_rune().as_deref(), Some(told));
+        // Scored, with nothing said of its runes: still by its words.
+        astrids.scored(Score::default());
+        assert_eq!(astrids.permanent_rune().as_deref(), Some(told));
+        // One whose words a rune that can be replaced has too: PoB's word.
+        let mut iron = sold("16% increased [Physical] Damage");
+        assert_eq!(iron.permanent_rune(), None);
+        iron.scored(Score {
+            bound: vec!["Legacy of Wanderlust".into()],
+            ..Score::default()
+        });
+        assert!(iron.permanent_rune().unwrap().starts_with("Legacy of Wand"));
     }
 
     #[test]

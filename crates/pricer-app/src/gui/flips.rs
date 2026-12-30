@@ -945,6 +945,7 @@ fn mods(ui: &mut Ui, l: &FetchResult) {
     for m in &details.mods {
         ui.label(&m.text);
     }
+    super::travel::permanent_rune(ui, l.item.permanent_rune());
 }
 
 /// The item's picture and its name in its rarity's colour, the mods in a

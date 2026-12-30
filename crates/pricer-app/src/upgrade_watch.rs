@@ -315,6 +315,9 @@ impl Bench {
                 refused.push((title, why));
                 continue;
             }
+            // The player may mean to put a rune of their own in it.
+            let mut notes = notes;
+            notes.extend(f.permanent_rune());
             finds.push(Find {
                 slot: slot.to_owned(),
                 label: s.name().to_owned(),

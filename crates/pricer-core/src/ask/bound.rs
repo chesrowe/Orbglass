@@ -7,12 +7,9 @@
 //! instructions too, but a rule has to be remembered and a rune recognised:
 //! here the item itself says it, in every answer that shows one.
 
-use std::collections::HashMap;
-use std::sync::OnceLock;
-
 use serde_json::{Map, Value};
 
-use crate::{data, trade::plain_text};
+use crate::{socketables::bound_by_line as rune, trade::plain_text};
 
 /// What the note is called in an item: read by Claude, so it says what it
 /// means.
@@ -96,75 +93,12 @@ fn rune_lines(map: &Map<String, Value>) -> Vec<String> {
     out
 }
 
-/// Said to the player of an item with these rune lines, if one is
-/// socket-bound: they may be about to buy it for its socket.
-pub fn warning<'a>(rune_lines: impl IntoIterator<Item = &'a str>) -> Option<String> {
-    let mut names: Vec<&str> = rune_lines.into_iter().filter_map(rune).collect();
-    names.sort_unstable();
-    names.dedup();
-    (!names.is_empty()).then(|| format!("{} can never be taken out of it", names.join(" and ")))
-}
-
-/// The socket-bound rune a line on an item is of. Only for a line that no
-/// rune which can be replaced gives as well.
-fn rune(line: &str) -> Option<&'static str> {
-    static BY_LINE: OnceLock<HashMap<String, String>> = OnceLock::new();
-    BY_LINE
-        .get_or_init(|| {
-            let runes: HashMap<String, Vec<String>> =
-                serde_json::from_str(data::SOCKET_BOUND_JSON).unwrap_or_default();
-            let mut by_line: HashMap<String, Vec<String>> = HashMap::new();
-            for (name, lines) in runes {
-                for line in lines {
-                    by_line.entry(line).or_default().push(name.clone());
-                }
-            }
-            by_line
-                .into_iter()
-                .map(|(line, mut names)| {
-                    // A few lines are of several of them: any of the names.
-                    names.sort_unstable();
-                    (line, names.join(" or "))
-                })
-                .collect()
-        })
-        .get(&without_numbers(line))
-        .map(String::as_str)
-}
-
-/// `Can have 1 additional Crafted Modifier` ->
-/// `Can have # additional Crafted Modifier`, as the list has it.
-fn without_numbers(line: &str) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut chars = line.trim().chars().peekable();
-    while let Some(c) = chars.next() {
-        if !c.is_ascii_digit() {
-            out.push(c);
-            continue;
-        }
-        out.push('#');
-        // The rest of the number, with its decimals; a full stop after it
-        // isn't one of them.
-        while let Some(&next) = chars.peek() {
-            let decimal = next == '.' && {
-                let mut ahead = chars.clone();
-                ahead.next();
-                ahead.next().is_some_and(|c| c.is_ascii_digit())
-            };
-            if !next.is_ascii_digit() && !decimal {
-                break;
-            }
-            chars.next();
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trade::FetchedItem;
+    use crate::{data, socketables::without_numbers, trade::FetchedItem};
     use serde_json::json;
+    use std::collections::HashMap;
 
     fn marked(answer: &Value) -> Value {
         serde_json::from_str(&mark(&answer.to_string())).unwrap()

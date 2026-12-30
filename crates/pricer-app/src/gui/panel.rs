@@ -2340,6 +2340,11 @@ fn listing_lines(ui: &mut Ui, l: &Listing) {
     if d.corrupted {
         ui.label(RichText::new("Corrupted").color(BAD));
     }
+    let runes = d.mods.iter().filter(|m| m.kind == ModGroup::Rune);
+    super::travel::permanent_rune(
+        ui,
+        pricer_core::socketables::bound_warning(runes.map(|m| m.text.as_str())),
+    );
     super::look::separator(ui);
     if let Some(note) = &d.note {
         ui.label(RichText::new(note).color(MUTED).small());

@@ -629,3 +629,132 @@ fn attributes_roll_where_the_check_up_says() {
         assert_eq!(rolls.iter().any(|r| r == "belt"), attribute == "Strength");
     }
 }
+
+/// Socket-bound runes "cannot be removed, replaced or extracted by any means":
+/// with "Copy yours", the Trader scored a listing as if the player's own rune
+/// could take such a one's place whenever PoB couldn't tell its name by its
+/// numbers (Ches's friend paid 7 divines for an item to put his rune in,
+/// 2026-12-30). Every one of those runes that its words tell, in each kind of
+/// item, sold with numbers PoB doesn't know.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn a_listings_socket_bound_rune_is_never_replaced_by_the_players() {
+    use pricer_core::pob_items::{set_sockets, sockets};
+    use pricer_core::socketables::bound_by_line;
+    use pricer_core::trader::{Augments, SearchOptions};
+    let mut p = Player::new(|x| x);
+    let options = SearchOptions {
+        augments: Augments::CopyCurrent,
+        ..crate::trader::options(&pricer_core::Config::default(), None)
+    };
+    let text = |base: &str, implicits: &[String]| {
+        format!(
+            "Rarity: RARE\nSold Thing\n{base}\nSockets: S S\nImplicits: {}\n{}\
+             +30 to maximum Life\n",
+            implicits.len(),
+            implicits
+                .iter()
+                .map(|l| format!("{l}\n"))
+                .collect::<String>()
+        )
+    };
+    let mut tried = 0;
+    for (slot, base) in [
+        ("Weapon 1", "Glass Shank"),
+        ("Helmet", "Grand Visage"),
+        ("Body Armour", "Vile Robe"),
+        ("Gloves", "Stocky Mitts"),
+        ("Boots", "Rawhide Boots"),
+    ] {
+        let runes = p.calc.item_runes(&text(base, &[]), None).unwrap().runes;
+        // Two of the player's own, which can be copied onto anything.
+        let mine = runes.iter().find(|r| !r.bound && r.limit.is_none());
+        let mine = mine.unwrap().name.clone();
+        let worn = set_sockets(&text(base, &[]), &[mine.clone(), mine.clone()]);
+        let worn = p.calc.item_text(&worn).unwrap();
+        p.wears(slot, &worn);
+        let mut sold = Vec::new();
+        for r in runes.iter().filter(|r| r.bound) {
+            // Another number than the rune's own, as an item with a greater
+            // effect of its augments shows.
+            let line = r.lines.iter().find(|l| bound_by_line(l).is_some());
+            let Some(line) = line else { continue };
+            let line: String = line
+                .chars()
+                .map(|c| if c.is_ascii_digit() { '7' } else { c })
+                .collect();
+            sold.push((r.name.clone(), format!("{{enchant}}{{rune}}{line}")));
+        }
+        let items: Vec<String> = sold
+            .iter()
+            .map(|(_, line)| text(base, std::slice::from_ref(line)))
+            .collect();
+        let scores = p
+            .calc
+            .trade_score(slot, &items, &options, None, None)
+            .unwrap();
+        for ((name, line), score) in sold.iter().zip(scores) {
+            assert!(score.error.is_none(), "{name}: {score:?}");
+            let held = sockets(&score.text.unwrap());
+            // (The same words can be of several, and then it's one of them.)
+            let words = line.rsplit_once('}').unwrap().1;
+            let names = bound_by_line(words).unwrap();
+            assert!(
+                held.iter().any(|h| names.contains(h.as_str())),
+                "{name} ({line}) in {base} was replaced: {held:?}"
+            );
+            assert_eq!(held.len(), 2, "{name}: {held:?}");
+            assert!(held.contains(&mine), "the other socket is free: {held:?}");
+            assert_eq!(score.bound.len(), 1, "{name}: {:?}", score.bound);
+            tried += 1;
+        }
+    }
+    assert!(tried > 40, "{tried}");
+}
+
+/// "Remove" scores a listing without its runes, all but one that can't come
+/// out; it used to score it with them all, as "Keep theirs" does. A listing
+/// whose rune can be replaced has no warning, whatever is copied onto it.
+#[test]
+#[ignore = "needs a clone of PathOfBuilding-PoE2 (POE2_PRICER_POB_DIR)"]
+fn removing_a_listings_runes_leaves_the_socket_bound_one() {
+    use pricer_core::pob_items::sockets;
+    use pricer_core::trader::{Augments, SearchOptions};
+    let mut p = Player::new(|x| x);
+    let sold = "Rarity: RARE\nSold Edge\nGlass Shank\nSockets: S S\nImplicits: 2\n\
+                {enchant}{rune}16% increased Physical Damage\n\
+                {enchant}{rune}Can have 1 additional Crafted Modifier\n+30 to maximum Life\n";
+    let mut held = |augments| {
+        let options = SearchOptions {
+            augments,
+            ..crate::trader::options(&pricer_core::Config::default(), None)
+        };
+        let score = p
+            .calc
+            .trade_score("Weapon 1", &[sold.to_owned()], &options, None, None)
+            .unwrap()
+            .remove(0);
+        assert_eq!(score.bound, ["Astrid's Creativity"], "{score:?}");
+        let mut held = sockets(&score.text.unwrap());
+        held.sort();
+        held
+    };
+    assert_eq!(held(Augments::Remove), ["Astrid's Creativity", "None"]);
+    p.wears(
+        "Weapon 1",
+        &with_astrids("My Edge", "Glass Shank").replace("Astrid's Creativity", "Iron Rune"),
+    );
+    let options = SearchOptions {
+        augments: Augments::CopyCurrent,
+        ..crate::trader::options(&pricer_core::Config::default(), None)
+    };
+    let plain = "Rarity: RARE\nPlain Edge\nGlass Shank\nSockets: S\nImplicits: 1\n\
+                 {enchant}{rune}14% increased Physical Damage\n+30 to maximum Life\n";
+    let score = p
+        .calc
+        .trade_score("Weapon 1", &[plain.to_owned()], &options, None, None)
+        .unwrap()
+        .remove(0);
+    assert!(score.bound.is_empty(), "{score:?}");
+    assert_eq!(sockets(&score.text.unwrap()), ["Iron Rune"]);
+}

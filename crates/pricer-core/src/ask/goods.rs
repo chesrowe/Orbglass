@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::{Line, Piece, bound};
+use super::{Line, Piece};
 use crate::item::Rarity;
 use crate::items::{self, Namespace};
 use crate::price::amount_text;
@@ -346,7 +346,7 @@ fn listing(v: &Value, score: Option<f64>) -> Option<Good> {
             crate::trader::score_text(s)
         ));
     }
-    notes.extend(bound::warning(
+    notes.extend(socketables::bound_warning(
         details
             .mods
             .iter()
@@ -410,7 +410,7 @@ fn summary(
         kind,
         art: d["art"].as_str().map(str::to_owned),
         notes: std::iter::once(price)
-            .chain(bound::warning(
+            .chain(socketables::bound_warning(
                 mods.iter()
                     .filter(|m| m["kind"] == "rune")
                     .filter_map(|m| m["text"].as_str()),
