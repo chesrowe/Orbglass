@@ -902,7 +902,11 @@ fn name_box(ui: &mut Ui, s: &mut ShopTab) -> Option<MarketUse> {
                 RichText::new("Or sign in to GGG in Settings, and it is found by itself.")
                     .color(MUTED),
             );
-            if ui.small_button("Open Settings").clicked() {
+            if ui
+                .small_button("Open Settings")
+                .on_hover_text(crate::pob::SIGN_IN_PAGE)
+                .clicked()
+            {
                 used = Some(MarketUse::Settings);
             }
         }

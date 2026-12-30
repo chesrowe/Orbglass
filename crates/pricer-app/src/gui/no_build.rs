@@ -55,12 +55,36 @@ pub fn signed_in(ctx: &egui::Context) -> bool {
         .signed_in
 }
 
+/// [`crate::pob::SIGN_IN_PAGE`] with a link for whoever wonders what Path of
+/// Building is (Ches, 2026-12-30): beside every button that signs in.
+pub fn sign_in_page(ui: &mut Ui) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(crate::pob::SIGN_IN_PAGE).small().color(MUTED));
+        let url = format!("https://github.com/{}", pricer_core::pob_copy::REPO);
+        ui.hyperlink_to(RichText::new("What is Path of Building?").small(), &url)
+            .on_hover_text(url);
+    });
+}
+
+/// What the button does, on hover.
+fn hover(signed_in: bool) -> String {
+    if signed_in {
+        "Brings in your character's items, skills and passive tree from your GGG account".into()
+    } else {
+        format!(
+            "Opens the Settings, where you sign in to GGG under Character import. {}",
+            crate::pob::SIGN_IN_PAGE
+        )
+    }
+}
+
 /// The button that signs in (or, signed in, imports), for a window that
 /// needs GGG's answers but no build.
 pub fn sign_in_button(ui: &mut Ui) {
+    let signed_in = signed_in(ui.ctx());
     let pressed = ui
-        .button(label(signed_in(ui.ctx())))
-        .on_hover_text("Opens the Settings, where you sign in to GGG under Character import")
+        .button(label(signed_in))
+        .on_hover_text(hover(signed_in))
         .clicked();
     if pressed {
         ui.ctx().data_mut(|d| d.insert_temp(press_id(), true));
@@ -84,18 +108,17 @@ pub fn show(ui: &mut Ui, problem: &str) {
     }
     let pressed = ui
         .button(label(import.signed_in))
-        .on_hover_text(if import.signed_in {
-            "Brings in your character's items, skills and passive tree from your GGG account"
-        } else {
-            "Opens the Settings, where you sign in to GGG under Character import"
-        })
+        .on_hover_text(hover(import.signed_in))
         .clicked();
+    if !import.signed_in {
+        sign_in_page(ui);
+    }
     if pressed {
         ui.ctx().data_mut(|d| d.insert_temp(press_id(), true));
         ui.ctx().request_repaint();
     }
     // Only a failure: "Signed in." says nothing the button doesn't.
-    if import.status.starts_with("Import failed") || import.status.starts_with("Not signed in:") {
+    if crate::pob_import::is_problem(&import.status) {
         ui.add(egui::Label::new(RichText::new(&import.status).small().color(BAD)).wrap());
     }
 }

@@ -201,6 +201,23 @@ impl Token {
     pub fn fresh(&self, now_unix: u64) -> bool {
         now_unix + 60 < self.expires_at
     }
+
+    /// Whether only signing in again helps: the access token has ended and
+    /// there is no refresh token, as GGG refused the last one
+    /// ([`Self::refused`]).
+    pub fn ended(&self, now_unix: u64) -> bool {
+        self.refresh_token.is_none() && !self.fresh(now_unix)
+    }
+
+    /// This sign-in after GGG refused its refresh token: without it, so that
+    /// it is never sent again. The rest is kept, as whose sign-in it was is
+    /// still worth knowing (My shop looks up that account's items).
+    pub fn refused(self) -> Token {
+        Token {
+            refresh_token: None,
+            ..self
+        }
+    }
 }
 
 #[derive(Deserialize)]

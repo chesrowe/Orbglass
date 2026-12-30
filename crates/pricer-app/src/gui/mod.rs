@@ -1971,11 +1971,11 @@ impl App {
         let stage = self.stage;
         let force_tooltip = self.preview.as_ref().and_then(|p| p.job().hover_row);
         let config = self.config();
-        let import_failed = self
-            .importer
-            .status
-            .strip_prefix("Import failed: ")
-            .map(str::to_owned);
+        let import_failed = Some(&self.importer.status)
+            .filter(|s| crate::pob_import::is_problem(s))
+            .cloned();
+        let import_ended = self.importer.ended;
+        let import_signing_in = self.importer.signing_in;
         let import_signed_in = self.importer.account.is_some();
         let import_busy = self.importer.busy();
         // A window with tabs, drawn in the panel for a harness run.
@@ -2382,7 +2382,9 @@ impl App {
                                 rotation: open.pob_rotation.as_ref(),
                                 import: panel::PobImport {
                                     signed_in: import_signed_in,
+                                    ended: import_ended,
                                     busy: import_busy,
+                                    signing_in: import_signing_in,
                                     failed: import_failed.clone(),
                                     plan: open.pob_plan,
                                     plan_failed: open.pob_plan_failed.clone(),
@@ -2552,6 +2554,17 @@ impl App {
                 let req = self.import_request(&config);
                 let waker = ctx.clone();
                 self.importer.import(req, move || waker.request_repaint());
+            }
+            // Ended by GGG, as it ends each one after a week: straight to its
+            // page in the browser, not by way of the Settings. Without a
+            // contact email nothing may be sent (rule 5): the Settings, below.
+            Some(Action::ImportPob) if import_ended && !harnessed && config.contact().is_some() => {
+                let waker = ctx.clone();
+                self.importer.sign_in_to_import(
+                    config.contact_email.clone(),
+                    self.paths.cache_dir.clone(),
+                    move || waker.request_repaint(),
+                );
             }
             // The plan saved or dropped by the PoB helper; the panel asks
             // again once it's done.
@@ -3000,6 +3013,11 @@ impl eframe::App for App {
             open.yours = None;
             open.pob_saved = None;
             open.pob = None;
+        }
+        if self.importer.take_import_after() {
+            let req = self.import_request(&self.config());
+            let waker = ctx.clone();
+            self.importer.import(req, move || waker.request_repaint());
         }
         self.import_on_time(&ctx);
         if let Some(s) = self.settings.as_mut() {

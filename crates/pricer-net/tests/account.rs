@@ -98,10 +98,9 @@ async fn a_refresh_keeps_the_account_and_a_refused_one_says_sign_in_again() {
         .mount(&refused)
         .await;
     let e = client(&refused).refresh(&old).await.unwrap_err();
-    assert_eq!(
-        e.to_string(),
-        "pathofexile.com error 400: The refresh token is invalid."
-    );
+    // Not GGG's own words, which this once passed on to the player.
+    assert_eq!(e, NetError::SignInEnded);
+    assert!(e.to_string().contains("sign in again"), "{e}");
 }
 
 #[tokio::test]
@@ -244,4 +243,28 @@ async fn a_refused_token_says_sign_in_again() {
         .await;
     let e = client(&ggg).characters(&token()).await.unwrap_err();
     assert!(e.to_string().contains("sign in again"), "{e}");
+}
+
+/// Ches, 2026-12-30: GGG's own words for it reached the price check. An OAuth
+/// refusal is a 400; anything else (GGG down) must not end the sign-in.
+#[tokio::test]
+async fn only_a_refused_refresh_token_ends_the_sign_in() {
+    for (status, ends) in [(400, true), (401, true), (500, false), (503, false)] {
+        let ggg = MockServer::builder().start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_json(serde_json::json!({
+                    "error": "invalid_grant",
+                    "error_description": "Refresh token doesn't exist or has expired",
+                })),
+            )
+            .mount(&ggg)
+            .await;
+        let old = Token {
+            refresh_token: Some("rt-1".into()),
+            ..token()
+        };
+        let e = client(&ggg).refresh(&old).await.unwrap_err();
+        assert_eq!(e == NetError::SignInEnded, ends, "{status}: {e}");
+    }
 }

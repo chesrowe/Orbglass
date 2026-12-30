@@ -571,9 +571,14 @@ fn character_import(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) 
     super::look::heading(ui, "Character import");
     ui.label(
         "Brings in your character's items, skills and passive tree, so \"vs your\" gear, DPS \
-         and every build window are about the character you're playing. Sign in to GGG once \
-         (in your browser); after that it happens by itself.",
+         and every build window are about the character you're playing. Sign in to GGG \
+         (in your browser) and it happens by itself. GGG ends each sign-in after 7 days, \
+         and the app then asks you to sign in again.",
     );
+    // Before the button and while the browser is open: when the page is seen.
+    if s.pob_account.is_none() {
+        super::no_build::sign_in_page(ui);
+    }
     ui.horizontal_wrapped(|ui| {
         ui.label(match &s.pob_account {
             Some(a) if !a.is_empty() => format!("Signed in as {a}."),
