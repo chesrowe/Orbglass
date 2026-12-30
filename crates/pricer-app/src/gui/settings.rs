@@ -577,7 +577,7 @@ fn character_import(ui: &mut egui::Ui, s: &mut Settings, outcome: &mut Outcome) 
     );
     // Before the button and while the browser is open: when the page is seen.
     if s.pob_account.is_none() {
-        ui.label(crate::pob::SIGN_IN_PAGE);
+        super::no_build::sign_in_page(ui);
     }
     ui.horizontal_wrapped(|ui| {
         ui.label(match &s.pob_account {

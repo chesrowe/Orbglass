@@ -90,8 +90,9 @@ The art in the windows is Grinding Gear Games', read from your own copy of the g
 2. In Settings, enter a contact email (the trade site and poe.ninja ask tools
    for one) and save. (Closing the Settings saves them too.)
 3. For the build features, press **Sign in** under "Character import".
-   GGG's page says Path of Building: your character goes into Orbglass's own
-   built-in copy of it.
+   GGG's page says
+   [Path of Building](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2):
+   your character goes into Orbglass's own built-in copy of it.
 4. Run the game in **Windowed Fullscreen**, hover an item and press **Ctrl+D**.
 
 You don't need Path of Building installed. The app updates itself.

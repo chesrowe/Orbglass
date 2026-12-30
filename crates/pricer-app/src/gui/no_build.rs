@@ -55,6 +55,17 @@ pub fn signed_in(ctx: &egui::Context) -> bool {
         .signed_in
 }
 
+/// [`crate::pob::SIGN_IN_PAGE`] with a link for whoever wonders what Path of
+/// Building is (Ches, 2026-12-30): beside every button that signs in.
+pub fn sign_in_page(ui: &mut Ui) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(crate::pob::SIGN_IN_PAGE).small().color(MUTED));
+        let url = format!("https://github.com/{}", pricer_core::pob_copy::REPO);
+        ui.hyperlink_to(RichText::new("What is Path of Building?").small(), &url)
+            .on_hover_text(url);
+    });
+}
+
 /// What the button does, on hover.
 fn hover(signed_in: bool) -> String {
     if signed_in {
@@ -100,9 +111,7 @@ pub fn show(ui: &mut Ui, problem: &str) {
         .on_hover_text(hover(import.signed_in))
         .clicked();
     if !import.signed_in {
-        ui.add(
-            egui::Label::new(RichText::new(crate::pob::SIGN_IN_PAGE).small().color(MUTED)).wrap(),
-        );
+        sign_in_page(ui);
     }
     if pressed {
         ui.ctx().data_mut(|d| d.insert_temp(press_id(), true));

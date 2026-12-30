@@ -9,6 +9,7 @@
     {"expect_state": {"path": "/panel/content/kind", "equals": "settings"}},
     {"expect_state": {"path": "/settings/page", "equals": "Character import"}},
     {"expect_text": "Not signed in."},
-    {"expect_text": "Orbglass's own built-in copy"}
+    {"expect_text": "Orbglass's own built-in copy"},
+    {"expect_text": "What is Path of Building?"}
   ]
 }

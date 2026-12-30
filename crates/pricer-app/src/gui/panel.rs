@@ -788,10 +788,7 @@ fn on_character(
         // Here the button opens the browser itself, with no Settings between
         // to say whose page that will be.
         if import.ended || import.signing_in {
-            ui.add(
-                egui::Label::new(RichText::new(crate::pob::SIGN_IN_PAGE).small().color(MUTED))
-                    .wrap(),
-            );
+            super::no_build::sign_in_page(ui);
         }
         if let Some(a) = plan_line(ui, import) {
             action = action.take().or(Some(a));
