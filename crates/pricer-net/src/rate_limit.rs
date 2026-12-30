@@ -16,7 +16,7 @@
 //! active penalty or a 429 blocks the policy until it ends. Times are tokio's,
 //! so tests run under `tokio::time::pause`.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -128,6 +128,18 @@ fn unix_ms(wall: SystemTime) -> u64 {
 /// `wall` since the epoch, to the nanosecond.
 fn since_epoch(wall: SystemTime) -> Duration {
     wall.duration_since(UNIX_EPOCH).unwrap_or_default()
+}
+
+/// `t` as it is kept (unix ms), given that `now` is `wall`. Rounded, not cut:
+/// read back elsewhere a few microseconds off, it keeps its number
+/// ([`to_instant`]).
+fn to_unix_ms(t: Instant, now: Instant, wall: Duration) -> u64 {
+    let at = if t >= now {
+        wall + (t - now)
+    } else {
+        wall.saturating_sub(now - t)
+    };
+    ((at.as_micros() + 500) / 1000) as u64
 }
 
 /// A kept time (unix ms) as an [`Instant`], given that `now` is `wall`:
@@ -575,6 +587,23 @@ impl Limiter {
         if let Some(until) = other.blocked_until {
             self.block_until(until);
         }
+        let wall_at = since_epoch(wall);
+        // A hit read or kept before that the file no longer has: its program
+        // has moved it to when it was answered ([`Self::settle`]), or given it
+        // back. (Every copy reads the file before it writes it, so none is
+        // lost otherwise.) Left in, each request of another copy counted
+        // twice. This limiter's own are in `hits` and stay.
+        for (rule, extra) in self.rules.iter().zip(&mut self.server_only) {
+            let same = |r: &&SavedRule| secs_u64(r.period_secs) == rule.period;
+            let Some(kept) = saved.rules.iter().find(same) else {
+                continue;
+            };
+            let there: HashSet<u64> = kept.hits_unix_ms.iter().copied().collect();
+            extra.retain(|h| {
+                let ms = to_unix_ms(*h, now, wall_at);
+                there.contains(&ms) || !self.known.contains(&ms)
+            });
+        }
         let known = |ms: u64| self.known.contains(&ms);
         let mut added: Vec<Vec<u64>> = vec![Vec::new(); self.rules.len()];
         for (i, rule) in self.rules.iter().enumerate() {
@@ -634,16 +663,8 @@ impl Limiter {
     /// The limiter as wall-clock times, to be kept on disk: a program started
     /// next (another `check`) must not forget what this one used.
     pub fn snapshot(&self, now: Instant, wall: SystemTime) -> Snapshot {
-        let to_wall = |t: Instant| -> u64 {
-            let at = if t >= now {
-                wall + (t - now)
-            } else {
-                wall - (now - t)
-            };
-            // Rounded, not cut: read back elsewhere a few microseconds off,
-            // it keeps its number ([`to_instant`]).
-            ((since_epoch(at).as_micros() + 500) / 1000) as u64
-        };
+        let wall = since_epoch(wall);
+        let to_wall = |t: Instant| to_unix_ms(t, now, wall);
         Snapshot {
             rules: self
                 .rules
@@ -1310,6 +1331,41 @@ mod tests {
         ours.cancel(at);
         ours.merge(&kept, Instant::now(), wall);
         assert_eq!(hits(&ours), 2);
+    }
+
+    /// A request is kept on disk before it is sent, and again at the time it
+    /// was answered. Another copy of the app read both as two requests, so a
+    /// few hours of play filled its 6-hour window: Ches's ring collector then
+    /// waited 4 hours for room, with a third of the limit used (2026-12-29).
+    #[tokio::test(start_paused = true)]
+    async fn another_copys_request_counts_once_though_its_time_moves() {
+        let rule = Rule {
+            max_hits: 600,
+            period: s(6 * 3600),
+            penalty: s(60),
+        };
+        let wall = SystemTime::UNIX_EPOCH + s(1_800_000_000);
+        let start = Instant::now();
+        let at = || wall + (Instant::now() - start);
+        let (mut ours, mut theirs) = (Limiter::new(vec![rule]), Limiter::new(vec![rule]));
+        // One of our own, which no news of theirs may take away.
+        ours.reserve(Instant::now(), MAX_WAIT).unwrap();
+        let mut file = ours.snapshot_kept(Instant::now(), at());
+        for _ in 0..100 {
+            tokio::time::advance(s(30)).await;
+            theirs.merge(&file, Instant::now(), at());
+            let sent = Instant::now();
+            theirs.reserve(sent, MAX_WAIT).unwrap();
+            file = theirs.snapshot_kept(sent, at());
+            ours.merge(&file, Instant::now(), at());
+            tokio::time::advance(Duration::from_millis(700)).await;
+            theirs.settle(sent, Instant::now());
+            file = theirs.snapshot_kept(Instant::now(), at());
+            ours.merge(&file, Instant::now(), at());
+        }
+        let counted = |l: &Limiter| l.counted_since(s(6 * 3600), Instant::now()).len();
+        assert_eq!(counted(&theirs), 101);
+        assert_eq!(counted(&ours), 101);
     }
 
     #[tokio::test(start_paused = true)]
