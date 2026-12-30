@@ -87,3 +87,12 @@ pub enum NetError {
         message: String,
     },
 }
+
+impl NetError {
+    /// The trade site refused a search for its size ("Query is too complex.
+    /// Please reduce the amount of filters used. Logging in will increase
+    /// this limit."). It has no code of its own: 2 is any bad search.
+    pub fn too_complex(&self) -> bool {
+        matches!(self, NetError::Api { message, .. } if message.contains("too complex"))
+    }
+}
