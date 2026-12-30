@@ -1,0 +1,159 @@
+---
+source: crates/pricer-core/tests/fixtures.rs
+expression: item
+input_file: fixtures/items/unique_blistering_bond.txt
+---
+{
+  "class": "Rings",
+  "rarity": "Unique",
+  "name": "Blistering Bond",
+  "base_type": "Ruby Ring",
+  "item_level": 80,
+  "flags": {
+    "corrupted": false,
+    "twice_corrupted": false,
+    "mirrored": false,
+    "unidentified": false,
+    "sanctified": false,
+    "fractured": false,
+    "unmodifiable": false,
+    "cannot_use": false
+  },
+  "properties": {},
+  "requirements": {
+    "level": 8
+  },
+  "mods": [
+    {
+      "kind": "implicit",
+      "tags": [
+        "Elemental",
+        "Fire",
+        "Resistance"
+      ],
+      "lines": [
+        {
+          "text": "+28% to Fire Resistance",
+          "rolls": [
+            {
+              "value": 28.0,
+              "min": 20.0,
+              "max": 30.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "explicit",
+      "tags": [
+        "Life"
+      ],
+      "unique": true,
+      "lines": [
+        {
+          "text": "+41 to maximum Life",
+          "rolls": [
+            {
+              "value": 41.0,
+              "min": 40.0,
+              "max": 60.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "explicit",
+      "tags": [
+        "Elemental",
+        "Fire",
+        "Resistance"
+      ],
+      "unique": true,
+      "lines": [
+        {
+          "text": "+21% to Fire Resistance",
+          "rolls": [
+            {
+              "value": 21.0,
+              "min": 20.0,
+              "max": 30.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "explicit",
+      "tags": [
+        "Elemental",
+        "Cold",
+        "Resistance"
+      ],
+      "unique": true,
+      "lines": [
+        {
+          "text": "-14% to Cold Resistance",
+          "rolls": [
+            {
+              "value": -14.0,
+              "min": -15.0,
+              "max": -10.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "explicit",
+      "tags": [
+        "Physical",
+        "Elemental",
+        "Fire",
+        "Ailment"
+      ],
+      "unique": true,
+      "lines": [
+        {
+          "text": "You take Fire Damage instead of Physical Damage from Bleeding"
+        }
+      ]
+    },
+    {
+      "kind": "explicit",
+      "tags": [
+        "Damage",
+        "Physical",
+        "Elemental",
+        "Fire",
+        "Ailment"
+      ],
+      "unique": true,
+      "lines": [
+        {
+          "text": "Fire Damage also Contributes to Bleeding Magnitude"
+        }
+      ]
+    },
+    {
+      "kind": "explicit",
+      "tags": [
+        "Damage",
+        "Physical",
+        "Elemental",
+        "Fire",
+        "Ailment"
+      ],
+      "unique": true,
+      "lines": [
+        {
+          "text": "Bleeding you inflict deals Fire Damage instead of Physical Damage"
+        }
+      ]
+    }
+  ],
+  "text_sections": [
+    "\"The Brotherhood of Silence does not set out to torture our targets.\nExcruciating pain is simply a byproduct of certain... necessary methods.\""
+  ]
+}

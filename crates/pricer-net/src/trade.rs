@@ -590,7 +590,8 @@ pub trait TradeClient {
 }
 
 /// Who a request goes as: anonymous unless the user's own session (a live
-/// alert's token fetch, Travel, the sales history) or GGG sign-in (the Trader) is needed (rule 7).
+/// alert's token fetch, Travel, the sales history) or GGG sign-in (the
+/// Trader, a signed-in player's price checks) goes with it (rule 7).
 #[derive(Clone, Copy)]
 enum Auth<'a> {
     Anonymous,
@@ -599,7 +600,7 @@ enum Auth<'a> {
 }
 
 /// The user's GGG sign-in (an OAuth access token with `account:trade`), for
-/// the Trader's searches and fetches. Never printed: its `Debug` hides it.
+/// the searches and fetches of the Trader and of price checks. Never printed: its `Debug` hides it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bearer(String);
 
@@ -1129,8 +1130,24 @@ impl HttpTradeClient {
         self.search_body(league, request.to_string(), auth).await
     }
 
+    /// [`TradeClient::search`], signed in with `bearer` when given: a price
+    /// check of a player who is (`Pricer::with_sign_in`).
+    pub async fn search_signed_in(
+        &self,
+        league: &str,
+        request: &TradeRequest,
+        bearer: Option<&Bearer>,
+    ) -> Result<SearchResult, NetError> {
+        let body = serde_json::to_string(request).map_err(|e| NetError::Unexpected {
+            service: SERVICE,
+            message: e.to_string(),
+        })?;
+        let auth = bearer.map_or(Auth::Anonymous, Auth::Bearer);
+        self.search_body(league, body, auth).await
+    }
+
     /// [`TradeClient::fetch`], signed in with `bearer` when given: the
-    /// Trader's fetches, as PoB's go.
+    /// Trader's fetches, as PoB's go, and a signed-in price check's.
     pub async fn fetch_signed_in(
         &self,
         search_id: &str,
@@ -1379,11 +1396,7 @@ impl TradeClient for HttpTradeClient {
     }
 
     async fn search(&self, league: &str, request: &TradeRequest) -> Result<SearchResult, NetError> {
-        let body = serde_json::to_string(request).map_err(|e| NetError::Unexpected {
-            service: SERVICE,
-            message: e.to_string(),
-        })?;
-        self.search_body(league, body, Auth::Anonymous).await
+        self.search_signed_in(league, request, None).await
     }
 
     async fn fetch(&self, search_id: &str, ids: &[String]) -> Result<Vec<FetchResult>, NetError> {

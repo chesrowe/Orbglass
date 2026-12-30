@@ -1601,6 +1601,209 @@ fn too_complex() -> ResponseTemplate {
         .insert_header("X-Rate-Limit-Ip-State", "1:10:0")
 }
 
+/// A pricer signed in to GGG, whose sign-in may go to the stand-in.
+fn signed_in(pricer: Pricer) -> Pricer {
+    pricer
+        .with_league("Standard")
+        .with_sign_in_anywhere()
+        .with_sign_in(std::sync::Arc::new(|| {
+            Box::pin(async { Some(Bearer::new("at-check")) })
+        }))
+}
+
+/// Which of the trade site's requests (its lists aside) had the sign-in.
+async fn who_asked(sites: &Sites) -> Vec<bool> {
+    let requests = sites.trade.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| !r.url.path().contains("/data/"))
+        .map(|r| r.headers.contains_key("authorization"))
+        .collect()
+}
+
+/// 2026-12-30: the trade site cut what it takes from a visitor, and refused
+/// waystones and uniques' rolls that it had taken the night before.
+#[tokio::test]
+async fn a_price_check_goes_with_the_players_sign_in() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = signed_in(sites.pricer());
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    // The search and both fetches.
+    assert_eq!(who_asked(&sites).await, [true, true, true]);
+    // poe.ninja never sees it.
+    let ninja = sites.ninja.received_requests().await.unwrap();
+    assert!(
+        ninja
+            .iter()
+            .all(|r| !r.headers.contains_key("authorization"))
+    );
+}
+
+#[tokio::test]
+async fn a_price_check_is_anonymous_when_the_setting_is_off() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = signed_in(sites.pricer_with(|c| c.price_checks_signed_in = false));
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    assert_eq!(who_asked(&sites).await, [false, false, false]);
+}
+
+/// A stand-in site isn't GGG's: rule 7.
+#[tokio::test]
+async fn a_price_check_never_gives_a_stand_in_the_sign_in() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = sites
+        .pricer()
+        .with_league("Standard")
+        .with_sign_in(std::sync::Arc::new(|| {
+            Box::pin(async { panic!("not even asked for") })
+        }));
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    assert_eq!(who_asked(&sites).await, [false, false, false]);
+}
+
+/// A sign-in GGG no longer takes must not end price checks: the check goes
+/// on as a visitor's.
+#[tokio::test]
+async fn a_refused_sign_in_leaves_the_check_anonymous() {
+    let sites = Sites::new().await;
+    sites.ninja_with_rates().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .and(header("authorization", "Bearer at-check"))
+        .respond_with(ResponseTemplate::new(401))
+        .with_priority(1)
+        .expect(1)
+        .mount(&sites.trade)
+        .await;
+    sites.trade_search().await;
+    sites.trade_fetches().await;
+    let pricer = signed_in(sites.pricer());
+    trade_quote(pricer.check(&rare()).await.unwrap());
+    assert_eq!(who_asked(&sites).await, [true, false, false, false]);
+}
+
+/// The site's own words don't say where to log in; the app's do. Once
+/// signed in, they don't ask for it again.
+#[tokio::test]
+async fn a_check_too_complex_says_what_the_player_can_do() {
+    let sites = Sites::new().await;
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(too_complex())
+        .mount(&sites.trade)
+        .await;
+    let visitor = sites.pricer().with_league("Standard");
+    let e = visitor.check(&rare()).await.unwrap_err();
+    assert!(e.too_complex());
+    assert!(e.to_string().contains("Settings > Character import"), "{e}");
+    let e = signed_in(sites.pricer()).check(&rare()).await.unwrap_err();
+    assert!(e.too_complex());
+    let e = e.to_string();
+    assert!(!e.contains("sign in") && e.contains("untick"), "{e}");
+}
+
+/// A stand-in that, as the real site, refuses a search by its size, and
+/// finds five of anything else.
+async fn takes_up_to(sites: &Sites, limit: u32) {
+    Mock::given(method("POST"))
+        .and(path(SEARCH))
+        .respond_with(move |r: &wiremock::Request| {
+            let body = r.body_json().unwrap();
+            if pricer_core::search_size::score(&body) > limit {
+                too_complex()
+            } else {
+                json(search_answer("q", &ids("f", 5), 5))
+            }
+        })
+        .mount(&sites.trade)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/api/trade2/fetch/"))
+        .respond_with(json(weighted_fetch(&ids("f", 5), 1.0)))
+        .mount(&sites.trade)
+        .await;
+}
+
+async fn searches(sites: &Sites) -> usize {
+    let requests = sites.trade.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| r.method.as_str() == "POST")
+        .count()
+}
+
+/// Every roll of a unique, as "Search exact rolls" asks for them.
+async fn exact_rolls(pricer: &Pricer) -> pricer_core::query::QueryPlan {
+    let ring = item(&fixture("items", "unique_blistering_bond.txt"));
+    let mut plan = pricer.plan(&ring).await;
+    assert_eq!(plan.stats.len(), 7);
+    for s in &mut plan.stats {
+        s.enabled = true;
+    }
+    plan
+}
+
+/// The ring Ches was refused on 2026-12-30, by the limit of that day.
+#[tokio::test]
+async fn a_visitor_s_search_is_made_to_fit_before_it_is_sent() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 100).await;
+    let pricer = sites.pricer().with_league("Standard");
+    let plan = exact_rolls(&pricer).await;
+    let quote = pricer.search(plan).await.unwrap();
+    assert_eq!(searches(&sites).await, 1);
+    assert!(quote.plan.stats.iter().all(|s| s.enabled), "no mod lost");
+    assert!(quote.note.is_none(), "{:?}", quote.note);
+}
+
+/// The limit moved that day: a lower one costs a search once, and the
+/// player is told what wasn't searched for.
+#[tokio::test]
+async fn a_lower_limit_is_found_out_and_kept_to() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 65).await;
+    let pricer = sites.pricer().with_league("Standard");
+    let plan = exact_rolls(&pricer).await;
+    let quote = pricer.search(plan.clone()).await.unwrap();
+    assert_eq!(searches(&sites).await, 2);
+    let note = quote.note.expect("what was left out");
+    assert!(
+        note.contains("searched without Bleeding you inflict"),
+        "{note}"
+    );
+    assert!(note.contains("isn't signed in"), "{note}");
+    // Another search (the same one is answered from memory).
+    let mut other = plan;
+    other.stats[1].min = Some(20.0);
+    pricer.search(other).await.unwrap();
+    assert_eq!(searches(&sites).await, 3);
+}
+
+/// Mods ticked by hand are searched as they stand or not at all, and a
+/// check never sends more than three searches (rule 8).
+#[tokio::test]
+async fn a_search_that_cant_be_made_to_fit_is_said_and_not_repeated() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 20).await;
+    let pricer = sites.pricer().with_league("Standard");
+    let mut plan = exact_rolls(&pricer).await;
+    assert!(pricer.search(plan.clone()).await.unwrap_err().too_complex());
+    assert!(searches(&sites).await <= 3);
+    let before = searches(&sites).await;
+    plan.by_hand = true;
+    assert!(pricer.search(plan).await.unwrap_err().too_complex());
+    assert_eq!(searches(&sites).await, before + 1);
+}
+
 /// The currency list asks poe.ninja for a few items' pages, each kept, and
 /// the trade site for nothing.
 #[tokio::test]

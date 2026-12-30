@@ -44,5 +44,6 @@ rare_ruby_ring.txt: Trade
 signet_wombgift.txt: Exchange { name: "Signet Wombgift", types: ["Currency"] }
 unidentified_unique_ring.txt: Trade
 unique_andvarius.txt: Unique { name: "Andvarius", base: Some("Gold Ring"), types: ["UniqueAccessories"] }
+unique_blistering_bond.txt: Unique { name: "Blistering Bond", base: Some("Ruby Ring"), types: ["UniqueAccessories"] }
 unique_corrupted_headhunter.txt: Unique { name: "Headhunter", base: Some("Heavy Belt"), types: ["UniqueAccessories"] }
 waystone_dangerous.txt: Trade

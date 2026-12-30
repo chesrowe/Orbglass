@@ -31,6 +31,23 @@ pub fn trade_is_a_stand_in() -> bool {
     stand_in(TRADE_URL_VAR).is_some()
 }
 
+/// A pricer whose price checks go with the player's GGG sign-in, when there
+/// is one: the overlay's, and the commands' that price items, so that both
+/// find the same. The sign-in is kept with DPAPI, on Windows only; elsewhere
+/// every check is anonymous.
+pub fn signed_in(pricer: Pricer, config: &Config, cache_dir: &Path) -> Pricer {
+    #[cfg(windows)]
+    {
+        let contact = config.contact().unwrap_or("");
+        pricer.with_sign_in(crate::pob_import::for_price_checks(contact, cache_dir))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (config, cache_dir);
+        pricer
+    }
+}
+
 /// The two sites, or the servers the test variables name instead.
 pub fn endpoints() -> Endpoints {
     let mut endpoints = Endpoints::default();
@@ -199,7 +216,8 @@ pub fn run(
     // `Some` asks the bulk exchange too, with this stock minimum.
     bulk: Option<Option<u32>>,
 ) -> Result<bool> {
-    let mut pricer = Pricer::new(config, cache_dir, &endpoints()).context("can't price items")?;
+    let pricer = Pricer::new(config, cache_dir, &endpoints()).context("can't price items")?;
+    let mut pricer = signed_in(pricer, config, cache_dir);
     crate::game_data::load_and_apply(&config.game_dir, cache_dir);
     if let Some(league) = league {
         pricer = pricer.with_league(league);

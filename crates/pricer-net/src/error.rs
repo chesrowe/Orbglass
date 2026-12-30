@@ -86,6 +86,20 @@ pub enum NetError {
         service: &'static str,
         message: String,
     },
+    /// The trade site found a price check's search too big
+    /// ([`NetError::too_complex`]), with what the player can do about it.
+    #[error("{}", too_complex_words(*.signed_in))]
+    TooComplex { signed_in: bool },
+}
+
+fn too_complex_words(signed_in: bool) -> &'static str {
+    if signed_in {
+        "the trade site doesn't allow a search this big: untick some modifiers and search again"
+    } else {
+        "the trade site only allows small searches from someone who isn't signed in: sign in \
+         under Settings > Character import (and keep \"Use my GGG sign-in for price checks\" \
+         ticked), or untick some modifiers"
+    }
 }
 
 impl NetError {
@@ -93,6 +107,10 @@ impl NetError {
     /// Please reduce the amount of filters used. Logging in will increase
     /// this limit."). It has no code of its own: 2 is any bad search.
     pub fn too_complex(&self) -> bool {
-        matches!(self, NetError::Api { message, .. } if message.contains("too complex"))
+        match self {
+            NetError::TooComplex { .. } => true,
+            NetError::Api { message, .. } => message.contains("too complex"),
+            _ => false,
+        }
     }
 }

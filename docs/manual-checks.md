@@ -755,6 +755,10 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       the page between them scrolls, and "Import from game", signed out, opens
       Character import. Automated in the panel (`settings_pages`,
       `pob_import_button` scripts); the real window's sizes are left.
+- [ ] Price checks with the GGG sign-in (2026-12-30), signed in under
+      Character import: a waystone with all its mods, and "Search exact
+      rolls" on a unique, find listings instead of "too complex". With "Use
+      my GGG sign-in for price checks" off, a big search says to sign in.
 - [ ] The Settings window draws (it, and the market window, are extra
       windows like the panel; their drawing has only been seen in `preview`
       pictures, not on a screen).

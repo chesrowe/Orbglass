@@ -1,0 +1,15 @@
+{
+  "about": "Price checks go with the GGG sign-in unless the player turns that off: the box is on at first, and unticked it is saved, in the app and in the file.",
+  "steps": [
+    "settings",
+    {"wait": "ready"},
+    {"click": "Price checks"},
+    {"expect_state": {"path": "/config/price_checks_signed_in", "equals": true}},
+    {"click": "Use my GGG sign-in for price checks"},
+    {"shot": "settings-signed-in.png"},
+    {"click": {"label": "Save", "exact": true}},
+    {"wait_ms": 500},
+    {"expect_state": {"path": "/config/price_checks_signed_in", "equals": false}},
+    {"expect_state": {"path": "/config_file/price_checks_signed_in", "equals": false}}
+  ]
+}
