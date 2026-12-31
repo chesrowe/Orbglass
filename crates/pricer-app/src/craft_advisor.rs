@@ -107,6 +107,9 @@ pub struct Craft {
     /// Which of the item's good modifiers it can take, and what that costs,
     /// in words; `None` when they are all safe.
     pub risk: Option<String>,
+    /// That it usually loses money, and what its average rests on, in words;
+    /// `None` for one that doesn't ([`words::long_shot`]).
+    pub long_shot: Option<String>,
 }
 
 /// Where the price of the item in hand comes from. The advice stands on it:
@@ -222,6 +225,8 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
             steps.extend(again);
             let risk = words::risk(a, &q.session, &bench, &market)
                 .map(|r| words::risk_line(&r, &q.session, got.now, &say));
+            let long_shot = words::long_shot(a.losing)
+                .then(|| words::long_shot_line(a.losing, a.profit, &results, &say));
             Craft {
                 name,
                 uses: a.uses.clone(),
@@ -234,6 +239,7 @@ fn answer(kit: &Kit, q: &Question, stop: &dyn Fn() -> bool) -> Option<Answer> {
                 steps,
                 results,
                 risk,
+                long_shot,
             }
         })
         .collect();
@@ -1041,6 +1047,7 @@ impl Advisor {
                     "low": c.low,
                     "losing": c.losing,
                     "risk": c.risk,
+                    "long_shot": c.long_shot,
                     "waits": a.holds_back(c),
                     "spend_most": c.spend_most,
                     "steps": c.steps.iter().map(step).collect::<Vec<_>>(),
