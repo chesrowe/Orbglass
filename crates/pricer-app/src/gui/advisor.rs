@@ -37,8 +37,9 @@ pub(super) const WHITE: Color32 = Color32::from_rgb(226, 220, 206);
 /// it; narrower, they go under it.
 pub(super) const LEFT: f32 = 300.0;
 pub(super) const SIDE_BY_SIDE: f32 = 740.0;
-/// Under this width a row of "Other ways" gives its name a line of its own.
-const TWO_LINES: f32 = 560.0;
+/// The room a row of "Other ways" keeps for its numbers beside the name (the
+/// cost, "each", the range and how often it loses, the longest of each).
+const NUMBERS: f32 = 400.0;
 /// How many other ways are listed.
 const OTHERS: usize = 5;
 
@@ -406,10 +407,14 @@ fn right(
             let title = match craft {
                 _ if checking(pricing, doing) => "Checking prices",
                 Some(c) if doing.is_some() && c.low <= 0.0 => "Not shown to pay",
+                // It pays on average, but usually loses: the player's own
+                // choice, never told as a thing to do.
+                Some(c) if c.long_shot.is_some() => "Long shot",
                 None if answer.unsure => "Not sure",
                 _ => "Do this",
             };
-            ui.label(caps(ui, title, 22.0).color(HEADING));
+            let colour = if title == "Long shot" { BAD } else { HEADING };
+            ui.label(caps(ui, title, 22.0).color(colour));
             ui.with_layout(right_side(), |ui| {
                 let Some(c) = craft.filter(|_| selling.is_none()) else {
                     return;
@@ -423,7 +428,7 @@ fn right(
                         range(ui, icons, a, c, 20.0);
                     });
                     ui.with_layout(right_side(), |ui| {
-                        let colour = if c.losing < 0.5 { MUTED } else { BAD };
+                        let colour = if c.long_shot.is_some() { BAD } else { MUTED };
                         ui.label(caps(ui, &losing(c.losing), 13.0).color(colour))
                             .on_hover_text(
                                 "How often you end up with less than by selling it as it is",
@@ -451,7 +456,11 @@ fn right(
             ui.label("Nothing can be used on this item within what you want to spend.");
             return;
         };
-        // Before the first step: after it is too late.
+        // Both before the first step: after it is too late.
+        if let Some(gamble) = &c.long_shot {
+            ui.label(RichText::new(gamble).color(BAD));
+            ui.add_space(4.0);
+        }
         if let Some(risk) = &c.risk {
             ui.label(RichText::new(risk).color(BAD));
             ui.add_space(4.0);
@@ -652,10 +661,11 @@ fn others(
     for i in rest {
         let c = &answer.crafts[i];
         let response = craft_row(ui, &c.name, &c.uses, icons, |ui, icons| {
+            let colour = if c.long_shot.is_some() { BAD } else { MUTED };
             ui.add_sized(
                 vec2(92.0, 20.0),
                 egui::Label::new(
-                    caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0).color(MUTED),
+                    caps(ui, &format!("loses {}", words::in_ten(c.losing)), 13.0).color(colour),
                 ),
             );
             range(ui, icons, a, c, 15.0);
@@ -668,7 +678,7 @@ fn others(
             ui.label(caps(ui, "costs", 13.0).color(MUTED));
         });
         let mut hover = c.uses.join("\n");
-        if let Some(risk) = &c.risk {
+        for risk in [&c.long_shot, &c.risk].into_iter().flatten() {
             hover += &format!("\n\n{risk}");
         }
         if response.on_hover_text(hover).clicked() {
@@ -737,10 +747,26 @@ pub(super) fn craft_row(
             picture(ui, &Picture::Item(name.clone()), at.shrink(3.0), icons);
         }
     };
-    if ui.available_width() < TWO_LINES {
+    // Measured, not guessed from the width of the window or the letters in the
+    // name: with three pictures before it "Greater Exalted Orb with two omens"
+    // had a third of the room the same name has with one, and ran four lines
+    // down, over what is under its row (Ches, 2026-12-31).
+    const SMALL: f32 = 30.0;
+    let wide = egui::WidgetText::from(caps(ui, name, 15.0))
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x;
+    let gap = ui.spacing().item_spacing.x;
+    // 16 for the row's own edges.
+    let beside = uses.len() as f32 * (SMALL + gap) + wide + gap + NUMBERS + 16.0;
+    if ui.available_width() < beside {
         // The name has a line of its own: what the numbers leave of a narrow
-        // one is a word wide, and "Greater Chaos Orb with an omen, several
-        // times" ran nine lines down, out of its row.
+        // one is a word wide.
         way_row(ui, name, 62.0, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -752,14 +778,12 @@ pub(super) fn craft_row(
             });
         })
     } else {
-        // Room for a long name in two lines beside the numbers.
-        let tall = if name.len() > 40 { 52.0 } else { 40.0 };
-        way_row(ui, name, tall, |ui| {
-            pictures(ui, icons, 30.0);
+        way_row(ui, name, 40.0, |ui| {
+            pictures(ui, icons, SMALL);
             ui.with_layout(right_side(), |ui| {
                 numbers(ui, icons);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(named(ui).wrap());
+                    ui.add(named(ui).truncate());
                 });
             });
         })

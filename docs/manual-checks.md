@@ -998,6 +998,10 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
       this" only for a craft whose range starts above 0, else to sell ("Not
       sure" when one might pay); prices nobody searched for say "a guess".
       Not automated: needs live prices.
+- [ ] In the overlay: with "What should I do?" open, a craft that loses money
+      6 times in 10 or more is headed "Long shot" in red, not "Do this", with
+      a red line on what its average rests on; its row under "Other ways" has
+      the odds in red. Not automated: needs live prices.
 - [ ] In the overlay: with "What should I do?" open, a ring with minion
       modifiers, or one from the Genesis Tree: "Sells now for about" agrees
       with a price check, and the first results it looks up are ones a person

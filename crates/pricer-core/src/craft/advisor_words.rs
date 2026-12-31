@@ -451,6 +451,17 @@ fn kind(line: &str) -> String {
     format!("{lead}{named}")
 }
 
+/// The least and the greatest number in a modifier's line of ranges:
+/// "+(100-119) to maximum Life" is 100 to 119.
+fn numbers(line: &str) -> Option<(f64, f64)> {
+    line.split(|c: char| !c.is_ascii_digit() && c != '.')
+        .filter_map(|n| n.parse::<f64>().ok())
+        .fold(None, |had, n| {
+            let (low, high) = had.unwrap_or((n, n));
+            Some((low.min(n), high.max(n)))
+        })
+}
+
 /// The modifiers `after` has that `before` doesn't, by place in `after`.
 fn new_mods<'a>(before: &CraftItem, after: &'a CraftItem) -> Vec<&'a ItemMod> {
     let mut old: Vec<Option<&str>> = before.mods.iter().map(|m| m.id.as_deref()).collect();
@@ -465,6 +476,54 @@ fn new_mods<'a>(before: &CraftItem, after: &'a CraftItem) -> Vec<&'a ItemMod> {
             at.is_none()
         })
         .collect()
+}
+
+/// Whether a craft that ends worse off this often (0 to 1) is a long shot, and
+/// not something to tell anyone to do outright. The one place that decides it.
+///
+/// Ches was told "Do this" for a ring that lost its price 8 times in 10, for
+/// the few jackpots made up the average (2026-12-31: "clearly state when it's a
+/// huge gamble"). It starts where [`in_ten`] says "6 in 10": at "5 in 10" the
+/// words "usually loses" would be contradicted by the number beside them.
+pub fn long_shot(losing: f64) -> bool {
+    losing >= 0.55
+}
+
+/// What is said before the first step of a [`long_shot`]: how often it loses,
+/// and the one result its average rests on. `profit` is that average. `say`
+/// writes a sum as prices are shown.
+pub fn long_shot_line(
+    losing: f64,
+    profit: f64,
+    results: &[Outcome],
+    say: &dyn Fn(f64) -> String,
+) -> String {
+    let lose = match in_times(losing).as_str() {
+        "always" => "A long shot: every try we played out lost money.".to_owned(),
+        often => format!("A long shot: you lose money {often}."),
+    };
+    // Without a profit there is nothing a lucky result makes up for.
+    let best = results
+        .iter()
+        .filter(|o| o.gain && profit > 0.0)
+        .max_by(|a, b| a.worth.total_cmp(&b.worth));
+    let Some(best) = best else { return lose };
+    let what = if best.kinds.is_empty() {
+        "something".to_owned()
+    } else {
+        best.kinds.join(" or ")
+    };
+    // The jackpot's price is what everything hangs on: a guess is called one.
+    let worth = if best.sure {
+        "worth about"
+    } else {
+        "worth, by a guess, about"
+    };
+    let often = in_times(best.share);
+    format!(
+        "{lose} The average looks good only because {often} you get {what}, {worth} {}.",
+        say(best.worth)
+    )
 }
 
 /// What a craft can take away from the item: modifiers worth having.
@@ -595,14 +654,25 @@ pub fn outcomes(
         ids.sort();
         by_result.entry(ids).or_default().push(r);
     }
+    /// One kind of modifier in a group.
+    #[derive(Default)]
+    struct Seen {
+        /// How many runs it came up in, and what those sell for together.
+        runs: usize,
+        sells: f64,
+        /// How much buyers want it, by the price check's ratings.
+        rating: f64,
+        /// The kinds the item lost for it.
+        without: BTreeSet<String>,
+        /// The least and greatest number it came up with, over all its tiers.
+        rolls: Option<(f64, f64)>,
+    }
     struct Group<'a> {
         runs: usize,
         worth: f64,
         /// How many of the runs a search says the price of.
         sure: usize,
-        /// The kinds seen: how much each is worth times how often, and the
-        /// kinds the item lost for it.
-        kinds: HashMap<String, (f64, BTreeSet<String>)>,
+        kinds: HashMap<String, Seen>,
         landed: Vec<(&'a Run, usize)>,
     }
     let mut groups: HashMap<(bool, bool), Group> = HashMap::new();
@@ -631,17 +701,25 @@ pub fn outcomes(
                 || m.lines.clone(),
                 |def| orbs::range_lines(def, &kit.descriptions),
             );
-            (bench.worth(m) >= quick::FLOOR).then(|| lines.first().map(|l| kind(l)))?
+            (bench.worth(m) >= quick::FLOOR)
+                .then(|| lines.first().map(|l| (kind(l), numbers(l))))?
         };
         let lost: Vec<String> = new_mods(&same[0].after, &session.item)
             .into_iter()
             .filter_map(named)
+            .map(|(kind, _)| kind)
             .collect();
         for m in new_mods(&session.item, &same[0].after) {
-            if let Some(kind) = named(m) {
-                let (much, without) = g.kinds.entry(kind).or_default();
-                *much += bench.worth(m) * n;
-                without.extend(lost.iter().cloned());
+            if let Some((kind, rolled)) = named(m) {
+                let seen = g.kinds.entry(kind).or_default();
+                seen.runs += same.len();
+                seen.sells += sells;
+                seen.rating = seen.rating.max(bench.worth(m));
+                seen.without.extend(lost.iter().cloned());
+                if let Some((low, high)) = rolled {
+                    let had = seen.rolls.unwrap_or((low, high));
+                    seen.rolls = Some((had.0.min(low), had.1.max(high)));
+                }
             }
         }
         g.landed.push((same[0], same.len()));
@@ -654,36 +732,88 @@ pub fn outcomes(
         .filter(|((_, gain), _)| *gain)
         .flat_map(|(_, g)| g.kinds.keys().cloned())
         .collect();
+    // Two results can be about one modifier by its tier too, a poor one to go
+    // on with and a great one to sell: Ches's ring had "Life" twice, at 91 and
+    // at 480 divines (2026-12-31). Its numbers then tell which is which, as
+    // they do in the game; not when two results share some, for they would not.
+    let rolls: HashMap<((bool, bool), String), (f64, f64)> = groups
+        .iter()
+        .flat_map(|(key, g)| g.kinds.iter().map(move |(kind, seen)| (*key, kind, seen)))
+        .filter_map(|(key, kind, seen)| Some(((key, kind.clone()), seen.rolls?)))
+        .collect();
+    let told_apart = |key: (bool, bool), kind: &str| -> Option<String> {
+        let own = rolls.get(&(key, kind.to_owned())).copied();
+        let others: Vec<(f64, f64)> = rolls
+            .iter()
+            .filter(|((k, named), _)| *k != key && named == kind)
+            .map(|(_, r)| *r)
+            .collect();
+        let (low, high) = own?;
+        let apart = others.iter().all(|o| low > o.1 || high < o.0);
+        (apart && !others.is_empty()).then(|| {
+            if low < high {
+                format!("{kind} ({low} to {high})")
+            } else {
+                format!("{kind} ({low})")
+            }
+        })
+    };
     let mut out: Vec<Outcome> = groups
         .into_iter()
         .map(|((keep_going, gain), mut g)| {
             g.landed
                 .sort_by(|a, b| b.1.cmp(&a.1).then(b.0.score.total_cmp(&a.0.score)));
-            let mut kinds: Vec<(String, f64)> = g
-                .kinds
+            // Each with whether its name alone would say nothing here.
+            let mut kinds: Vec<(String, Seen, bool)> = std::mem::take(&mut g.kinds)
                 .into_iter()
-                .map(|(kind, (much, without))| {
-                    let without: Vec<String> = without.into_iter().collect();
-                    let both = !gain && !without.is_empty() && good_news.contains(&kind);
-                    let gone = without.join(" or ");
-                    (
-                        if both {
-                            format!("{kind} (without {gone})")
-                        } else {
-                            kind
-                        },
-                        much,
-                    )
+                .map(|(kind, seen)| {
+                    let also_good = !gain && good_news.contains(&kind);
+                    if also_good && !seen.without.is_empty() {
+                        let gone: Vec<&str> = seen.without.iter().map(String::as_str).collect();
+                        let named = format!("{kind} (without {})", gone.join(" or "));
+                        return (named, seen, false);
+                    }
+                    match told_apart((keep_going, gain), &kind) {
+                        Some(numbered) => (numbered, seen, false),
+                        None => (kind, seen, also_good),
+                    }
                 })
                 .collect();
-            kinds.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            // "Energy Shield" stood under both the good news and the bad of an
+            // amulet that got two modifiers at once (Ches, 2026-12-31): what
+            // came with it made the difference, so that is what is named, if
+            // there is anything.
+            if kinds.iter().any(|(_, _, vague)| !vague) {
+                kinds.retain(|(_, _, vague)| !vague);
+            }
+            // Named are those that make up most of what the group is worth: by
+            // price alone, three that hardly ever come up would be all of it.
+            // Then the dearest of them first, for at the Well of Souls the
+            // player is told to take the first one seen. The ratings alone put
+            // "Attack Damage while on Low Life" there, on a minion ring,
+            // because it came up the most (Ches, 2026-12-31); they only settle
+            // what the prices leave even.
+            let each = |s: &Seen| s.sells / s.runs.max(1) as f64;
+            kinds.sort_by(|(a, x, _), (b, y, _)| {
+                (y.sells, y.rating * y.runs as f64)
+                    .partial_cmp(&(x.sells, x.rating * x.runs as f64))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.cmp(b))
+            });
+            kinds.truncate(NAMED);
+            kinds.sort_by(|(a, x, _), (b, y, _)| {
+                (each(y), y.rating)
+                    .partial_cmp(&(each(x), x.rating))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.cmp(b))
+            });
             Outcome {
                 keep_going,
                 gain,
                 share: g.runs as f64 / all,
                 worth: g.worth / g.runs as f64,
                 sure: g.sure * 2 > g.runs,
-                kinds: kinds.into_iter().take(NAMED).map(|(k, _)| k).collect(),
+                kinds: kinds.into_iter().map(|(k, ..)| k).collect(),
                 landed: g
                     .landed
                     .into_iter()
@@ -886,6 +1016,108 @@ mod tests {
             wanted(&results).as_deref(),
             Some("Life, Spirit, Cold Resistance")
         );
+    }
+
+    /// Ches's ring (2026-12-31): "Do this", for a craft that lost money 8 times
+    /// in 10 and lived off one result.
+    #[test]
+    fn a_craft_that_usually_loses_is_called_a_long_shot() {
+        // What the words say beside it and this never disagree.
+        for (losing, is) in [(0.1, false), (0.54, false), (0.55, true), (0.8, true)] {
+            assert_eq!(long_shot(losing), is, "{losing}: {}", in_ten(losing));
+        }
+        let result = |gain, worth, sure| Outcome {
+            keep_going: false,
+            gain,
+            share: 0.1,
+            worth,
+            sure,
+            kinds: vec!["Life (100 to 119)".into()],
+            landed: Vec::new(),
+        };
+        let say = |x: f64| format!("{x:.0} div");
+        // The dearest good result; never a dearer one that isn't a gain.
+        let mut all = [
+            result(true, 91.0, true),
+            result(true, 480.0, true),
+            result(false, 900.0, true),
+        ];
+        assert_eq!(
+            long_shot_line(0.8, 24.5, &all, &say),
+            "A long shot: you lose money 8 times in 10. The average looks good only because \
+             1 time in 10 you get Life (100 to 119), worth about 480 div."
+        );
+        all[1].sure = false;
+        assert!(long_shot_line(0.8, 24.5, &all, &say).contains("by a guess, about 480 div"));
+        // It loses on average as well: no jackpot is spoken of.
+        assert_eq!(
+            long_shot_line(0.9, -3.0, &all, &say),
+            "A long shot: you lose money 9 times in 10."
+        );
+    }
+
+    /// The same ring's list said "Life" twice, worth 91 and 480 divines: a poor
+    /// tier to go on with and a great one to sell, and no way to tell which.
+    #[test]
+    fn two_good_results_of_one_modifier_are_told_by_their_numbers() {
+        let base = with::kit(&[("Life1", 100)]);
+        let (mut data, coe) = (base.data.clone(), base.coe.clone());
+        let mut high = data.mods.iter().find(|m| m.id == "Life1").unwrap().clone();
+        high.id = "Life2".into();
+        (high.stats[0].min, high.stats[0].max) = (100, 119);
+        data.mods.push(high);
+        let kit = Kit::new(data, coe);
+        let s = with::session(&kit, Rarity::Rare, &["Regen1"]);
+        let costs = with::costs(&[("Exalted Orb", 1.0)]);
+        let market = with::market();
+        let a = with::ask(&kit, &s, &costs, &market, 5.0).crafts[0].clone();
+        let pool = kit.pool(&s.base);
+        let bench = Bench::new(&kit, &s, &pool);
+        let run = |ids: &[&str], went_on| {
+            let mut r = a.runs[0].clone();
+            r.after = s.item.clone();
+            for id in ids {
+                r.after.add(kit.find(id).unwrap(), &[], &kit.descriptions);
+            }
+            r.look = bench.look(&r.after);
+            (r.went_on, r.spent) = (went_on, 0.0);
+            r
+        };
+        let named = |runs: Vec<Run>, now: f64| -> Vec<Vec<String>> {
+            let told = Advice { runs, ..a.clone() };
+            outcomes(&told, &s, &bench, &kit, &market, now)
+                .into_iter()
+                .map(|o| o.kinds)
+                .collect()
+        };
+        let two = vec![run(&["Life1"], true), run(&["Life2"], false)];
+        let told = named(two, -1.0);
+        assert_eq!(told, [["Life (10 to 20)"], ["Life (100 to 119)"]]);
+        // Nothing to tell it from.
+        assert_eq!(named(vec![run(&["Life2"], false)], -1.0), [["Life"]]);
+        // The same tier in both: its numbers would tell nothing.
+        let same = vec![run(&["Life2", "Chaos1"], true), run(&["Life2"], false)];
+        let told = named(same, -1.0);
+        assert!(told[0].contains(&"Life".to_owned()), "{told:?}");
+        assert_eq!(told[1], ["Life"]);
+
+        // "Pick the first of these you see": the one that sells for more, not
+        // the one that comes up the most (the minion ring of the same day).
+        let often = || run(&["Chaos1"], false);
+        let mixed = vec![often(), often(), often(), run(&["Life1"], false)];
+        assert_eq!(named(mixed, -1.0), [["Life", "Chaos Resistance"]]);
+
+        // Two modifiers at once, one of them the same in the good news and the
+        // bad (Ches's amulet, 2026-12-31): the bad news names only the other.
+        // (The made-up kit rates the first tier of a kind the best.)
+        let good = run(&["Life1", "Chaos1"], false);
+        let bad = run(&["Life2", "Chaos1"], false);
+        let sells = |r: &Run| market.curve().of(&r.look);
+        assert!(sells(&good) > sells(&bad));
+        let now = (sells(&good) + sells(&bad)) / 2.0;
+        let told = named(vec![good, bad], now);
+        assert!(told[0].contains(&"Chaos Resistance".to_owned()));
+        assert_eq!(told[1], ["Life (100 to 119)"], "{told:?}");
     }
 
     /// The step said "Leave this boots" and "The boots is done".

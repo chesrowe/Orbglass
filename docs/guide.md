@@ -1036,6 +1036,12 @@ that is done it says "Checking prices". If a craft might pay but no search
 shows it, it says "Not sure" and to sell; the craft is still there under
 "Other ways", headed "Not shown to pay" when you open it.
 
+A craft that loses money 6 times in 10 or more is headed "Long shot" in red
+instead of "Do this", even when it pays on average. A line above its steps says
+how often you lose, and which lucky result the average rests on. Under "Other
+ways" such crafts have their odds in red. When two good results are about the
+same modifier, their numbers tell them apart: "Life (100 to 119)".
+
 Each craft shows a range, such as "+12 to +95". The first number counts only
 prices really found, with some taken off: 60% of what a search found for items
 with everything it was for, 45% for those with one modifier a tier lower, and
