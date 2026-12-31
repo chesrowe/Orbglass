@@ -164,21 +164,52 @@ impl Estimate {
 /// listed lately, counts for most. (How alike it is to the item, its
 /// [`crate::versus::Versus::likeness`], multiplies this in [`estimate`].)
 pub fn weight(l: &Listing) -> f64 {
-    let seller = match (l.instant, l.seller) {
+    reach(l) * freshness(l)
+}
+
+/// How much a listing says that the item is worth no more than its price.
+///
+/// Its age takes nothing off here, unlike in [`weight`]: anyone could have
+/// bought it all that time, and nobody did, so if anything the price is lower
+/// still. (Ches, 2026-12-31: a belt was "worth 1 div" with two much like it
+/// unsold at 7 ex for 13 days and at a chaos for 2, each counting for less
+/// the longer it hadn't sold.) Not so for one with worse rolls, which may be
+/// unsold for its rolls, nor in person, where an old listing may only have a
+/// seller who no longer answers.
+fn weight_as_ceiling(l: &Listing) -> f64 {
+    use crate::versus::Verdict;
+    let worse = l
+        .versus
+        .as_ref()
+        .is_some_and(|v| v.verdict == Some(Verdict::Worse));
+    if l.instant && !worse {
+        reach(l)
+    } else {
+        weight(l)
+    }
+}
+
+/// How surely a buyer gets the item from this seller.
+fn reach(l: &Listing) -> f64 {
+    match (l.instant, l.seller) {
         (true, _) => 1.0,
         (false, Seller::Online) => 0.8,
         (false, Seller::Afk) => 0.5,
         (false, Seller::Offline) => 0.3,
-    };
-    let age = match l.age.map(|a| a.as_secs()) {
+    }
+}
+
+/// How much a listing's age leaves of what it says: a price nobody has paid
+/// for weeks is likely too high.
+fn freshness(l: &Listing) -> f64 {
+    match l.age.map(|a| a.as_secs()) {
         None => 0.7,
         Some(s) if s <= DAY => 1.0,
         Some(s) if s <= 3 * DAY => 0.85,
         Some(s) if s <= 7 * DAY => 0.7,
         Some(s) if s <= 14 * DAY => 0.55,
         Some(_) => 0.4,
-    };
-    seller * age
+    }
 }
 
 /// Marks the listings that don't count (`left_out`) and estimates from the
@@ -271,7 +302,16 @@ pub fn estimate(
         .iter()
         .map(|&i| listings[i].versus.as_ref().map_or(1.0, |v| v.likeness()))
         .collect();
-    let counts: Vec<f64> = weights.iter().zip(&likeness).map(|(w, l)| w * l).collect();
+    // Each listing says two things: "worth this much", which counts for less
+    // the longer nobody paid it, and "worth no more than this", which doesn't.
+    let counts: Vec<Counts> = counted
+        .iter()
+        .zip(weights.iter().zip(&likeness))
+        .map(|(&i, (w, like))| Counts {
+            at_least: w * like,
+            at_most: weight_as_ceiling(&listings[i]) * like,
+        })
+        .collect();
     let median = weighted_quantile(&values, &counts, 0.5);
     let fair = cap.map_or(median, |c| median.min(c));
     let fast = weighted_quantile(&values, &counts, FAST).min(fair);
@@ -352,13 +392,25 @@ fn settled(l: &Listing) -> bool {
     l.age.is_some_and(|a| a.as_secs() >= FRESH)
 }
 
-/// The first of sorted `values` at which the weights reach `q` of their sum.
-fn weighted_quantile(values: &[f64], weights: &[f64], q: f64) -> f64 {
-    let enough = weights.iter().sum::<f64>() * q;
-    let mut sum = 0.0;
-    for (v, w) in values.iter().zip(weights) {
-        sum += w;
-        if sum >= enough - 1e-9 {
+/// What a listing counts for, beside a price being judged.
+#[derive(Clone, Copy)]
+struct Counts {
+    /// That the item is worth more than a price below this listing's.
+    at_least: f64,
+    /// That it is worth no more than a price at or above this listing's.
+    at_most: f64,
+}
+
+/// The first of sorted `values` with `q` of the weight at or under it, each
+/// listing counting by the side of the price it is on. With both of a
+/// listing's counts the same, the plain weighted quantile.
+fn weighted_quantile(values: &[f64], counts: &[Counts], q: f64) -> f64 {
+    let mut above: f64 = counts.iter().map(|c| c.at_least).sum();
+    let mut under = 0.0;
+    for (v, c) in values.iter().zip(counts) {
+        above -= c.at_least;
+        under += c.at_most;
+        if under >= (under + above) * q - 1e-9 {
             return *v;
         }
     }
@@ -854,6 +906,66 @@ mod tests {
         }
     }
 
+    /// Instant buyouts at these prices, up for so many days, whose rolls
+    /// against the item's are `verdict`; those under a divine have one 5%
+    /// off the item's, the rest the item's own.
+    fn up_for_days(offers: &[(f64, u64, crate::versus::Verdict)]) -> Estimate {
+        let prices: Vec<f64> = offers.iter().map(|o| o.0).collect();
+        let mut s = summary(&ex(&prices), SearchFacts::default());
+        for (l, &(price, days, verdict)) in s.listings.iter_mut().zip(offers) {
+            l.age = Some(std::time::Duration::from_secs(days * DAY));
+            l.versus = Some(crate::versus::Versus {
+                verdict: Some(verdict),
+                stats: vec![crate::versus::StatVersus {
+                    text: "Minions have #% increased maximum Life".to_owned(),
+                    ours: 100.0,
+                    theirs: Some(if price < 400.0 { 95.0 } else { 100.0 }),
+                    higher_is_better: true,
+                }],
+            });
+        }
+        estimate_all(&mut s, SearchFacts::default())
+    }
+
+    /// As Ches saw it (2026-12-31): a belt "worth 1 div" with one much like
+    /// it unsold at 7 ex for 13 days and one at a chaos (19.4 ex) for 2. Their
+    /// age made them count for less, as if they had been too dear to sell.
+    #[test]
+    fn a_cheap_listing_nobody_took_for_days_counts_in_full() {
+        use crate::versus::Verdict::Mixed;
+        let e = up_for_days(&[
+            (7.0, 13, Mixed),
+            (19.4, 2, Mixed),
+            (400.0, 4, Mixed),
+            (8000.0, 5, Mixed),
+        ]);
+        assert_eq!(e.fair.to_string(), "19.4 ex");
+        assert_eq!(e.fast.to_string(), "7 ex");
+        assert_eq!(e.confidence, Confidence::Low);
+    }
+
+    /// The other way round, a good item isn't dragged down: a cheap listing
+    /// with worse rolls is unsold for its rolls, and one cheap one among
+    /// several dearer is outvoted, however long it has been up.
+    #[test]
+    fn an_old_cheap_listing_does_not_settle_the_price_alone() {
+        use crate::versus::Verdict::{Mixed, Worse};
+        let worse = up_for_days(&[
+            (7.0, 13, Worse),
+            (19.4, 5, Worse),
+            (400.0, 4, Mixed),
+            (440.0, 2, Mixed),
+        ]);
+        assert_eq!(worse.fair.to_string(), "1 div");
+        let alone = up_for_days(&[
+            (7.0, 13, Mixed),
+            (400.0, 4, Mixed),
+            (440.0, 2, Mixed),
+            (480.0, 1, Mixed),
+        ]);
+        assert_eq!(alone.fair.to_string(), "1 div");
+    }
+
     #[test]
     fn spread_and_search_facts_lower_confidence() {
         let wide = summary(
@@ -1018,6 +1130,17 @@ mod tests {
 
     #[test]
     fn helpers() {
+        // Both of a listing's counts the same: a plain weighted quantile.
+        let weighted_quantile = |values: &[f64], weights: &[f64], q: f64| {
+            let counts: Vec<Counts> = weights
+                .iter()
+                .map(|&w| Counts {
+                    at_least: w,
+                    at_most: w,
+                })
+                .collect();
+            weighted_quantile(values, &counts, q)
+        };
         let even = [1.0, 1.0, 1.0];
         assert_eq!(weighted_quantile(&[1.0, 2.0, 3.0], &even, 0.5), 2.0);
         assert_eq!(
