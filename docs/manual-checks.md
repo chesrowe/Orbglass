@@ -1005,7 +1005,8 @@ cargo run --release -p pricer-app -- check --file currency.txt --file unique.txt
 - [ ] In the overlay: with "What should I do?" open, a ring with minion
       modifiers, or one from the Genesis Tree: "Sells now for about" agrees
       with a price check, and the first results it looks up are ones a person
-      would want too. Not automated: needs live prices.
+      would want too. The same with an amulet that has 2 or 3 levels of a kind
+      of skill. Not automated: needs live prices.
 - [ ] (Harness, `craft_making`, needs the game's files) "Make an item": an
       item price checked with the tab on screen is the one to make; the
       cheapest way shows as steps beside what buying one costs; copied again
