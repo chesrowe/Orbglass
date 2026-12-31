@@ -9,6 +9,12 @@
 //! The same 236 rings are then 6.2 times off, and in the right order far more
 //! often (rank correlation 0.80 for 0.60).
 //!
+//! Amulets came next, 690 of them the same way (2026-12-31): 372 the app had
+//! seen go from 9.5 times off to 5.4, and their rank correlation from 0.32 to
+//! 0.57. What they are paid for is levels of skills above all: an amulet with 3
+//! levels of melee skills that Ches, one orb later, sold for 13 Divine Orbs was
+//! 7 Exalted Orbs by the ratings, and 319 by a trade search.
+//!
 //! What was tried, and what it came to:
 //!
 //! - **By the square of the rating, not the rating.** A top tier is paid for,
@@ -76,10 +82,12 @@ impl PaidFor {
     /// The table for a trade category, if one was learned.
     pub fn of(category: &str) -> Option<&'static PaidFor> {
         static ALL: LazyLock<Vec<PaidFor>> = LazyLock::new(|| {
-            vec![
-                serde_json::from_str(include_str!("../../../../data/prices/accessory.ring.json"))
-                    .expect("a test reads it"),
+            [
+                include_str!("../../../../data/prices/accessory.ring.json"),
+                include_str!("../../../../data/prices/accessory.amulet.json"),
             ]
+            .map(|table| serde_json::from_str(table).expect("a test reads them"))
+            .into()
         });
         ALL.iter().find(|p| p.category == category)
     }
@@ -124,6 +132,20 @@ mod tests {
         assert!(PaidFor::of("weapon.dagger").is_none(), "not learned yet");
     }
 
+    #[test]
+    fn the_amulets_table_is_sane() {
+        let amulets = PaidFor::of("accessory.amulet").unwrap();
+        assert!(amulets.kinds.len() > 30);
+        for (kind, adds) in &amulets.kinds {
+            assert!((0.0..12.0).contains(adds), "{kind}: {adds}");
+        }
+        // 3 levels of a kind of skill (rated 10) are what one is bought for: far
+        // more than the best life, or accuracy, which anyone passes over.
+        let levels = amulets.adds("Suffix IncreaseSocketedGemLevel", 10.0);
+        assert!(levels > 2.0 * amulets.adds("Prefix IncreasedLife", 6.5));
+        assert!(levels > 5.0 * amulets.adds("Prefix IncreasedAccuracy", 3.0));
+    }
+
     /// One listing to learn from.
     struct Seen {
         seller: String,
@@ -140,10 +162,16 @@ mod tests {
     const HOLD: f64 = 0.83;
     /// What a kind adds before anything is seen of it.
     const USUAL: f64 = 0.6;
-    /// The most one modifier may add at the best tier seen: a few odd sellers
-    /// of a rare kind must not make every craft that can hit it look like a
-    /// fortune. It cost next to nothing on the rings held back.
+    /// The most one modifier may add at the best tier seen, unless its kind was
+    /// met [`WELL_KNOWN`] times: a few odd sellers of a rare kind must not make
+    /// every craft that can hit it look like a fortune. It cost next to nothing
+    /// on the rings held back.
     const MOST: f64 = 1.5;
+    /// From here on it isn't a few odd sellers any more. Levels of skills, on
+    /// nearly half of the amulets, are worth far more than [`MOST`] to a
+    /// buyer: held to it, amulets of unseen sellers were 6.2 times off, for 5.4
+    /// (and 5.4 for 4.8 within the sample; rings the same either way).
+    const WELL_KNOWN: usize = 60;
 
     /// Least squares, each kind held to [`USUAL`] and never below nothing, one
     /// kind at a time until it settles.
@@ -200,7 +228,11 @@ mod tests {
             start,
             other: USUAL,
             kinds: kinds
-                .map(|(k, adds)| (k.to_string(), adds.min(MOST / often[k].1)))
+                .map(|(k, adds)| {
+                    let (n, best) = often[k];
+                    let most = if n < WELL_KNOWN { MOST / best } else { adds };
+                    (k.to_string(), adds.min(most))
+                })
                 .collect(),
             ..PaidFor::default()
         }

@@ -1691,6 +1691,45 @@ async fn a_refused_sign_in_leaves_the_check_anonymous() {
     assert_eq!(who_asked(&sites).await, [true, false, false, false]);
 }
 
+/// The collector's fetches come minutes after their search: the sign-in had run
+/// out in between, and the whole collection ended on a 401 (2026-12-31).
+#[tokio::test]
+async fn a_later_fetch_takes_the_sign_in_of_then() {
+    let sites = Sites::new().await;
+    takes_up_to(&sites, 1000).await;
+    // The first sign-in is taken for the search alone, the third for nothing.
+    for ended in ["Bearer at-1", "Bearer at-3"] {
+        Mock::given(method("GET"))
+            .and(header("authorization", ended))
+            .respond_with(ResponseTemplate::new(401))
+            .with_priority(1)
+            .mount(&sites.trade)
+            .await;
+    }
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pricer = sites
+        .pricer()
+        .with_league("Standard")
+        .with_sign_in_anywhere()
+        .with_sign_in(std::sync::Arc::new(move || {
+            let n = 1 + asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async move { Some(Bearer::new(&format!("at-{n}"))) })
+        }));
+    let request = serde_json::json!({ "query": {}, "sort": { "price": "asc" } });
+    let how = pricer_net::pricer::How::Kept;
+    let (found, _) = pricer
+        .search_as_player("Standard", &request, how)
+        .await
+        .unwrap();
+    // Another listing each time: one fetched is kept, and not asked for again.
+    let mut ids = found.result.chunks(1);
+    let mut next = || ids.next().unwrap();
+    pricer.fetch_as_player(&found.id, next()).await.unwrap();
+    // Refused though it is new: once more without it, as a search does.
+    pricer.fetch_as_player(&found.id, next()).await.unwrap();
+    assert_eq!(who_asked(&sites).await, [true, true, true, false]);
+}
+
 /// An agent's searches (`trade-search`) go as the player's checks do (Ches,
 /// 2026-12-30), and like them never signed in to a stand-in.
 #[tokio::test]

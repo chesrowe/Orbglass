@@ -567,6 +567,27 @@ impl Pricer {
         }
     }
 
+    /// Fetches listings [`Self::search_as_player`] found a while ago, with the
+    /// sign-in of now. A sign-in lasts 10 hours: the one a search went with ran
+    /// out before its last fetch, minutes later, and the backtest's collector
+    /// ended there on a 401 (2026-12-31). One refused all the same is left out,
+    /// once, as a search leaves it out.
+    pub async fn fetch_as_player(
+        &self,
+        search_id: &str,
+        ids: &[String],
+    ) -> Result<Vec<FetchResult>, NetError> {
+        let bearer = self.player_bearer().await;
+        let fetched = self.trade.fetch_signed_in(search_id, ids, bearer.as_ref());
+        match (fetched.await, bearer) {
+            (Err(NetError::Status { status: 401, .. }), Some(bearer)) => {
+                self.sign_in_refused(&bearer);
+                self.trade.fetch_signed_in(search_id, ids, None).await
+            }
+            (fetched, _) => fetched,
+        }
+    }
+
     async fn search_how(
         &self,
         league: &str,

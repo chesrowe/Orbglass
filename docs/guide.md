@@ -1068,8 +1068,10 @@ modifiers go with a high price, minion ones and combined resistances among
 them, and which hardly matter, such as Life Regeneration. On rings of sellers
 it had never seen that brought the guess from 9 times off to 6 on average, so it
 says better which of two rings is the dearer one than what either sells for.
-Other kinds of item go by general ratings of each modifier until their turn
-comes.
+For amulets it is the same with 690 of those (2026-12-31): levels of skills and
+Spirit go with a high price, Accuracy and increased Armour hardly matter, and
+the guess went from 9 times off to 5. Other kinds of item go by general ratings
+of each modifier until their turn comes.
 
 An item with no modifiers yet is worth its own
 search's price, as a base to craft on; that says nothing of what a crafted

@@ -196,15 +196,14 @@ pub fn collect(
                 let request = request(category, min, max, wanted.instant);
                 let request = serde_json::to_value(&request)?;
                 let search = || pricer.search_as_player(&league, &request, How::Kept);
-                let (found, bearer) = paced(trade, search).await?;
+                let (found, _) = paced(trade, search).await?;
                 tokio::time::sleep(PAUSE).await;
                 let ids = &found.result[..found.result.len().min(wanted.per_bracket)];
                 let mut got = 0;
                 for batch in ids.chunks(10) {
-                    let results = paced(trade, || {
-                        trade.fetch_signed_in(&found.id, batch, bearer.as_ref())
-                    })
-                    .await?;
+                    // Not with the search's sign-in: that was minutes ago, and
+                    // it may have run out since.
+                    let results = paced(trade, || pricer.fetch_as_player(&found.id, batch)).await?;
                     tokio::time::sleep(PAUSE).await;
                     for result in results {
                         if seen.insert(result.id.clone()) {
