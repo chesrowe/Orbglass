@@ -287,6 +287,7 @@ pub fn blank(base: &BaseDef, item_level: u32) -> CraftItem {
         added_sockets: 0,
         sockets: orbs::Sockets::default(),
         unique_lines: Vec::new(),
+        weapon: None,
         allowed: orbs::Allowed::of_base(&base.name),
     }
 }

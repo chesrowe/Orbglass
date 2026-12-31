@@ -238,6 +238,9 @@ pub struct CraftItem {
     /// The unique's own mods, as rolled (empty when Path of Building's
     /// list didn't have it).
     pub unique_lines: Vec<super::uniques::Rolled>,
+    /// A weapon without its modifiers, for its damage per second with others
+    /// ([`super::priced::Weapon`]); `None` for anything else.
+    pub weapon: Option<super::priced::Weapon>,
     /// How its implicit modifiers change the number of modifiers it holds
     /// (a rune's change is worked out from the sockets: [`Self::slots`]).
     pub allowed: Allowed,
@@ -803,6 +806,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         }
     }

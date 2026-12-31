@@ -326,6 +326,7 @@ fn bare(item: &ParsedItem, runes: Option<Vec<Option<String>>>) -> CraftItem {
         added_sockets: 0,
         sockets,
         unique_lines: Vec::new(),
+        weapon: None,
         allowed: Allowed::of_implicits(item, &base),
         base,
     }

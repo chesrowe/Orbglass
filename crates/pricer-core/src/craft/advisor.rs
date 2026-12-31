@@ -1998,6 +1998,7 @@ pub(super) mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         for id in mods {

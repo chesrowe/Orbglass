@@ -246,9 +246,13 @@ fn template(text: &str) -> (String, Vec<f64>) {
 }
 
 fn locals(mods: &[ParsedMod]) -> Locals {
+    locals_of(mods.iter().flat_map(|m| &m.lines).map(|l| l.text.as_str()))
+}
+
+fn locals_of<'a>(lines: impl Iterator<Item = &'a str>) -> Locals {
     let mut l = Locals::default();
-    for line in mods.iter().flat_map(|m| &m.lines) {
-        let (t, v) = template(&line.text);
+    for line in lines {
+        let (t, v) = template(line);
         let (t, sign) = match t.strip_suffix("% reduced Attack Speed") {
             Some(rest) => (format!("{rest}% increased Attack Speed"), -1.0),
             None => (t, 1.0),
@@ -392,10 +396,158 @@ fn restate_properties(out: &mut ParsedItem, found: &ParsedItem) {
     }
 }
 
+/// A weapon with the damage its prefixes and suffixes add taken off: its base,
+/// and what its runes give. What it does per second with other modifiers is
+/// worked out from here, for the price of what a craft would make of it.
+///
+/// Kept in thousandths, whole, since an item in the simulator is compared with
+/// others for being the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Weapon {
+    /// A physical hit's mean before increases and quality.
+    phys: i64,
+    phys_inc: i64,
+    /// The three elements' means together.
+    ele: i64,
+    speed: i64,
+    speed_inc: i64,
+    quality: i64,
+}
+
+const THOUSAND: f64 = 1000.0;
+
+/// What one modifier does to a weapon's damage per second.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Hits {
+    pub phys: f64,
+    pub phys_inc: f64,
+    pub ele: f64,
+    pub speed_inc: f64,
+}
+
+impl Hits {
+    fn of(l: &Locals) -> Hits {
+        let mean = |(min, max): (f64, f64)| (min + max) / 2.0;
+        Hits {
+            phys: mean(l.phys),
+            phys_inc: l.phys_inc,
+            ele: l.ele.iter().map(|e| mean(*e)).sum(),
+            speed_inc: l.speed_inc,
+        }
+    }
+
+    /// Of a modifier's lines.
+    pub fn of_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Hits {
+        Hits::of(&locals_of(lines))
+    }
+
+    fn and(self, o: Hits) -> Hits {
+        Hits {
+            phys: self.phys + o.phys,
+            phys_inc: self.phys_inc + o.phys_inc,
+            ele: self.ele + o.ele,
+            speed_inc: self.speed_inc + o.speed_inc,
+        }
+    }
+}
+
+impl Weapon {
+    /// The weapon a copy shows; `None` for what isn't one.
+    pub fn of(item: &ParsedItem) -> Option<Weapon> {
+        let p = &item.properties;
+        let aps = p.attacks_per_second.filter(|a| *a > 0.0)?;
+        let quality = f64::from(item.quality.as_ref().map_or(0, |q| q.value));
+        let mean = |min: u32, max: u32| f64::from(min + max) / 2.0;
+        let shown = p.physical_damage.map_or(0.0, |d| mean(d.min, d.max));
+        let shown_ele = p.elemental_damage.iter().map(|d| mean(d.min, d.max));
+        // Every modifier is in what is shown; the ones that stay whatever is
+        // crafted (its runes, its implicits) go back on.
+        let all = Hits::of(&locals(&item.mods));
+        let fixed = item
+            .mods
+            .iter()
+            .filter(|m| m.affix.is_none() || matches!(m.kind, ModKind::Implicit | ModKind::Rune));
+        let stays = Hits::of_lines(fixed.flat_map(|m| &m.lines).map(|l| l.text.as_str()));
+        let bare = again(shown, all.phys, all.phys_inc, stays.phys, 0.0, quality)
+            / (1.0 + quality / 100.0);
+        // At 20% quality, as the trade site and `query::weapon_dps` count it:
+        // whoever buys one that can still be changed brings it there.
+        let quality = if item.flags.finished() {
+            quality
+        } else {
+            quality.max(20.0)
+        };
+        let whole = |v: f64| (v * THOUSAND).round() as i64;
+        Some(Weapon {
+            phys: whole(bare),
+            phys_inc: whole(stays.phys_inc),
+            ele: whole((shown_ele.sum::<f64>() - all.ele + stays.ele).max(0.0)),
+            speed: whole(aps / (1.0 + all.speed_inc / 100.0)),
+            speed_inc: whole(stays.speed_inc),
+            quality: whole(quality),
+        })
+    }
+
+    /// Its physical and its elemental damage per second with these modifiers.
+    pub fn dps(&self, mods: impl Iterator<Item = Hits>) -> (f64, f64) {
+        let of = |v: i64| v as f64 / THOUSAND;
+        let own = Hits {
+            phys: of(self.phys),
+            phys_inc: of(self.phys_inc),
+            ele: of(self.ele),
+            speed_inc: of(self.speed_inc),
+        };
+        let all = mods.fold(own, Hits::and);
+        let more = |inc: f64| 1.0 + inc / 100.0;
+        let speed = of(self.speed) * more(all.speed_inc);
+        let phys = all.phys * more(all.phys_inc) * more(of(self.quality));
+        (phys * speed, all.ele * speed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::parse::parse;
+
+    /// Taken apart and put together again, a weapon does what the trade site's
+    /// rule says of the copy; and with a modifier less, what it did without.
+    #[test]
+    fn a_weapon_s_damage_is_told_from_its_modifiers() {
+        let mut weapons = 0;
+        let folder = format!("{}/../../fixtures/items", env!("CARGO_MANIFEST_DIR"));
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            let Some(item) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| parse(&t).ok())
+            else {
+                continue;
+            };
+            // A unique's "increased" lines can be global: only rares are
+            // crafted on.
+            if !matches!(item.rarity, item::Rarity::Magic | item::Rarity::Rare) {
+                continue;
+            }
+            let (Some(weapon), Some((phys, ele))) =
+                (Weapon::of(&item), crate::query::weapon_dps(&item))
+            else {
+                continue;
+            };
+            weapons += 1;
+            let own = item.mods.iter().filter(|m| {
+                m.affix.is_some() && !matches!(m.kind, ModKind::Implicit | ModKind::Rune)
+            });
+            let hits: Vec<Hits> = own
+                .map(|m| Hits::of_lines(m.lines.iter().map(|l| l.text.as_str())))
+                .collect();
+            let (p, e) = weapon.dps(hits.iter().copied());
+            assert!((p - phys).abs() < 2.0 + phys * 0.01, "{path:?}: {p} {phys}");
+            assert!((e - ele).abs() < 1.0 + ele * 0.01, "{path:?}: {e} {ele}");
+            assert!(weapon.dps(std::iter::empty()).0 <= p + 0.01, "{path:?}");
+        }
+        assert!(weapons >= 3, "{weapons}");
+    }
 
     fn fixture(name: &str) -> ParsedItem {
         let path = format!("{}/../../fixtures/items/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -446,6 +598,7 @@ mod tests {
             added_sockets: 0,
             sockets: super::super::item::sockets_of(found),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         }
     }
