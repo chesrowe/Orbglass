@@ -126,8 +126,10 @@ impl Sample {
 ///
 /// What's lost on the way: roll ranges (the site gives the tier's range
 /// per mod, not per line, and the parser needs neither) and tags. A hybrid
-/// mod's lines come as separate entries naming the same mod; consecutive
-/// lines of one mod are put back under one header.
+/// mod's lines come as separate entries naming the same mod, and are put back
+/// under one header. A line two mods add up to stands under the first of them;
+/// the crafting, which has the game's ranges, tells those apart first
+/// ([`crate::craft::listings::item`]).
 pub fn game_text(category: &str, item: &FetchedItem) -> Option<String> {
     let class = category::class_for(category)?;
     let rarity = item.rarity.as_deref().unwrap_or("Rare");
@@ -204,15 +206,22 @@ pub fn copy_text(class: Option<&str>, rarity: &str, item: &FetchedItem) -> Strin
         (ModGroup::Desecrated, &item.desecrated_mods),
         (ModGroup::Crafted, &item.crafted_mods),
     ] {
-        let mut last: Option<(String, Option<String>)> = None;
+        let mut told: Vec<(Identity, Vec<String>)> = Vec::new();
         for m in mods {
             let who = mod_identity(m);
-            // A hybrid's second line: same mod as the line before.
-            if who.0.is_empty() || last.as_ref() != Some(&who) {
-                section.push(header(group, &who));
+            let line = crate::trade::plain_text(m.text());
+            // A hybrid's second line, wherever it stands: the site orders lines
+            // by what they say, so a dagger's accuracy can come three lines
+            // after the damage it belongs to. Two headers made two modifiers of
+            // it, neither of which the game has.
+            match told.iter_mut().find(|t| !who.0.is_empty() && t.0 == who) {
+                Some((_, lines)) => lines.push(line),
+                None => told.push((who, vec![line])),
             }
-            section.push(crate::trade::plain_text(m.text()));
-            last = Some(who);
+        }
+        for (who, lines) in told {
+            section.push(header(group, &who));
+            section.extend(lines);
         }
     }
     push_section(&mut out, &mut section);
@@ -264,8 +273,11 @@ fn property_line(p: &crate::trade::Property) -> String {
     p.text()
 }
 
-/// The mod behind a line: its name and tier (`P8`), empty for a plain line.
-fn mod_identity(m: &ModText) -> (String, Option<String>) {
+/// A mod's name and tier (`P8`).
+type Identity = (String, Option<String>);
+
+/// The mod behind a line, empty for a plain line.
+fn mod_identity(m: &ModText) -> Identity {
     match m {
         ModText::Text(_) => (String::new(), None),
         ModText::Rich { mods, .. } => mods
@@ -278,7 +290,7 @@ fn mod_identity(m: &ModText) -> (String, Option<String>) {
 /// `{ Fractured Prefix Modifier "Name" (Tier: 3) }`. The site's tier is
 /// `P3` or `S3`; a mod without one (an essence's) is written without it,
 /// as the game does.
-fn header(group: ModGroup, (name, tier): &(String, Option<String>)) -> String {
+fn header(group: ModGroup, (name, tier): &Identity) -> String {
     let kind = match group {
         ModGroup::Fractured => "Fractured ",
         ModGroup::Desecrated => "Desecrated ",
