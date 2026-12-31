@@ -28,7 +28,7 @@
 
 use super::advisor::{Good, Look};
 use super::kit::Kit;
-use crate::trade::FetchedItem;
+use crate::trade::{FetchedItem, ModInfo, ModText};
 
 /// A rare on sale, as some search of the app's found it.
 #[derive(Debug, Clone)]
@@ -51,11 +51,133 @@ pub const MOST: usize = 100;
 /// By the same text a copy from the game is read from, so the two can't
 /// differ.
 pub fn item(listed: &Listed, kit: &Kit) -> Option<super::orbs::CraftItem> {
-    let text = crate::backtest::game_text(&listed.category, &listed.item)?;
+    let told = told_apart(&listed.item, kit);
+    let text = crate::backtest::game_text(&listed.category, &told)?;
     let parsed = crate::parse(&text).ok()?;
     super::item::from_parsed(&parsed, &kit.data, &kit.coe, &kit.descriptions)
         .ok()
         .map(|(item, _)| item)
+}
+
+/// The listing with a line of its own for each modifier.
+///
+/// The site adds up what two modifiers give the same stat: a dagger with both
+/// 80% increased Physical Damage and the hybrid of 24% and Accuracy shows
+/// "104%", naming both. Left so, one of them is read with a roll the game
+/// doesn't have and the other not at all; it was so for 4 in 10 helmets and 1 in
+/// 11 daggers. How the sum was made up can't be known, so each is taken to have
+/// rolled equally well, which is never far off: their ranges are narrow.
+fn told_apart(item: &FetchedItem, kit: &Kit) -> FetchedItem {
+    let mut item = item.clone();
+    let named = kit.data.bases.iter().filter(|b| b.name == item.base_type);
+    let ids = named.map(|b| kit.coe.mods_of(&b.id));
+    let Some(ids) = ids.into_iter().find(|ids| !ids.is_empty()) else {
+        return item;
+    };
+    for mods in [
+        &mut item.explicit_mods,
+        &mut item.fractured_mods,
+        &mut item.desecrated_mods,
+        &mut item.crafted_mods,
+    ] {
+        *mods = std::mem::take(mods)
+            .into_iter()
+            .flat_map(|m| parts(&m, ids, kit).unwrap_or_else(|| vec![m]))
+            .collect();
+    }
+    item
+}
+
+/// A line's words with a `#` for each number, and the numbers. A plus stays
+/// with the words, so that a line made of them again has it.
+fn template(line: &str) -> (String, Vec<f64>) {
+    let (mut words, mut at) = (String::new(), 0);
+    let numbers = crate::numbers::numbers(line);
+    for n in &numbers {
+        words += &line[at..n.start];
+        words += if line[n.start..].starts_with('+') {
+            "+#"
+        } else {
+            "#"
+        };
+        at = n.end;
+    }
+    words += &line[at..];
+    (words, numbers.iter().map(|n| n.value).collect())
+}
+
+/// A line several modifiers add up to, as one line of each. `None` for any
+/// other, and for a sum the game's ranges can't make (an older patch's).
+fn parts(m: &ModText, ids: &[(String, u32)], kit: &Kit) -> Option<Vec<ModText>> {
+    let ModText::Rich { description, mods } = m else {
+        return None;
+    };
+    if mods.len() < 2 {
+        return None;
+    }
+    let line = crate::trade::plain_text(description);
+    let (words, total) = template(&line);
+    if total.is_empty() || total.iter().any(|t| t.fract() != 0.0) {
+        return None;
+    }
+    // The least and the most each of them gives this very line.
+    let range = |info: &ModInfo| {
+        let side = match info.tier.as_deref()?.as_bytes().first()? {
+            b'P' => super::Affix::Prefix,
+            b'S' => super::Affix::Suffix,
+            _ => return None,
+        };
+        let defs = ids.iter().filter_map(|(id, _)| kit.find(id));
+        defs.filter(|d| d.affix == side && d.name == info.name)
+            .find_map(|d| {
+                let rolled = |of: fn(&super::StatRange) -> i64| {
+                    let values: Vec<i64> = d.stats.iter().map(of).collect();
+                    let lines = super::orbs::lines_of(d, &values, &kit.descriptions);
+                    let mut lines = lines.iter().map(|l| template(l));
+                    lines.find(|(w, _)| *w == words).map(|(_, n)| n)
+                };
+                Some((rolled(|s| s.min.min(s.max))?, rolled(|s| s.min.max(s.max))?))
+            })
+    };
+    let ranges = mods.iter().map(range).collect::<Option<Vec<_>>>()?;
+    // Each modifier's numbers, the numbers of the line one after the other.
+    let mut each = vec![Vec::new(); mods.len()];
+    for (n, &total) in total.iter().enumerate() {
+        let sum = |r: &[(Vec<f64>, Vec<f64>)]| -> (f64, f64) {
+            r.iter()
+                .fold((0.0, 0.0), |s, r| (s.0 + r.0[n], s.1 + r.1[n]))
+        };
+        let (low, high) = sum(&ranges);
+        if total < low || total > high {
+            return None;
+        }
+        let good = if high > low {
+            (total - low) / (high - low)
+        } else {
+            0.0
+        };
+        let mut left = total;
+        for (i, (from, to)) in ranges.iter().enumerate() {
+            let (rest_low, rest_high) = sum(&ranges[i + 1..]);
+            // Whole numbers that still add up to what the line shows.
+            let roll = (from[n] + good * (to[n] - from[n])).round();
+            let roll = roll.max(left - rest_high).min(left - rest_low);
+            each[i].push(roll);
+            left -= roll;
+        }
+    }
+    let one = |(info, rolls): (&ModInfo, Vec<f64>)| {
+        let mut words = words.split('#');
+        let mut line = words.next().unwrap_or_default().to_owned();
+        for (roll, more) in rolls.iter().zip(words) {
+            line += &format!("{roll}{more}");
+        }
+        ModText::Rich {
+            description: line,
+            mods: vec![info.clone()],
+        }
+    };
+    Some(mods.iter().zip(each).map(one).collect())
 }
 
 // The constants that did best on the real listings; around them it hardly
@@ -167,7 +289,7 @@ pub(super) mod tests {
     use super::super::advisor::{Bench, Market};
     use super::*;
     use crate::craft::orbs::Rarity;
-    use crate::trade::{ModInfo, ModText};
+    use crate::craft::{Affix, BaseDef, CraftData, ModDef, StatRange, desc};
 
     /// A ring on sale, as the site sends one.
     fn ring(id: &str, mods: &[&str], exalted: f64) -> Listed {
@@ -205,6 +327,121 @@ pub(super) mod tests {
             },
             exalted,
         }
+    }
+
+    /// A dagger on sale whose damage two modifiers make up, as the site sends
+    /// one: their sum on one line, and the hybrid's Accuracy further down.
+    #[test]
+    fn a_line_two_modifiers_add_up_to_is_told_apart() {
+        let stat = |id: &str, min, max| StatRange {
+            id: id.into(),
+            min,
+            max,
+        };
+        let def = |id: &str, name: &str, affix, stats| ModDef {
+            id: id.into(),
+            name: name.into(),
+            affix,
+            level: 1,
+            families: vec![id.into()],
+            stats,
+            enchant: false,
+        };
+        let words = "description\n\t1 phys\n\t1\n\t\t# \"{0}% increased Physical Damage\"\n\
+                     description\n\t1 acc\n\t1\n\t\t# \"{0:+d} to Accuracy Rating\"\n\
+                     description\n\t1 crit\n\t1\n\t\t# \"{0:+d}% to Critical Damage Bonus\"\n";
+        let mods = vec![
+            def(
+                "Pure",
+                "Serrated",
+                Affix::Prefix,
+                vec![stat("phys", 65, 84)],
+            ),
+            def(
+                "Hybrid",
+                "Champion's",
+                Affix::Prefix,
+                vec![stat("phys", 25, 34), stat("acc", 98, 123)],
+            ),
+            def(
+                "Crit",
+                "of Ferocity",
+                Affix::Suffix,
+                vec![stat("crit", 20, 25)],
+            ),
+        ];
+        let mut coe = crate::craft::coe::CoeData::default();
+        coe.base_class.insert("Dagger1".into(), 1);
+        let ids = mods.iter().map(|m| (m.id.clone(), 1)).collect();
+        coe.class_mods.insert(1, ids);
+        let kit = Kit::new(
+            CraftData {
+                mods,
+                bases: vec![BaseDef {
+                    id: "Dagger1".into(),
+                    name: "Glass Shank".into(),
+                    class: "Daggers".into(),
+                    drop_level: 1,
+                }],
+                descriptions: desc::parse(words, |_| true),
+                ..CraftData::default()
+            },
+            coe,
+        );
+        let line = |text: &str, of: &[(&str, &str)]| ModText::Rich {
+            description: text.into(),
+            mods: of
+                .iter()
+                .map(|(name, tier)| ModInfo {
+                    name: (*name).into(),
+                    tier: Some((*tier).into()),
+                })
+                .collect(),
+        };
+        let read = |phys: ModText| {
+            let listed = Listed {
+                id: "a".into(),
+                category: "weapon.dagger".into(),
+                item: FetchedItem {
+                    name: "Grim Sever".into(),
+                    type_line: "Glass Shank".into(),
+                    base_type: "Glass Shank".into(),
+                    ilvl: Some(80),
+                    rarity: Some("Rare".into()),
+                    explicit_mods: vec![
+                        phys,
+                        line("+22% to Critical Damage Bonus", &[("of Ferocity", "S1")]),
+                        line(
+                            "+110 to [Accuracy|Accuracy] Rating",
+                            &[("Champion's", "P1")],
+                        ),
+                    ],
+                    ..FetchedItem::default()
+                },
+                exalted: 1.0,
+            };
+            let item = item(&listed, &kit).unwrap();
+            let told = item.mods.iter();
+            told.map(|m| (m.id.clone().unwrap_or_default(), m.lines.join(", ")))
+                .collect::<Vec<_>>()
+        };
+        let own = |id: &str, lines: &str| (id.to_owned(), lines.to_owned());
+        let crit = own("Crit", "+22% to Critical Damage Bonus");
+        // 90 is the least the two can give, 118 the most: 104 is halfway.
+        let both = [("Champion's", "P1"), ("Serrated", "P1")];
+        let got = read(line("104% increased [Physical] Damage", &both));
+        let hybrid = "30% increased Physical Damage, +110 to Accuracy Rating";
+        let pure = "74% increased Physical Damage";
+        assert_eq!(
+            got,
+            [own("Hybrid", hybrid), own("Pure", pure), crit.clone()]
+        );
+        // The hybrid alone, its two lines apart.
+        let got = read(line("30% increased [Physical] Damage", &both[..1]));
+        assert_eq!(got, [own("Hybrid", hybrid), crit]);
+        // A sum the two can't make stays as it was.
+        let got = read(line("150% increased [Physical] Damage", &both));
+        assert_eq!(got[0].0, "");
     }
 
     /// One modifier makes these rings dear, whatever its rating says. Twenty
