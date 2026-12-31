@@ -436,7 +436,9 @@ trade site shows asking prices, not sales:
   price and the reason stay below it.
 - **The ten cheapest that are left are weighed:** instant buyout counts
   most, then a seller online, away, offline; a listing from today counts
-  more than one weeks old; and a listing whose rolls are like yours counts
+  more than one weeks old, but a cheap instant buyout nobody has taken for
+  days still counts in full towards a lower price (unless its rolls are worse
+  than yours); and a listing whose rolls are like yours counts
   more than one far from them, better or worse (20% off on average counts
   about 0.6 as much, 50% off 0.4).
 - **"worth"** is their weighted median; **"sells fast at"** is their
