@@ -2045,6 +2045,10 @@ Its list is a tab of Progress, beside the Road to 100.
       keeps the best so far. "Put in plan", then the Character window shows
       the same Poison DPS the optimizer said. The game stays smooth while
       it runs (it uses one core).
+- [ ] On your own character, with a long search that has finds: change a
+      piece of gear and let the import bring it in. Ten minutes later the
+      old finds are listed under "From before your build changed" and open;
+      the ones under "Every new best so far" with "Show it" open too.
 - [ ] On your own character, with a long search left running overnight: the
       optimizer says how many ideas are new since you last looked, the
       family tree is open, and each line reads as one step from the line it

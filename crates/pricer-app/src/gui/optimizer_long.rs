@@ -344,6 +344,8 @@ impl LongPage {
                 "best": s.best(),
                 "seed": s.seed.as_ref().map(|f| f.score),
                 "top": s.top.len(),
+                // Those from before the build changed, listed after them.
+                "earlier": s.earlier().len(),
                 "tally": s.tally.len(),
                 "gains": s.tally.iter().map(|t| t.gain_text()).collect::<Vec<_>>(),
                 "retry": s.retry.len(),
@@ -971,6 +973,25 @@ pub(super) fn stopped_card(
     });
 }
 
+/// Whether a find is of the build from before it changed
+/// ([`LongState::earlier`], or a new best of longer ago).
+pub(super) fn older(state: &LongState, find: &Find) -> bool {
+    state.build_of(find) != state.build_hash
+}
+
+/// When a search gets to what is still to come, to end a sentence. Paused,
+/// it does nothing at all: it isn't even looking whether the build changed,
+/// so "by itself" was no answer (Ches, 2027-01-01, looking at a search
+/// paused for a day and a half).
+fn gets_to_it(state: &LongState, alive: bool) -> &'static str {
+    match state.status {
+        _ if !alive => " once you press Continue",
+        Status::Paused if state.on_hold => " once you press Resume",
+        Status::Paused => " once the game isn't in front",
+        _ => "",
+    }
+}
+
 /// What holds for the whole list of a search's finds, said above it: the
 /// build changed since, what's still to come, and why "Put in plan" is off
 /// (returned, for the buttons' hover).
@@ -983,33 +1004,44 @@ pub(super) fn list_notes(
 ) -> Option<String> {
     let alive = state.alive(crate::long_search::now());
     let older_build = o.long.outdated(state);
+    let when = gets_to_it(state, alive);
     if older_build {
         // A running search follows the build by itself (once it's stayed
         // the same a while: see long_search::SETTLE); a stopped one moves
         // to it when continued.
         ui.colored_label(
             BAD,
-            if alive {
-                "The build changed since these were found: the search moves to it by itself once \
-                 it has stayed the same for a few minutes, and tries them again on it."
+            if when.is_empty() {
+                "Your build changed since this search last looked at it: it moves to the new one \
+                 by itself once that has stayed the same for a few minutes, and tries its finds \
+                 again on it."
+                    .to_owned()
             } else {
-                "The build changed since these were found: they're tried again on it when the \
-                 search starts again (Continue)."
+                format!(
+                    "Your build changed since this search last looked at it. It moves to the new \
+                     one, and tries its finds again on it,{when}."
+                )
             },
         );
     }
     if state.seed.is_none() && !quick {
-        ui.label(RichText::new("The quick answer isn't worked out yet.").color(MUTED));
+        ui.label(
+            RichText::new(if when.is_empty() {
+                "The quick answer isn't worked out yet.".to_owned()
+            } else {
+                format!("The quick answer isn't worked out yet: it goes on{when}.")
+            })
+            .color(MUTED),
+        );
     }
     if !state.retry.is_empty() {
         ui.label(
             RichText::new(format!(
-                "{} from before your build changed will be tried again{}",
+                "{} from before your build changed will be tried again{when}.",
                 match state.retry.len() {
                     1 => "1 find".to_owned(),
                     n => format!("{n} finds"),
-                },
-                if alive { "." } else { " (Continue)." }
+                }
             ))
             .color(MUTED),
         );
@@ -1020,8 +1052,10 @@ pub(super) fn list_notes(
         ui.label(
             RichText::new(if state.seed.is_some() {
                 "Nothing better than the quick answer yet."
-            } else {
+            } else if state.earlier().is_empty() {
                 "Nothing found yet."
+            } else {
+                "Nothing found yet on your build as it is now."
             })
             .color(MUTED),
         );
@@ -1101,7 +1135,10 @@ pub(super) fn details(
             // found); its items on hover. They were written out on the
             // line, which made the list a wall of item names (Ches,
             // 2026-12-21: keep screens simple to read without losing
-            // anything). The best ones are in the list above.
+            // anything). The best ones are in the list above, and any still
+            // kept whole opens there: all it changes, on the inventory, as
+            // every other find (Ches, 2027-01-01: "I can't see breakdowns
+            // or anything for the last finds, just a list of text").
             for t in state.tally.iter().rev() {
                 let text = match &t.note {
                     Some(note) => format!("{} · {note}", ago(t.at, now)),
@@ -1117,10 +1154,21 @@ pub(super) fn details(
                         stage_label(&t.stage),
                     ),
                 };
-                let line = ui.label(RichText::new(text).small());
-                if !t.items.is_empty() {
-                    line.on_hover_text(t.items.join("\n"));
-                }
+                let kept = t.note.is_none() && state.kept_find(t.at, t.score).is_some();
+                ui.horizontal_wrapped(|ui| {
+                    let line = ui.label(RichText::new(text).small());
+                    if !t.items.is_empty() {
+                        line.on_hover_text(t.items.join("\n"));
+                    }
+                    if kept
+                        && ui
+                            .small_button("Show it")
+                            .on_hover_text("Show it in the list above, with everything it changes")
+                            .clicked()
+                    {
+                        super::evolution::open(o, file, t.at, t.score);
+                    }
+                });
             }
         });
 }
@@ -1273,10 +1321,17 @@ pub(super) fn find_card(
     let Some(find) = state.kept_find(id.1, f64::from_bits(id.2)) else {
         return false;
     };
+    // Its changes name places in the build it was found on, and could land
+    // on other ones in the build as it is.
+    let hold = if older(state, find) {
+        Some("Your build changed since this was found")
+    } else {
+        hold
+    };
     let sides = pricer_core::build_compare::find_sides(state, find);
     let when = ago(find.found_at, crate::long_search::now());
     let head = Head {
-        gain: state.gain_text(find.score),
+        gain: state.gain_of(find),
         sides,
         lowers: o.compare.lowers(&super::compare::Of::Find(id.clone())),
         how: if find.stage == "seed" {
@@ -1338,7 +1393,7 @@ fn find_body(
     // Worked out only when pressed: it reads the build's file.
     let to_send = |o: &Optimizer| match (&o.long.cache_dir, &o.build_now) {
         (Some(cache), Some(build)) => {
-            crate::long_search::find_to_send(cache, build, &state.build_hash, find)
+            crate::long_search::find_to_send(cache, build, state.build_of(find), find)
                 .map_err(|e| format!("{e:#}"))
         }
         _ => Err("no build yet".to_owned()),
@@ -1535,7 +1590,17 @@ fn find_body(
 fn gain_tip(ui: &mut Ui, state: &LongState, find: &Find) {
     use pricer_core::build_compare::{score_words, short_rows};
     ui.set_max_width(460.0);
-    if let Some(start) = state.start() {
+    if older(state, find) {
+        let then = find.start.map(|s| {
+            let s = pricer_core::pob::thousands(s);
+            format!(" Your build scored {s} then.")
+        });
+        ui.label(format!(
+            "Score {}.{}",
+            pricer_core::pob::thousands(find.score),
+            then.unwrap_or_default(),
+        ));
+    } else if let Some(start) = state.start() {
         let over = state
             .gain_over_answer(find.score)
             .map(|g| format!(" ({g} compared with the quick answer)"))

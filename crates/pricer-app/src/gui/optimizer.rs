@@ -4385,24 +4385,35 @@ fn end_score(best: &OptimizeInfo) -> f64 {
 /// has it, which can be ticked and unticked; else the one a long search
 /// worked out for itself) and the long search's finds. A tie keeps the
 /// find first: it's the one that took more looking.
+///
+/// After them, the finds from before the build changed: last whatever they
+/// scored, as scores on two builds don't compare.
 fn rows(o: &Optimizer, shown: &Shown) -> Vec<RowId> {
     let mut all: Vec<(RowId, f64)> = Vec::new();
+    let mut older: Vec<(RowId, f64)> = Vec::new();
     if let Some((file, state)) = &shown.long {
         for f in &state.top {
             all.push((RowId::Find(long::find_id(file, f)), f.score));
         }
-        // One opened from the family tree that isn't among the best ten: a
-        // cheaper build kept for its price. Listed while it's open.
+        for f in state.earlier() {
+            older.push((RowId::Find(long::find_id(file, f)), f.score));
+        }
+        // One opened from the family tree or from "Every new best so far"
+        // that isn't among them: a cheaper build kept for its price, or one
+        // since beaten. Listed while it's open. (The quick answer has its
+        // own place below.)
         if let Some(row @ RowId::Find((of, found_at, score))) = &o.row
             && of == file
             && !o.rows_closed
-            && state
-                .priced
-                .iter()
-                .any(|p| p.find.found_at == *found_at && p.find.score.to_bits() == *score)
-            && all.iter().all(|(id, _)| id != row)
+            && let Some(find) = state.kept_find(*found_at, f64::from_bits(*score))
+            && all.iter().chain(&older).all(|(id, _)| id != row)
         {
-            all.push((row.clone(), f64::from_bits(*score)));
+            let row = (row.clone(), find.score);
+            if long::older(state, find) {
+                older.push(row);
+            } else if state.seed.as_ref() != Some(find) {
+                all.push(row);
+            }
         }
     }
     match o.best().filter(|b| shown.quick && !b.moves.is_empty()) {
@@ -4416,7 +4427,7 @@ fn rows(o: &Optimizer, shown: &Shown) -> Vec<RowId> {
         }
     }
     all.sort_by(|a, b| b.1.total_cmp(&a.1));
-    all.into_iter().map(|(id, _)| id).collect()
+    all.into_iter().chain(older).map(|(id, _)| id).collect()
 }
 
 /// "Best builds found": a line for each, one open at a time. They were
@@ -4473,7 +4484,25 @@ fn list(ui: &mut Ui, o: &mut Optimizer, facts: &OptimizeInfo, shown: &Shown, uns
     if !o.rows_closed && o.row.as_ref().is_none_or(|r| !rows.contains(r)) {
         o.row = rows.first().cloned();
     }
+    // Where the finds from before the build changed begin, for their heading.
+    let old_from = rows.iter().position(|id| match (id, &shown.long) {
+        (RowId::Find(find), Some((_, state))) => state
+            .kept_find(find.1, f64::from_bits(find.2))
+            .is_some_and(|f| long::older(state, f)),
+        _ => false,
+    });
     for (at, id) in rows.iter().enumerate() {
+        if old_from == Some(at) {
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("From before your build changed").strong());
+                ui.label(
+                    RichText::new("each compared with your build as it was then")
+                        .small()
+                        .color(MUTED),
+                );
+            });
+        }
         let open = !o.rows_closed && o.row.as_ref() == Some(id);
         let (fill, line) = if open {
             (ON_FILL, ON_EDGE)
@@ -5758,6 +5787,62 @@ mod tests {
         o2.long.refresh(Some(&build));
         o2.sync_view();
         assert_eq!(o2.view, Some(View::Quick));
+    }
+
+    /// Ches (2027-01-01): a paused search showed "Nothing found yet" though
+    /// it had found plenty, and its new bests were "just a list of text".
+    /// What was found before the build changed is listed, after the finds of
+    /// the build as it is; and any new best still kept opens.
+    #[test]
+    fn what_was_found_before_the_build_changed_stays_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let build = dir.path().join("b.xml");
+        std::fs::write(&build, "<PathOfBuilding2/>").unwrap();
+        let mut o = Optimizer::new();
+        o.build_now = Some(build.clone());
+        let file = dir.path().join("a.json");
+        let ask = o.request();
+        let mut state = LongState::new(build.display().to_string(), "h".into(), ask, 1);
+        let at = |found_at: u64, score: f64, item: &str| pricer_core::long_search::Find {
+            found_at,
+            ..find(score, item)
+        };
+        state.add_find(at(2, 120.0, "Gloves"), 2);
+        state.add_find(at(3, 150.0, "Belt"), 3);
+        let id = |at: u64, score: f64| RowId::Find((file.clone(), at, score.to_bits()));
+        let listed = |o: &Optimizer, state: &LongState| {
+            let shown = Shown {
+                quick: false,
+                long: Some((file.clone(), state.clone())),
+            };
+            rows(o, &shown)
+        };
+        assert_eq!(listed(&o, &state), [id(3, 150.0), id(2, 120.0)]);
+
+        state.build_changed("h2".into(), 4);
+        assert!(state.top.is_empty());
+        assert_eq!(listed(&o, &state), [id(3, 150.0), id(2, 120.0)]);
+        // The new build's own come first, whatever they score.
+        state.add_find(at(5, 60.0, "Boots"), 5);
+        let all = [id(5, 60.0), id(3, 150.0), id(2, 120.0)];
+        assert_eq!(listed(&o, &state), all);
+
+        // Once they've been tried again they leave the list, and the tally
+        // still opens them.
+        state.add_find(
+            pricer_core::long_search::Find {
+                stage: "seed".into(),
+                ..at(6, 55.0, "Helmet")
+            },
+            6,
+        );
+        for combo in state.to_retry() {
+            state.tried_again(&combo);
+        }
+        assert_eq!(listed(&o, &state), [id(5, 60.0), id(6, 55.0)]);
+        o.open_row(&id(3, 150.0), false);
+        let all = [id(5, 60.0), id(6, 55.0), id(3, 150.0)];
+        assert_eq!(listed(&o, &state), all);
     }
 
     /// Ches (2026-12-24): every rotation of the build's is a goal, not only

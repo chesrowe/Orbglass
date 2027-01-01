@@ -1244,6 +1244,115 @@ fn a_long_search_seed_is_put_in_not_searched_again() {
     assert_eq!(put_in.moves.len(), searched.moves.len());
 }
 
+/// A seed that takes off an item with a skill of its own still has its
+/// rotation's damage when another worker puts it in. Ches's search of
+/// 2027-01-01 worked its answer out at 5,459,757 and every other worker
+/// then had it at 0.6, its damage nothing, and searched on from that for a
+/// night: a dagger that came with Impaling Blade went, a unique flask came,
+/// and every step of his rotation was looked for one skill too far on.
+#[test]
+#[ignore = "needs POE2_PRICER_POB_DIR (a clone of PathOfBuilding-PoE2) and the built helper"]
+fn a_seed_that_drops_a_granted_skill_keeps_its_rotation() {
+    use pricer_core::long_search::{LongAsk, LongSeed};
+    use pricer_core::optimize::{OptimizeRequest, ROTATION_GOAL};
+    use pricer_core::pob::{Change, NewItem};
+    use pricer_core::rotation::{Rotation, Step};
+    let dir = std::env::var("POE2_PRICER_POB_DIR")
+        .expect("POE2_PRICER_POB_DIR: a clone of PathOfBuilding-PoE2");
+    let pob = find(&dir).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let calc_dir = cache.path().join("pob-calc");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pob/build.xml");
+    let build = cache.path().join("build.xml");
+    std::fs::copy(fixture, &build).unwrap();
+    let ring = |lines: &str| Change::AddItem {
+        item: NewItem::Text {
+            item: format!("Rarity: RARE\nTest Loop\nRuby Ring\nItem Level: 80\n{lines}"),
+        },
+        wear: true,
+        slot: Some("Ring 2".into()),
+        active: false,
+    };
+    // The build with a ring that grants a skill, saved.
+    {
+        let mut calc = Calc::start(&pob, &calc_dir).unwrap();
+        calc.load(&build).unwrap();
+        let granting = "Implicits: 1\nGrants Skill: Level 15 Firebolt\n+30 to maximum Life\n";
+        calc.edit(&ring(granting), None).unwrap();
+        calc.save(true).unwrap();
+    }
+    // Its skill before the rotation's, as an import lists it (PoB puts one
+    // from an item worn by hand last).
+    let xml = std::fs::read_to_string(&build).unwrap();
+    let gem = xml.find("nameSpec=\"Firebolt\"").expect("the ring's skill");
+    let from = xml[..gem].rfind("<Skill ").unwrap();
+    let to = gem + xml[gem..].find("</Skill>").unwrap() + "</Skill>".len();
+    let group = xml[from..to].to_owned();
+    let mut moved = format!("{}{}", &xml[..from], &xml[to..]);
+    let first = moved.find("<Skill ").unwrap();
+    moved.insert_str(first, &group);
+    // The main skill is the same one, a place further on.
+    assert!(moved.contains("mainSocketGroup=\"1\""));
+    let moved = moved.replace("mainSocketGroup=\"1\"", "mainSocketGroup=\"2\"");
+    std::fs::write(&build, moved).unwrap();
+
+    let ask = OptimizeRequest {
+        goal: ROTATION_GOAL.into(),
+        rotation: Some(Rotation {
+            steps: vec![Step::new("High Velocity Rounds")],
+            ..Rotation::default()
+        }),
+        // Nothing to search for: the seed is put in, told, and it ends.
+        items: false,
+        gems: false,
+        passives: false,
+        rares: false,
+        anoints: false,
+        jewels: false,
+        socketables: false,
+        flasks: false,
+        ..OptimizeRequest::default()
+    };
+    let long = LongAsk {
+        worker: 0,
+        workers: 1,
+        tick_seconds: Some(1.0),
+        seed: Some(LongSeed {
+            changes: vec![
+                ring("+30 to maximum Life\n"),
+                // A unique: PoB's list of them is read at the first one,
+                // and its frames meanwhile bring the skills up to date.
+                Change::AddItem {
+                    item: NewItem::Unique {
+                        name: "Cradle of Blood, Anemic Flask".into(),
+                    },
+                    wear: true,
+                    slot: Some("Flask 2".into()),
+                    active: false,
+                },
+            ],
+            moves: Vec::new(),
+        }),
+        ..LongAsk::default()
+    };
+    let mut calc = Calc::start(&pob, &calc_dir).unwrap();
+    calc.load(&build).unwrap();
+    let mut seed = None;
+    calc.optimize_long_test(&ask, None, &long, &mut |_| {}, &mut |e| {
+        if let LongEvent::Find(f) = e
+            && f.stage == "seed"
+        {
+            seed = Some(*f);
+        }
+        seed.is_none()
+    })
+    .unwrap();
+    let seed = seed.expect("the seed put in");
+    let start = seed.start.expect("the build's own score");
+    println!("{start} -> {}", seed.score);
+    assert!(seed.score > start * 0.5);
+}
+
 /// The whole passive trees keep what a worn off-hand needs, as the
 /// optimizer's own refunds do. A friend of Ches's was told by the long
 /// search's best tree to refund Giant's Blood (2026-12-26).

@@ -297,6 +297,25 @@ impl FocusNote {
     }
 }
 
+/// A find kept to look back on, once it isn't on the list of the best any
+/// more: with the build it is changes to, and that build's own numbers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PastFind {
+    pub find: Find,
+    /// [`LongState::before`] as it was for it.
+    #[serde(default)]
+    pub before: Option<Numbers>,
+    /// [`LongState::build_hash`] as it was for it.
+    #[serde(default)]
+    pub build_hash: String,
+}
+
+/// How many are kept to look back on ([`LongState::past`]): the whole list
+/// and the quick answer of the build before, and as many new bests of this
+/// one. Each is some 10 to 50 KB in a file written every few seconds, so
+/// not every one there ever was.
+const PAST: usize = 2 * (TOP + 1);
+
 /// Everything kept of one long search: its file in the app's cache.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LongState {
@@ -409,6 +428,17 @@ pub struct LongState {
     pub ideas: Vec<crate::evolution::Idea>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub priced: Vec<crate::evolution::Priced>,
+    /// Finds to look back on, oldest first: each new best, whole, for the
+    /// tally to open (Ches, 2027-01-01: "I can't see breakdowns or anything
+    /// for the last finds, just a list of text"), and what was on the list
+    /// when the build changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<PastFind>,
+    /// The build whose finds ([`LongState::past`]) are shown until there is
+    /// an answer for the build as it is now: [`LongState::earlier`]. None:
+    /// there is, and the old ones have been tried again on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earlier_build: Option<String>,
 }
 
 /// How long without a word before a running search counts as ended.
@@ -492,7 +522,9 @@ impl LongState {
             self.top.retain(|f| f.score > find.score + tie(find.score));
             if first && led {
                 self.push_tally(&find, now);
+                self.keep_past(&find);
             }
+            self.forget_earlier();
             return false;
         }
         // Only what beats the optimizer's own answer is a find: the rest
@@ -526,6 +558,7 @@ impl LongState {
         }
         if new_best {
             self.push_tally(&find, now);
+            self.keep_past(&find);
         }
         let at = self
             .top
@@ -535,6 +568,69 @@ impl LongState {
         self.top.insert(at, find);
         self.top.truncate(TOP);
         new_best
+    }
+
+    /// Keeps a find of the build as it is to look back on.
+    fn keep_past(&mut self, find: &Find) {
+        let kept = PastFind {
+            find: find.clone(),
+            before: self.before_of(find),
+            build_hash: self.build_hash.clone(),
+        };
+        // (A new best is kept when found, and again when the build changes
+        // while it's on the list: once is enough.)
+        self.past.retain(|p| !same_find(&p.find, find));
+        self.past.push(kept);
+        let over = self.past.len().saturating_sub(PAST);
+        self.past.drain(..over);
+    }
+
+    /// The finds of the build before it changed, best first: shown until
+    /// the quick answer for the build as it is now is in and those that can
+    /// be are tried again on it. They went from the list the moment the
+    /// build changed, hours before anything could take their place, and a
+    /// search paused then had nothing to show at all (Ches, 2027-01-01).
+    pub fn earlier(&self) -> Vec<&Find> {
+        let Some(build) = &self.earlier_build else {
+            return Vec::new();
+        };
+        let mut all: Vec<&Find> = (self.past.iter())
+            .filter(|p| p.build_hash == *build)
+            .map(|p| &p.find)
+            // (The build changed back: what is found again isn't listed twice.)
+            .filter(|f| self.top.iter().all(|t| !same_find(t, f)))
+            .collect();
+        all.sort_by(|a, b| b.score.total_cmp(&a.score));
+        // One of each, as the list has them (`add_find`): what was the best
+        // for a while on the way to a better one of the same is in the tally.
+        // The quick answer apart, which the list has beside its finds.
+        let mut seen = std::collections::BTreeSet::new();
+        all.retain(|f| seen.insert((f.stage == "seed", f.key())));
+        all.truncate(TOP + 1);
+        all
+    }
+
+    /// Done with the finds of the build before, once this one has its own
+    /// answer and the old ones had their try. (They stay in `past`, for the
+    /// tally.)
+    fn forget_earlier(&mut self) {
+        if self.seed.is_some() && self.retry.is_empty() {
+            self.earlier_build = None;
+        }
+    }
+
+    /// The build a find is changes to ([`LongState::build_hash`] then).
+    pub fn build_of(&self, find: &Find) -> &str {
+        let now = self.top.iter().chain(&self.seed);
+        if now.into_iter().any(|f| same_find(f, find)) {
+            return &self.build_hash;
+        }
+        self.past_find(find)
+            .map_or(&self.build_hash, |p| &p.build_hash)
+    }
+
+    fn past_find(&self, find: &Find) -> Option<&PastFind> {
+        self.past.iter().find(|p| same_find(&p.find, find))
     }
 
     fn push_tally(&mut self, find: &Find, now: u64) {
@@ -567,6 +663,17 @@ impl LongState {
     /// whole passive trees alone have no combination: their trees are in
     /// the workers' cursors, and tried again from there.
     pub fn build_changed(&mut self, hash: String, now: u64) -> Vec<Combo> {
+        // Before anything of it goes: kept in sight meanwhile. A build that
+        // changed again before anything was found on it leaves the ones of
+        // the build before it where they are.
+        let found = self.top.iter().rev().chain(&self.seed);
+        let found: Vec<Find> = found.filter(|f| !f.moves.is_empty()).cloned().collect();
+        for f in &found {
+            self.keep_past(f);
+        }
+        if !found.is_empty() {
+            self.earlier_build = Some(self.build_hash.clone());
+        }
         for f in std::mem::take(&mut self.top) {
             self.try_again(f);
         }
@@ -616,6 +723,10 @@ impl LongState {
     /// Everything found tried again, the workers' places kept, `note` in the
     /// tally. Nothing found, nothing said.
     fn try_all_again(&mut self, note: &str, now: u64) -> usize {
+        // Not kept to look at either: by the rules now they may be builds
+        // that can't be, or their scores say something else.
+        self.past.clear();
+        self.earlier_build = None;
         let found = self.top.len();
         for f in std::mem::take(&mut self.top) {
             self.try_again(f);
@@ -786,6 +897,7 @@ impl LongState {
     /// good, the worker reported it as a find of this build).
     pub fn tried_again(&mut self, combo: &Combo) {
         self.retry.retain(|f| f.combo != *combo);
+        self.forget_earlier();
     }
 
     /// The score of the build as it stands, nothing changed: what every
@@ -808,6 +920,12 @@ impl LongState {
     /// more than one goal, and a goal that started at nothing is no
     /// measure).
     pub fn before_of(&self, find: &Find) -> Option<Numbers> {
+        // One to look back on: its own build's.
+        if let Some(past) = self.past_find(find)
+            && past.before.is_some()
+        {
+            return past.before.clone();
+        }
         if self.before.is_some() {
             return self.before.clone();
         }
@@ -847,11 +965,21 @@ impl LongState {
         percent_over(score, self.start()?)
     }
 
+    /// [`LongState::gain_text`] of a find, over the build it was found on.
+    pub fn gain_of(&self, find: &Find) -> Option<String> {
+        percent_over(find.score, find.start.or_else(|| self.start())?)
+    }
+
     /// A find's gain over the optimizer's own answer: what the days of
     /// searching added. None until that answer is in.
     pub fn gain_over_answer(&self, score: f64) -> Option<String> {
         percent_over(score, self.seed.as_ref()?.score)
     }
+}
+
+/// Whether two are the same find, by when it was found and its score.
+fn same_find(a: &Find, b: &Find) -> bool {
+    a.found_at == b.found_at && a.score.to_bits() == b.score.to_bits()
 }
 
 /// "+12.3%"; none over nothing.
@@ -861,11 +989,126 @@ fn percent_over(score: f64, base: f64) -> Option<String> {
 
 /// What of a build's file says which build it is, for telling a changed
 /// build: its text without what PoB or an import rewrites while the
-/// character stays the same (PoB's sidebar numbers, `<PlayerStat>`, saved
-/// with each save; the import's `<Import>` line; the notes). The app
-/// imports the character every 15 minutes by default, and a search that
-/// started over on every import would never get past its first stage.
+/// character stays the same. The app imports the character every 15 minutes
+/// by default, and a search that started over on every import would never
+/// get past its first stage.
+///
+/// It did, until 2027-01-01: Ches's search started over 22 times in a day
+/// and a half, mostly on imports of the character he already had, and had
+/// nothing to show. PoB was thought to write an unchanged character the
+/// same; his files say what it doesn't:
+///  - the Calcs tab's picked skill (`skill_number`) is another at nearly
+///    every import. The whole tab is left out: it only says what that tab
+///    shows, as do the attributes named `...Calcs`;
+///  - what PoB has no value for is now missing, now `"nil"`, now `"false"`
+///    or `"0"`;
+///  - the same items, under the same numbers, are listed in another order.
+///
+/// Left out as before: the sidebar's numbers (`<PlayerStat>`, and the buffs
+/// in force), which are worked out from the rest, the import's own line and
+/// the notes. How the passive tree was last zoomed is no more the character.
+///
+/// The skills' order and the items' numbers stay, though an import may change
+/// those alone too: the finds name skills and items by them, so a build that
+/// has others isn't one they can be put in.
 pub fn build_fingerprint(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    // The element being left out, until the line that closes it.
+    let mut skipped: Option<&str> = None;
+    // The items as they come, to be written in the order of their text
+    // (which starts with their number) once the last of them was read.
+    let mut items: Vec<String> = Vec::new();
+    let mut in_item = false;
+    for line in xml.lines() {
+        let t = line.trim();
+        if let Some(name) = skipped {
+            if t.contains(&format!("</{name}>")) {
+                skipped = None;
+            }
+            continue;
+        }
+        if tag_name(t) == "Item" {
+            in_item = !t.ends_with("/>");
+            items.push(settled_tag(t) + "\n");
+            continue;
+        }
+        if in_item {
+            in_item = !t.contains("</Item>");
+            if let Some(item) = items.last_mut() {
+                item.push_str(t);
+                item.push('\n');
+            }
+            continue;
+        }
+        if !items.is_empty() {
+            items.sort();
+            out.extend(items.drain(..));
+        }
+        match tag_name(t) {
+            "PlayerStat" | "Import" | "Buffs" | "TreeView" | "TimelessData" => continue,
+            name @ ("Notes" | "Calcs") => {
+                let closed = t.contains(&format!("</{name}>")) || t.ends_with("/>");
+                skipped = (!closed).then_some(name);
+                continue;
+            }
+            // (An item's own lines, and the tags that close one.)
+            "" => out.push_str(t),
+            _ => out.push_str(&settled_tag(t)),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The name of the element a line opens ("" for any other line).
+fn tag_name(line: &str) -> &str {
+    let Some(name) = line.strip_prefix('<') else {
+        return "";
+    };
+    let end = name.find(|c: char| !c.is_ascii_alphanumeric());
+    &name[..end.unwrap_or(name.len())]
+}
+
+/// A tag's attributes, in order. PoB writes a quote within one as `&quot;`.
+fn attributes(tag: &str) -> impl Iterator<Item = (&str, &str)> {
+    let mut left = tag;
+    std::iter::from_fn(move || {
+        let (before, after) = left.split_once("=\"")?;
+        let (value, next) = after.split_once('"')?;
+        left = next;
+        Some((before.rsplit([' ', '\t']).next().unwrap_or(before), value))
+    })
+}
+
+/// A tag for [`build_fingerprint`]: without the attributes that say nothing
+/// of the character.
+fn settled_tag(tag: &str) -> String {
+    let name = tag_name(tag);
+    let mut out = format!("<{name}");
+    for (key, value) in attributes(tag) {
+        let nothing = value == "nil"
+            || key.ends_with("Calcs")
+            || matches!(
+                (name, key, value),
+                ("Build", "viewMode", _)
+                    | ("Skill", "includeInFullDPS", "false")
+                    | ("Gem", "corrupted", "false")
+                    | ("Gem", "corruptLevel", "0")
+            );
+        if !nothing {
+            out.push_str(&format!(" {key}=\"{value}\""));
+        }
+    }
+    // What follows the attributes: how it closes, and any text on the line
+    // (PoB puts the passive tree's link, `<URL>`, on lines of its own).
+    out.push_str(tag.rsplit('"').next().unwrap_or_default());
+    out
+}
+
+/// [`build_fingerprint`] as it was before 2027-01-01. Only to know a search
+/// kept from before for one of the build as it is: without it, every search
+/// anyone has would start over at the update for nothing.
+pub fn build_fingerprint_before_2027(xml: &str) -> String {
     let mut out = String::with_capacity(xml.len());
     let mut in_notes = false;
     for line in xml.lines() {
@@ -1348,6 +1591,83 @@ mod tests {
         assert_eq!(s.build_hash, "h2");
     }
 
+    /// What was found can still be looked at while it is tried again: Ches
+    /// paused a search after changing a ring and its list was empty, a day
+    /// and a half of finds gone from sight (2027-01-01). A find of passives
+    /// alone is the telling one: it has no combination, so it isn't among
+    /// those waiting either.
+    #[test]
+    fn a_changed_build_keeps_what_was_found_in_sight() {
+        let mut s = state();
+        s.add_find(find("seed", 100.0, &[]), 1);
+        s.add_find(find("trees", 120.0, &[]), 2);
+        s.build_changed("h2".into(), 3);
+        assert!(s.kept_find(2, 120.0).is_some());
+        // Nor does a second change, before anything is found on the first,
+        // take it away.
+        s.build_changed("h3".into(), 4);
+        assert!(s.kept_find(2, 120.0).is_some());
+    }
+
+    /// The old build's finds are listed until the new one has its answer
+    /// and they were tried on it, each told against its own build; the
+    /// tally opens them for longer.
+    #[test]
+    fn the_old_builds_finds_are_listed_until_the_new_one_has_its_own() {
+        let numbers = |score: f64| Numbers {
+            score,
+            ..Numbers::default()
+        };
+        let tree = |score: f64, dps: f64, start: f64| Find {
+            before: Some(numbers(dps)),
+            start: Some(start),
+            moves: vec![Move {
+                kind: "passive".into(),
+                ..item_move("Allocate Shatter Palm")
+            }],
+            ..find("trees", score, &[])
+        };
+        let mut s = state();
+        s.add_find(tree(110.0, 1_000.0, 100.0), 1);
+        s.add_find(tree(120.0, 1_000.0, 100.0), 2);
+        s.add_find(find("pairs", 115.0, &["C in Gloves"]), 3);
+        assert!(s.earlier().is_empty());
+        s.build_changed("h2".into(), 4);
+        let scores = |s: &LongState| s.earlier().iter().map(|f| f.score).collect::<Vec<_>>();
+        assert_eq!(scores(&s), [120.0, 115.0]);
+        // Something found on the new build, its start another: both shown.
+        s.add_find(tree(60.0, 500.0, 50.0), 5);
+        assert_eq!(scores(&s), [120.0, 115.0]);
+        let (old, new) = (s.earlier()[0].clone(), s.top[0].clone());
+        assert_eq!((s.build_of(&old), s.build_of(&new)), ("h", "h2"));
+        assert_eq!(s.gain_of(&old).as_deref(), Some("+20.0%"));
+        assert_eq!(s.gain_of(&new).as_deref(), Some("+20.0%"));
+        assert_eq!(s.before_of(&old).unwrap().score, 1_000.0);
+        assert_eq!(s.before_of(&new).unwrap().score, 500.0);
+        // The answer alone isn't enough: one waits to be tried again.
+        s.add_find(find("seed", 55.0, &["D in Boots"]), 6);
+        assert_eq!(scores(&s).len(), 2);
+        let waiting = s.to_retry();
+        s.tried_again(&waiting[0]);
+        assert!(s.earlier().is_empty());
+        // Each new best still opens from the tally, of either build.
+        let bests: Vec<_> = s.tally.iter().filter(|t| t.note.is_none()).collect();
+        assert_eq!(bests.len(), 3);
+        assert!(bests.iter().all(|t| s.kept_find(t.at, t.score).is_some()));
+    }
+
+    /// A search left running for months keeps no more of them than it may.
+    #[test]
+    fn only_so_many_finds_are_kept_to_look_back_on() {
+        let mut s = state();
+        for i in 1..=100 {
+            s.add_find(find("explore", 100.0 + i as f64, &["Ring A"]), i);
+        }
+        assert_eq!(s.past.len(), PAST);
+        assert!(s.kept_find(100, 200.0).is_some());
+        assert_eq!(s.tally.len(), 100);
+    }
+
     /// The build changing again before the old finds were tried on it (a
     /// slow set-up, Ches's crash of 2026-12-24) loses none of them.
     #[test]
@@ -1392,6 +1712,58 @@ mod tests {
         assert_ne!(build_fingerprint(xml), build_fingerprint(&levelled));
         let passive = xml.replace("1,2", "1,2,3");
         assert_ne!(build_fingerprint(xml), build_fingerprint(&passive));
+    }
+
+    /// What Ches's imports rewrote with nothing of the character changed
+    /// (his own files, 2027-01-01) is the same build: the Calcs tab's picked
+    /// skill, `nil` for what was missing, and the items' order.
+    #[test]
+    fn an_import_of_the_same_character_is_the_same_build() {
+        let of = |calcs: u32, skill: &str, parry: &str, support: &str| {
+            format!(
+                "<PathOfBuilding2>\n\t<Build level=\"95\" viewMode=\"IMPORT\">\n\t</Build>\n\t<Calcs>\n\t\t\
+                 <Input name=\"skill_number\" number=\"{calcs}\"/>\n\t</Calcs>\n\t<Items>\n\t\t\
+                 <Slot itemId=\"7\" name=\"Weapon 1\"/>\n\t</Items>\n\t<Skills>\n\t\t\
+                 <Skill enabled=\"true\"{skill} source=\"Default Attack\">\n\t\t\t\
+                 <Gem level=\"20\" nameSpec=\"Parry\"{parry}/>\n\t\t\t\
+                 <Gem{support} level=\"1\" nameSpec=\"Close Combat II\"/>\n\t\t</Skill>\n\t</Skills>\n\
+                 </PathOfBuilding2>\n"
+            )
+        };
+        let before = of(
+            2,
+            " includeInFullDPS=\"nil\" mainActiveSkillCalcs=\"nil\"",
+            "",
+            " corruptLevel=\"nil\" corrupted=\"nil\"",
+        );
+        let after = of(
+            4,
+            " includeInFullDPS=\"false\" mainActiveSkillCalcs=\"1\"",
+            " statSetIndex=\"nil\" statSetIndexCalcs=\"nil\"",
+            " corruptLevel=\"0\" corrupted=\"false\"",
+        );
+        // Its items, listed the other way round.
+        let item =
+            |id: u32| format!("\t\t<Item id=\"{id}\">\nRarity: MAGIC\nRing {id}\n\t\t</Item>\n");
+        let with = |xml: &str, a: u32, b: u32| {
+            xml.replace("\t<Items>\n", &format!("\t<Items>\n{}{}", item(a), item(b)))
+        };
+        let (before, after) = (with(&before, 1, 2), with(&after, 2, 1));
+        let print = build_fingerprint(&before);
+        assert_eq!(print, build_fingerprint(&after));
+        // What is the character's still tells: a gem's level, one
+        // corrupted, a skill counted in, another item worn.
+        for (was, is) in [
+            ("level=\"20\"", "level=\"21\""),
+            ("corrupted=\"false\"", "corrupted=\"true\""),
+            ("includeInFullDPS=\"false\"", "includeInFullDPS=\"true\""),
+            ("itemId=\"7\"", "itemId=\"8\""),
+            ("Ring 2", "Ring 3"),
+        ] {
+            let changed = after.replace(was, is);
+            assert_ne!(after, changed);
+            assert_ne!(print, build_fingerprint(&changed), "{is}");
+        }
     }
 
     /// Kept on disk and read back the same; a running search with an old

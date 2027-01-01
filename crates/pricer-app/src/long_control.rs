@@ -435,6 +435,7 @@ fn about(cache_dir: &Path, file: &Path, s: &LongState, at: u64) -> Value {
             "progress": w.progress(),
         })).collect::<Vec<_>>(),
         // None: the build's file is gone.
+        "finds_from_before_the_change": s.earlier().len(),
         "build_changed_since": hash.as_ref().map(|h| *h != s.build_hash),
         "unsaved_plan": unsaved_plan(cache_dir, s),
     });

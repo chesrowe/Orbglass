@@ -362,6 +362,7 @@ impl LongState {
             .iter()
             .chain(&self.seed)
             .chain(self.priced.iter().map(|p| &p.find))
+            .chain(self.past.iter().map(|p| &p.find))
             .find(|f| f.found_at == found_at && f.score.to_bits() == score.to_bits())
     }
 }

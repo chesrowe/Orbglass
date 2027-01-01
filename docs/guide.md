@@ -2315,7 +2315,8 @@ which puts your build with the find on the game's own Build Planner list
 as `<build> (optimizer)` in one press, leaving your build and any plan
 alone; the search goes on meanwhile. Under the list, folded: what each
 worker is on, and each find that beat the best before it (hover a line for
-its items). Hovering a build's numbers says what the score that ranks it is
+its items, or press "Show it" to see it in the list with everything it
+changes; the newest are kept whole). Hovering a build's numbers says what the score that ranks it is
 made of, with the main numbers now and with the find; "Compare
 with my build" lists every stat of the Character window that changes (now,
 with the find, and the difference, gains green and losses red) and each of
@@ -2327,8 +2328,12 @@ minutes, the search moves to it by itself, runs the optimizer's own
 answer again, tries its best finds again on it (kept until each has been
 tried, whatever stops the search meanwhile), and carries on from where it was (its unique combinations start again only when a level lets new
 uniques into a slot). Passive points asked as "all of them" follow the
-new count. A save or import that changes nothing of the character doesn't
-count. It runs from its own copy of the program (in
+new count. Until the new build has its own answer and those finds have been
+tried on it, the list goes on showing them under "From before your build
+changed", each compared with the build it was found on. They can be opened
+and their passives shown on the tree, but not put in the plan. A paused search doesn't look at the build
+at all: it moves to the new one after "Resume". A save or import that
+changes nothing of the character doesn't count. It runs from its own copy of the program (in
 `<cache>/pob-calc/long/bin/`), so the overlay updating itself, closing or
 restarting never stops it. Each worker takes about 1 GB of memory. When
 the PC runs out, or is about to, a worker gives its memory back and starts
