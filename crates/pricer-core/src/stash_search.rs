@@ -17,7 +17,7 @@
 //! turn up in a rare's made-up name; only a search that wouldn't fit is
 //! squeezed into bits of words ([`Squeeze`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -246,6 +246,212 @@ impl Default for Gear {
     }
 }
 
+/// A modifier to look for on tablets.
+pub struct TabletMod {
+    /// What the kept settings call it: never changed.
+    pub id: &'static str,
+    /// The tablet it is on ([`TABLETS`]); [`ANY_TABLET`] for all of them.
+    pub group: &'static str,
+    pub label: &'static str,
+    /// Every way the game words it, as `stats.ndjson` has them: "an
+    /// additional Shrine" is two Shrines on another tablet. The words
+    /// searched by are the first's that are in all of them, so the one that
+    /// gives whole words comes first ("Shrine", not "Shrines").
+    pub lines: &'static [&'static str],
+    /// What it rolls between; none where the player would take any.
+    pub rolls: Option<(u32, u32)>,
+}
+
+impl TabletMod {
+    /// Whether its number is a percentage.
+    pub fn percent(&self) -> bool {
+        self.lines.iter().any(|l| l.contains("#%"))
+    }
+}
+
+/// The kinds of tablet, by the first word of their names. An Irradiated one
+/// has no modifiers of its own.
+pub const TABLETS: &[&str] = &[
+    "Abyss",
+    "Breach",
+    "Delirium",
+    "Expedition",
+    "Irradiated",
+    "Overseer",
+    "Ritual",
+    "Temple",
+];
+
+/// The group of the modifiers every kind of tablet can have.
+pub const ANY_TABLET: &str = "Any tablet";
+
+/// How many maps a new tablet lasts.
+pub const TABLET_USES: u32 = 10;
+
+const fn tablet(
+    id: &'static str,
+    group: &'static str,
+    label: &'static str,
+    rolls: Option<(u32, u32)>,
+    lines: &'static [&'static str],
+) -> TabletMod {
+    TabletMod {
+        id,
+        group,
+        label,
+        lines,
+        rolls,
+    }
+}
+
+/// Every modifier a tablet that isn't unique can have, and what it rolls
+/// (The Hidden Gaming Lair's and CFNBoost's lists for 1.0, which agree, read
+/// 2027-01-01; worded as `stats.ndjson` does). One that two kinds share is
+/// here once.
+#[rustfmt::skip]
+pub const TABLET_MODS: &[TabletMod] = &[
+    tablet("rare_monsters", ANY_TABLET, "More rare monsters", Some((25, 35)), &["Map has #% increased number of Rare Monsters"]),
+    tablet("magic_monsters", ANY_TABLET, "More magic monsters", Some((30, 40)), &["Map has #% increased Magic Monsters"]),
+    tablet("pack_size", ANY_TABLET, "Pack size", Some((5, 7)), &["#% increased Pack Size in Map"]),
+    tablet("effectiveness", ANY_TABLET, "Monster effectiveness", Some((10, 15)), &["Monsters have #% increased Effectiveness"]),
+    tablet("monster_rarity", ANY_TABLET, "Monster rarity", Some((15, 20)), &["Map has #% increased Monster Rarity"]),
+    tablet("item_rarity", ANY_TABLET, "Item rarity", Some((8, 12)), &["#% increased Rarity of Items found in Map"]),
+    tablet("waystones", ANY_TABLET, "Waystones found", Some((30, 40)), &["#% increased Quantity of Waystones found in Map"]),
+    tablet("gold", ANY_TABLET, "Gold found", Some((25, 35)), &["#% increased Gold found in Map"]),
+    tablet("experience", ANY_TABLET, "Experience", Some((12, 18)), &["#% increased Experience gain in Map"]),
+    tablet("map_modifier", ANY_TABLET, "Extra map modifier", None, &["Map has # additional random Modifier"]),
+    tablet("unique_monsters", ANY_TABLET, "Unique monsters have an extra modifier", None, &["Unique Monsters have # additional Rare Modifier"]),
+    tablet("rare_chests", ANY_TABLET, "Extra rare chests", None, &["Map contains an additional Rare Chest", "Map contains # additional Rare Chests"]),
+    tablet("shrines", ANY_TABLET, "Extra shrines", None, &["Map contains an additional Shrine", "Map contains # additional Shrines"]),
+    tablet("strongboxes", ANY_TABLET, "Extra strongboxes", None, &["Map contains an additional Strongbox", "Map contains # additional Strongboxes"]),
+    tablet("essences", ANY_TABLET, "Extra essences", None, &["Map contains an additional Essence", "Map contains # additional Essences"]),
+    tablet("spirits", ANY_TABLET, "Extra Azmeri spirits", None, &["Map contains an additional Azmeri Spirit", "Map contains # additional Azmeri Spirit", "Map contains # additional Azmeri Spirits"]),
+    tablet("exiles", ANY_TABLET, "Extra rogue exile", None, &["Map is inhabited by # additional Rogue Exile"]),
+    tablet("circle", ANY_TABLET, "Extra summoning circle", None, &["Map contains an additional Summoning Circle"]),
+    tablet("shrine_chance", ANY_TABLET, "Chance of shrines", Some((70, 100)), &["Map has #% increased chance to contain Shrines"]),
+    tablet("strongbox_chance", ANY_TABLET, "Chance of strongboxes", Some((70, 100)), &["Map has #% increased chance to contain Strongboxes"]),
+    tablet("essence_chance", ANY_TABLET, "Chance of essences", Some((70, 100)), &["Map has #% increased chance to contain Essences"]),
+    tablet("spirit_chance", ANY_TABLET, "Chance of Azmeri spirits", Some((70, 100)), &["Map has #% increased chance to contain Azmeri Spirits"]),
+    tablet("exile_chance", ANY_TABLET, "Chance of rogue exiles", Some((70, 100)), &["Map has #% increased chance to contain Rogue Exiles"]),
+    tablet("circle_chance", ANY_TABLET, "Chance of a summoning circle", Some((70, 100)), &["Map has #% increased chance to contain a Summoning Circle"]),
+
+    tablet("abyss_rewards", "Abyss", "Pits twice as likely to have rewards", None, &["Abyss Pits in Map are twice as likely to have Rewards"]),
+    tablet("abyss_currency", "Abyss", "Chance of desecrated currency", Some((20, 30)), &["#% increased chance for Desecrated Currency from Abysses in Map"]),
+    tablet("abyss_four", "Abyss", "Chance of four extra Abysses", Some((20, 40)), &["Map has #% chance to contain four additional Abysses"]),
+    tablet("abyss_one", "Abyss", "Extra Abyss", None, &["Map contains an additional Abyss"]),
+    tablet("abyss_depths", "Abyss", "Chance of an Abyssal Depths", Some((10, 20)), &["Abysses in Map have #% increased chance to lead to an Abyssal Depths"]),
+    tablet("abyss_monsters", "Abyss", "More monsters from Abysses", Some((20, 30)), &["Abysses in Map spawn #% increased Monsters"]),
+    tablet("abyss_rares", "Abyss", "Extra rare monsters from Abysses", None, &["# additional Rare Monsters are spawned from Abysses in Map"]),
+    tablet("abyss_effectiveness", "Abyss", "Stronger monsters for each closed pit", Some((8, 12)), &["Abyssal Monsters have #% increased Effectiveness for each closed Pit, up to 100%"]),
+    tablet("abyss_modifiers", "Abyss", "Chance of Abyssal modifiers on monsters", Some((20, 30)), &["#% increased chance for Abyssal monsters in Map to have Abyssal Modifiers"]),
+
+    tablet("breach_wombgifts", "Breach", "Wombgifts found", Some((30, 60)), &["#% increased Quantity of Wombgifts found in Map"]),
+    tablet("breach_wombgift_level", "Breach", "Chance of Wombgifts a level higher", Some((10, 30)), &["Wombgifts have #% chance to drop one Level higher in Map"]),
+    tablet("breach_hiveblood", "Breach", "Hiveblood found", Some((30, 60)), &["#% increased Quantity of Hiveblood found in Map"]),
+    tablet("breach_pack_size", "Breach", "Breach pack size", Some((5, 15)), &["Breaches in Map have #% increased Pack Size"]),
+    tablet("breach_rares", "Breach", "Extra rare monsters when stabilised", None, &["Unstable Breaches in Map spawn an additional Rare Monster when Stabilised", "Unstable Breaches in Map spawn # additional Rare Monsters when Stabilised"]),
+    tablet("breach_effectiveness", "Breach", "Stronger rare Breach monsters", Some((5, 20)), &["#% increased Effectiveness of Rare Breach Monsters in Map"]),
+    tablet("breach_vruun", "Breach", "Chance of Vruun", Some((20, 50)), &["Unstable Breaches in Map have #% increased chance to contain Vruun, Marshal of Xesht"]),
+
+    tablet("delirium_splinters", "Delirium", "Simulacrum splinters", Some((15, 30)), &["#% increased Stack size of Simulacrum Splinters found in Map"]),
+    tablet("delirium_pack_size", "Delirium", "Delirium pack size", Some((15, 30)), &["Delirium Monsters in Map have #% increased Pack Size"]),
+    tablet("delirium_players", "Delirium", "More deliriousness", Some((15, 30)), &["Delirium Fog in Map applies #% increased Deliriousness to Players"]),
+    tablet("delirium_mirrors", "Delirium", "Fracturing mirrors", Some((15, 30)), &["Delirium Fog in Map spawns #% increased Fracturing Mirrors"]),
+    // The trade site's list has no space in it; whatever the game shows, it is found.
+    tablet("delirium_shards", "Delirium", "Mirror shards", Some((12, 26)), &["Delirium Fog in Map spawns #% increased Mirror Shards", "Delirium Fog in Map spawns #% increased MirrorShards"]),
+    tablet("delirium_bosses", "Delirium", "Chance of unique bosses", Some((15, 30)), &["Delirium Encounters in Map are #% more likely to spawn Unique Bosses"]),
+    tablet("delirium_slower", "Delirium", "Fog dissipates slower", Some((20, 30)), &["Delirium Fog in Map dissipates #% slower"]),
+    tablet("delirium_seconds", "Delirium", "Fog lasts longer (seconds)", Some((6, 12)), &["Delirium Fog in Map lasts # additional seconds before dissipating"]),
+    tablet("delirium_pause", "Delirium", "Rare kills pause the timer (seconds)", Some((3, 5)), &["Slaying Rare Monsters in Map pauses the Delirium Mirror Timer for # seconds"]),
+
+    tablet("expedition_remnant", "Expedition", "Chance of an extra Verisium Remnant", Some((30, 40)), &["Expeditions have +#% Surpassing chance to contain an additional Verisium Remnant"]),
+    tablet("expedition_verisium", "Expedition", "Verisium dropped", Some((15, 25)), &["Monsters from Verisium Remnants drop #% increased Verisium"]),
+    tablet("expedition_logbooks", "Expedition", "Logbooks dropped", Some((15, 25)), &["#% increased Quantity of Expedition Logbooks dropped by Runic Monsters in Map"]),
+    tablet("expedition_markers", "Expedition", "More runic monster markers", Some((15, 25)), &["Map contains #% increased number of Runic Monster Markers"]),
+    tablet("expedition_duplicate", "Expedition", "Chance to duplicate runic monsters", Some((30, 40)), &["Expeditions have +#% Surpassing chance to Duplicate Runic Monsters in Map"]),
+    tablet("expedition_runic", "Expedition", "Chance of an extra runic modifier", Some((25, 35)), &["Verisium Remnants have +#% chance to add an additional Runic Modifier in Map"]),
+    tablet("expedition_rarity", "Expedition", "Expedition monster rarity", Some((15, 25)), &["#% increased Expedition Monster Rarity in Map"]),
+    tablet("expedition_first", "Expedition", "First runic monsters are rare", None, &["The first unearthed Runic Monster will be a Rare Monster in Map", "The first # unearthed Runic Monsters will be Rare Monsters in Map"]),
+    tablet("expedition_boss", "Expedition", "Extra boss encased in ice", None, &["Expeditions contain 1 Additional Boss encased in ice in Map"]),
+    tablet("expedition_sentries", "Expedition", "Extra Verisium sentries", None, &["Expeditions contain 1 Additional Verisium Sentry in Map", "Expeditions contain # Additional Verisium Sentries in Map"]),
+    tablet("expedition_strongboxes", "Expedition", "Buried strongboxes", None, &["Expeditions contain 1 buried Strongbox in Map", "Expeditions contain # buried Strongboxes in Map"]),
+    tablet("expedition_relics", "Expedition", "Vaal relics", None, &["Expeditions contain 1 Vaal Relic in Map", "Expeditions contain # Vaal Relics in Map"]),
+    tablet("expedition_area", "Expedition", "Larger explosions", Some((5, 10)), &["#% increased Expedition Explosive Area of Effect in Map"]),
+
+    tablet("boss_waystones", "Overseer", "Waystones from map bosses", Some((18, 30)), &["#% increased Quantity of Waystones dropped by Map Bosses"]),
+    tablet("boss_quantity", "Overseer", "Items from map bosses", Some((13, 20)), &["#% increased Quantity of Items dropped by Map Bosses"]),
+    tablet("boss_rarity", "Overseer", "Item rarity from map bosses", Some((35, 60)), &["#% increased Rarity of Items dropped by Map Bosses"]),
+    tablet("boss_experience", "Overseer", "Experience from map bosses", Some((40, 80)), &["Map Bosses grant #% increased Experience"]),
+
+    tablet("ritual_omens", "Ritual", "Chance of omens", Some((35, 70)), &["Ritual Favours in Map have #% increased chance to be Omens"]),
+    tablet("ritual_tribute", "Ritual", "Tribute from sacrifices", Some((18, 30)), &["Monsters Sacrificed at Ritual Altars in Map grant #% increased Tribute"]),
+    tablet("ritual_rerolls", "Ritual", "Extra rerolls", None, &["Ritual Altars in Map allow rerolling Favours an additional time", "Ritual Altars in Map allow rerolling Favours # additional times"]),
+    tablet("ritual_reroll_cost", "Ritual", "Cheaper rerolls", Some((20, 30)), &["Rerolling Favours at Ritual Altars in Map costs #% reduced Tribute"]),
+    tablet("ritual_free_rerolls", "Ritual", "Chance of free rerolls", Some((3, 6)), &["Favours Rerolled at Ritual Altars in Map have #% chance to cost no Tribute"]),
+    tablet("ritual_defer_cost", "Ritual", "Cheaper deferring", Some((20, 30)), &["Deferring Favours at Ritual Altars in Map costs #% reduced Tribute"]),
+    tablet("ritual_sooner", "Ritual", "Deferred favours return sooner", Some((25, 40)), &["Favours Deferred at Ritual Altars in Map reappear #% sooner"]),
+    tablet("ritual_magic", "Ritual", "Chance revived monsters are magic", Some((35, 70)), &["Revived Monsters from Ritual Altars in Map have #% increased chance to be Magic"]),
+    tablet("ritual_rare", "Ritual", "Chance revived monsters are rare", Some((25, 40)), &["Revived Monsters from Ritual Altars in Map have #% increased chance to be Rare"]),
+
+    tablet("temple_crystal", "Temple", "Chance of an extra crystal", Some((5, 10)), &["#% chance to gain an additional Crystal from Vaal Beacons in Map"]),
+    tablet("temple_unique", "Temple", "Chance of a Vaal Beacon unique monster", Some((10, 25)), &["#% chance to add a Vaal Beacon Unique Monster to the Map"]),
+    tablet("temple_chests", "Temple", "Chance of rare Vaal Beacon chests", Some((30, 60)), &["#% increased chance Vaal Beacon Chests are Rare in Map"]),
+    tablet("temple_pack_size", "Temple", "Vaal Beacon pack size", Some((10, 30)), &["#% increased Pack Size for Monsters around Vaal Beacons in Map"]),
+    // One always there, or a chance of one: two modifiers to the game, the
+    // same wish to the player.
+    tablet("temple_packs", "Temple", "Extra packs around Vaal Beacons", None, &["# extra pack of Monsters around Vaal Beacons in Map", "#% chance for an extra packs of Monsters around Vaal Beacons in Map"]),
+    tablet("temple_monsters", "Temple", "Chance of more monsters from Vaal Beacons", Some((25, 50)), &["#% increased chance Vaal Beacons summon additional Monsters in Map"]),
+];
+
+/// The rest of a tablet's tooltip, which no modifier may be known by.
+const ON_TABLETS: &[&str] = &[
+    "Abyss Tablet",
+    "Breach Tablet",
+    "Delirium Tablet",
+    "Expedition Tablet",
+    "Irradiated Tablet",
+    "Overseer Tablet",
+    "Ritual Tablet",
+    "Temple Tablet",
+    "Item Level: 80",
+    "Adds Abysses to a Map",
+    "Adds an Otherworldy Breach to a Map",
+    "Adds a Mirror of Delirium to a Map",
+    "Adds a Kalguuran Expedition to a Map",
+    "Adds Irradiated to a Map",
+    "Empowers the Map Boss of a Map",
+    "Adds Ritual Altars to a Map",
+    "Adds Vaal Beacons to a Map",
+    "10 uses remaining",
+    "Can be used in a personal Map Device to add modifiers to a Map.",
+    "Corrupted",
+    "Unidentified",
+];
+
+/// What to look for in a tab of tablets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tablets {
+    /// The [`TABLETS`] looked for; none: every kind.
+    pub kinds: BTreeSet<String>,
+    /// The least maps it must still last; 0: any.
+    pub uses: u32,
+    /// The [`TABLET_MODS`] ticked, by id, each with the least of it (0 where
+    /// it has no number to choose).
+    pub least: BTreeMap<String, u32>,
+    /// A tablet needs every one of them, not just one.
+    pub all: bool,
+}
+
+impl Tablets {
+    /// Whether a modifier is one the kinds looked for can have. One that
+    /// isn't is neither shown nor searched for, and keeps its tick for when
+    /// its tablet is looked for again.
+    pub fn offers(&self, m: &TabletMod) -> bool {
+        m.group == ANY_TABLET || self.kinds.is_empty() || self.kinds.contains(m.group)
+    }
+}
+
 /// How much the search is shortened, from not at all on: the first that
 /// fits [`LIMIT`] is used.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -319,6 +525,90 @@ pub fn gear_search(ask: &Gear) -> String {
             false => quoted(&[mods.join("|")]),
         }
     })
+}
+
+/// The search text for tablets; empty when nothing is asked for.
+pub fn tablets(ask: &Tablets) -> String {
+    fitting(|squeeze| {
+        let mut parts = Vec::new();
+        let kinds: Vec<String> = TABLETS
+            .iter()
+            .filter(|kind| ask.kinds.contains(**kind))
+            .map(|kind| kind.to_lowercase())
+            .collect();
+        // "Tablet" is always asked for: the short words that tell one tablet
+        // modifier from another say nothing of what else is in the tab.
+        match kinds.as_slice() {
+            [] => parts.push("tablet".to_owned()),
+            [one] => parts.push(format!("{one} tablet")),
+            _ => parts.push(format!("({}) tablet", kinds.join("|"))),
+        }
+        if ask.uses > 1 {
+            parts.push(format!("{} uses rem", at_least(ask.uses)));
+        }
+        let mods: Vec<String> = TABLET_MODS
+            .iter()
+            .filter(|m| ask.offers(m))
+            .filter_map(|m| Some(tablet_mod(m, *ask.least.get(m.id)?, squeeze)))
+            .collect();
+        match ask.all {
+            true => parts.extend(mods),
+            false if mods.is_empty() => {}
+            false => parts.push(mods.join("|")),
+        }
+        if parts.len() == 1 && kinds.is_empty() {
+            return String::new();
+        }
+        quoted(&parts)
+    })
+}
+
+/// A pattern for one tablet modifier: the shortest words that are in each of
+/// its wordings and in no other modifier's, and its number if only a higher
+/// roll will do.
+fn tablet_mod(m: &TabletMod, least: u32, squeeze: Squeeze) -> String {
+    let lower =
+        |lines: &[&str]| -> Vec<String> { lines.iter().map(|l| l.to_lowercase()).collect() };
+    let own = lower(m.lines);
+    let others: Vec<String> = TABLET_MODS
+        .iter()
+        .filter(|other| other.id != m.id)
+        .flat_map(|other| lower(other.lines))
+        .chain(lower(ON_TABLETS))
+        .collect();
+    let first = own.first().map_or("", String::as_str);
+    let shortest = |squeeze| {
+        runs(first, squeeze)
+            .into_iter()
+            .filter(|run| own.iter().all(|line| line.contains(run.as_str())))
+            .filter(|run| !others.iter().any(|line| line.contains(run.as_str())))
+            .min_by_key(String::len)
+    };
+    let run = shortest(squeeze)
+        // "Verisium Sentry" and "Verisium Sentries" share no two whole words
+        // that are theirs alone.
+        .or_else(|| shortest(Squeeze::Bits(6)))
+        // "Monsters have 12% increased Effectiveness" is the end of what an
+        // Abyss tablet says of Abyssal Monsters: only where it starts tells
+        // them apart. (`^` is a line's start in the box: devilcatpoe.com's
+        // searches for 1.0 use it so.)
+        .unwrap_or_else(|| {
+            let start = parts(first).into_iter().next().unwrap_or_default();
+            format!("^{start}")
+        });
+    // The lowest roll or less is every roll: no number to spell out.
+    if m.rolls.is_none_or(|(lowest, _)| least <= lowest) {
+        return run;
+    }
+    let number = match m.percent() {
+        true => format!("{}%", at_least(least)),
+        false => at_least(least),
+    };
+    // The words may stand on either side of the number.
+    match (first.find('#'), first.find(run.trim_start_matches('^'))) {
+        (Some(number_at), Some(run_at)) if run_at < number_at => format!("{run}.*{number}"),
+        _ => format!("{number}.*{run}"),
+    }
 }
 
 /// How long a search is, as the game's box counts it.
@@ -516,7 +806,7 @@ mod tests {
                     Some(rest) => (true, rest),
                     None => (false, part),
                 };
-                let re = regex::Regex::new(&format!("(?i){pattern}")).unwrap();
+                let re = regex::Regex::new(&format!("(?im){pattern}")).unwrap();
                 re.is_match(item) != not
             })
     }
@@ -752,5 +1042,157 @@ mod tests {
         };
         let search = gear_search(&ask);
         assert!(length(&search) <= LIMIT, "{} {search}", length(&search));
+    }
+
+    /// A tablet as its tooltip shows it, with one modifier's line.
+    fn tablet_with(kind: &str, line: &str) -> String {
+        format!(
+            "Planar Challenge\n{kind} Tablet\nItem Level: 80\nAdds Ritual Altars to a Map\n\
+             7 uses remaining\n{line}\n\
+             Can be used in a personal Map Device to add modifiers to a Map."
+        )
+    }
+
+    fn tablets_with(mods: &[(&str, u32)]) -> Tablets {
+        Tablets {
+            least: mods.iter().map(|(id, n)| ((*id).to_owned(), *n)).collect(),
+            ..Tablets::default()
+        }
+    }
+
+    /// At every length of search, in every wording the game has for it.
+    #[test]
+    fn each_tablet_mod_is_told_from_every_other() {
+        for squeeze in SQUEEZES {
+            for m in TABLET_MODS {
+                let run = tablet_mod(m, 0, squeeze);
+                assert!(run.len() >= 5, "{}: {run:?}", m.id);
+                let search = format!("\"{run}\"");
+                assert!(!lights(&search, &tablet_with("Ritual", "")), "{search}");
+                for line in m.lines {
+                    let item = tablet_with("Ritual", &line.replace('#', "33"));
+                    assert!(lights(&search, &item), "{search} on {line:?}");
+                }
+                // All the others on one tablet: quicker than one by one.
+                let others: Vec<&str> = TABLET_MODS
+                    .iter()
+                    .filter(|other| other.id != m.id)
+                    .flat_map(|other| other.lines.iter().copied())
+                    .collect();
+                let item = tablet_with("Ritual", &others.join("\n").replace('#', "33"));
+                assert!(!lights(&search, &item), "{search} for {}", m.id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_tablet_mods_least_roll_is_held_to() {
+        for m in TABLET_MODS {
+            let Some((lowest, highest)) = m.rolls else {
+                continue;
+            };
+            for squeeze in SQUEEZES {
+                for least in [lowest + 1, highest] {
+                    let search = format!("\"{}\"", tablet_mod(m, least, squeeze));
+                    for n in [lowest, least - 1, least, highest] {
+                        let line = m.lines[0].replace('#', &n.to_string());
+                        assert_eq!(
+                            lights(&search, &tablet_with("Ritual", &line)),
+                            n >= least,
+                            "{search} on {line:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tablets_by_kind_and_uses_left() {
+        let mut ask = Tablets::default();
+        assert_eq!(tablets(&ask), "", "nothing asked for");
+        ask.kinds.insert("Breach".into());
+        assert_eq!(tablets(&ask), r#""breach tablet""#);
+        ask.kinds.insert("Ritual".into());
+        let search = tablets(&ask);
+        for kind in TABLETS {
+            let wanted = ["Breach", "Ritual"].contains(kind);
+            assert_eq!(lights(&search, &tablet_with(kind, "")), wanted, "{kind}");
+        }
+        ask.uses = 7;
+        assert!(lights(&tablets(&ask), &tablet_with("Ritual", "")));
+        ask.uses = 8;
+        assert!(!lights(&tablets(&ask), &tablet_with("Ritual", "")));
+        let new = tablet_with("Ritual", "").replace("7 uses", "10 uses");
+        assert!(lights(&tablets(&ask), &new));
+    }
+
+    #[test]
+    fn any_or_all_of_the_tablet_mods() {
+        let one = tablet_with("Ritual", "6% increased Pack Size in Map");
+        let both = tablet_with(
+            "Ritual",
+            "6% increased Pack Size in Map\nMap has 31% increased number of Rare Monsters",
+        );
+        let mut ask = tablets_with(&[("pack_size", 6), ("rare_monsters", 30)]);
+        assert!(lights(&tablets(&ask), &one));
+        ask.all = true;
+        assert!(!lights(&tablets(&ask), &one));
+        assert!(lights(&tablets(&ask), &both));
+        // One from a newer version of the app: not searched for.
+        assert_eq!(tablets(&tablets_with(&[("not_known", 1)])), "");
+    }
+
+    /// A Breach modifier's tick says nothing once only Ritual tablets are
+    /// looked for: its row isn't on screen to be taken off.
+    #[test]
+    fn a_mod_of_a_tablet_not_looked_for_is_left_out() {
+        let mut ask = tablets_with(&[("breach_hiveblood", 0), ("pack_size", 0)]);
+        assert!(tablets(&ask).contains("hiveblood"));
+        ask.kinds.insert("Ritual".into());
+        let search = tablets(&ask);
+        assert!(!search.contains("hiveblood"), "{search}");
+        assert!(search.contains("size in"), "{search}");
+    }
+
+    #[test]
+    fn a_long_tablet_list_is_shortened_to_fit() {
+        let ask = Tablets {
+            least: TABLET_MODS
+                .iter()
+                .take(16)
+                .map(|m| (m.id.to_owned(), 0))
+                .collect(),
+            ..Tablets::default()
+        };
+        let search = tablets(&ask);
+        assert!(length(&search) <= LIMIT, "{} {search}", length(&search));
+    }
+
+    #[test]
+    fn the_tablet_list_holds_together() {
+        let index = crate::stats::index();
+        let site = fixture("../http/lists/stats-recorded.json");
+        let mut ids = BTreeSet::new();
+        for m in TABLET_MODS {
+            assert!(ids.insert(m.id), "{} twice", m.id);
+            assert!(
+                m.group == ANY_TABLET || TABLETS.contains(&m.group),
+                "{}",
+                m.id
+            );
+            // EE2's list lacks one that the trade site's own has.
+            assert!(
+                m.lines.iter().any(|l| index.lookup(l).next().is_some()
+                    || site.contains(&format!("\"text\":\"{l}\""))),
+                "{:?} isn't a line of the game's",
+                m.lines
+            );
+        }
+        let names: BTreeSet<String> = TABLETS.iter().map(|k| format!("{k} Tablet")).collect();
+        for name in &names {
+            let quoted = format!("\"name\": \"{name}\"");
+            assert!(crate::data::ITEMS_NDJSON.contains(&quoted), "{name}");
+        }
     }
 }

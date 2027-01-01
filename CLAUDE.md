@@ -160,7 +160,7 @@ crates/
     free_search.rs                     a trade search by hand (`trade-search`): flags and
                                        a raw query -> the site's JSON; stats by their words
     stash_search.rs                    Stash search: text for the game's search box (250 characters),
-                                       waystones and gear; each mod by its shortest telling words
+                                       waystones, tablets and gear; each mod by its shortest telling words
     sale_signs.rs                      the log's signs of a sale: Ange's line, a buyer in and out
     sales.rs                           what the player really sold, by the trade site's history: read,
                                        told apart from each other, held against what the app had said

@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, RichText, Ui};
 use pricer_core::stash_search::{
-    self, Bonus, GEAR, Gear, GearMod, LIMIT, MODS, TOP_TIER, Waystones,
+    self, Bonus, GEAR, Gear, GearMod, LIMIT, MODS, TABLET_MODS, TABLET_USES, TABLETS, TOP_TIER,
+    TabletMod, Tablets, Waystones,
 };
 use pricer_core::waystone::Mark;
 use serde::{Deserialize, Serialize};
@@ -20,14 +21,41 @@ use serde_json::{Value, json};
 use super::market::MarketUse;
 use super::panel::{BAD, MUTED, RISING};
 
+/// What is looked for: a page each.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Page {
+    Waystones,
+    Tablets,
+    Gear,
+}
+
 /// What was ticked, as kept between runs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Kept {
-    /// The gear page is shown, not the waystones'.
+    /// The gear page is shown. Two flags and not the [`Page`]: files kept
+    /// before there were tablets have this one.
     gear_shown: bool,
+    /// The tablets' page is shown.
+    tablets_shown: bool,
     waystones: Waystones,
+    tablets: Tablets,
     gear: Gear,
+}
+
+impl Kept {
+    fn page(&self) -> Page {
+        match (self.tablets_shown, self.gear_shown) {
+            (true, _) => Page::Tablets,
+            (false, true) => Page::Gear,
+            (false, false) => Page::Waystones,
+        }
+    }
+
+    fn turn_to(&mut self, page: Page) {
+        self.tablets_shown = page == Page::Tablets;
+        self.gear_shown = page == Page::Gear;
+    }
 }
 
 pub struct StashTab {
@@ -79,8 +107,8 @@ impl StashTab {
 
     /// The waystones' page, for the waystone check's button.
     pub fn show_waystones(&mut self) {
-        if self.kept.gear_shown {
-            self.kept.gear_shown = false;
+        if self.kept.page() != Page::Waystones {
+            self.kept.turn_to(Page::Waystones);
             self.changed();
         }
     }
@@ -96,10 +124,12 @@ impl StashTab {
     }
 
     fn work_out(&mut self) {
-        let text = if self.kept.gear_shown {
-            stash_search::gear_search(&self.kept.gear)
-        } else {
-            stash_search::waystones(&self.kept.waystones, &self.avoid, &self.want)
+        let text = match self.kept.page() {
+            Page::Waystones => {
+                stash_search::waystones(&self.kept.waystones, &self.avoid, &self.want)
+            }
+            Page::Tablets => stash_search::tablets(&self.kept.tablets),
+            Page::Gear => stash_search::gear_search(&self.kept.gear),
         };
         if text != self.text {
             self.text = text;
@@ -125,7 +155,9 @@ impl StashTab {
     pub fn state(&self) -> Value {
         json!({
             "gear_shown": self.kept.gear_shown,
+            "tablets_shown": self.kept.tablets_shown,
             "waystones": self.kept.waystones,
+            "tablets": self.kept.tablets,
             "gear": self.kept.gear,
             "text": self.text,
             "length": stash_search::length(&self.text),
@@ -137,23 +169,24 @@ impl StashTab {
 /// The tab's contents, its choices at most `height` tall.
 pub fn contents(ui: &mut Ui, s: &mut StashTab, height: f32) -> Option<MarketUse> {
     let before = s.kept.clone();
+    let mut page = s.kept.page();
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut s.kept.gear_shown, false, "Waystones");
-        ui.selectable_value(&mut s.kept.gear_shown, true, "Gear and vendors");
+        ui.selectable_value(&mut page, Page::Waystones, "Waystones");
+        ui.selectable_value(&mut page, Page::Tablets, "Tablets");
+        ui.selectable_value(&mut page, Page::Gear, "Gear and vendors");
     });
+    s.kept.turn_to(page);
     let mut used = result(ui, s);
     super::look::separator(ui);
     egui::ScrollArea::vertical()
-        // The two pages scroll apart.
-        .id_salt(("stash search", s.kept.gear_shown))
+        // The pages scroll apart.
+        .id_salt(("stash search", page as u8))
         .max_height(height)
         .auto_shrink([false, true])
-        .show(ui, |ui| {
-            if s.kept.gear_shown {
-                gear(ui, &mut s.kept.gear);
-            } else {
-                waystones(ui, s, &mut used);
-            }
+        .show(ui, |ui| match page {
+            Page::Waystones => waystones(ui, s, &mut used),
+            Page::Tablets => tablets(ui, &mut s.kept.tablets),
+            Page::Gear => gear(ui, &mut s.kept.gear),
         });
     if s.kept != before {
         s.changed();
@@ -304,6 +337,95 @@ fn marked(ui: &mut Ui, mods: &[String], mark: Mark, used: &mut Option<MarketUse>
     });
 }
 
+fn tablets(ui: &mut Ui, ask: &mut Tablets) {
+    ui.label(RichText::new("Kinds of tablet").strong());
+    ui.horizontal_wrapped(|ui| {
+        for kind in TABLETS {
+            let mut on = ask.kinds.contains(*kind);
+            if ui.checkbox(&mut on, *kind).changed() {
+                if on {
+                    ask.kinds.insert((*kind).to_owned());
+                } else {
+                    ask.kinds.remove(*kind);
+                }
+            }
+        }
+    });
+    if ask.kinds.is_empty() {
+        ui.label(
+            RichText::new("None ticked: every kind is looked for.")
+                .small()
+                .color(MUTED),
+        );
+    }
+    ui.horizontal(|ui| {
+        ui.label("Uses left, at least");
+        least(ui, &mut ask.uses, TABLET_USES, "");
+    });
+    super::look::separator(ui);
+    ui.horizontal(|ui| {
+        ui.label("Light up tablets with");
+        ui.radio_value(&mut ask.all, false, "any of these");
+        ui.radio_value(&mut ask.all, true, "all of these");
+    });
+    for group in TABLET_MODS.chunk_by(|a, b| a.group == b.group) {
+        let Some(first) = group.first() else { continue };
+        // Only what the kinds ticked can have: 86 rows are a long list.
+        if !ask.offers(first) {
+            continue;
+        }
+        ui.add_space(4.0);
+        ui.label(RichText::new(first.group).strong());
+        egui::Grid::new(("tablet", first.group))
+            .num_columns(2)
+            .show(ui, |ui| {
+                for m in group {
+                    tablet_row(ui, ask, m);
+                    ui.end_row();
+                }
+            });
+    }
+}
+
+fn tablet_row(ui: &mut Ui, ask: &mut Tablets, m: &TabletMod) {
+    let mut on = ask.least.contains_key(m.id);
+    // The label is short: the game's own line says the rest.
+    let number = m.rolls.map_or("1 or more".to_owned(), |(lowest, highest)| {
+        format!("({lowest}-{highest})")
+    });
+    let line = m
+        .lines
+        .first()
+        .map_or(String::new(), |l| l.replace('#', &number));
+    if ui.checkbox(&mut on, m.label).on_hover_text(line).changed() {
+        if on {
+            // The lowest roll, which is any of them.
+            let lowest = m.rolls.map_or(0, |(lowest, _)| lowest);
+            ask.least.insert(m.id.to_owned(), lowest);
+        } else {
+            ask.least.remove(m.id);
+        }
+    }
+    let (Some(value), Some((lowest, highest))) = (ask.least.get_mut(m.id), m.rolls) else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("at least").small().color(MUTED));
+        let unit = if m.percent() { "%" } else { "" };
+        ui.add(
+            egui::DragValue::new(value)
+                .range(lowest..=highest)
+                .speed(0.3)
+                .suffix(unit),
+        );
+        ui.label(
+            RichText::new(format!("rolls {lowest} to {highest}{unit}"))
+                .small()
+                .color(MUTED),
+        );
+    });
+}
+
 fn gear(ui: &mut Ui, ask: &mut Gear) {
     ui.horizontal(|ui| {
         ui.label("Light up items with");
@@ -367,6 +489,30 @@ mod tests {
         again.show_waystones();
         again.save();
         assert_eq!(StashTab::new(dir.path(), true).text, text);
+    }
+
+    /// The tablets' page is kept too, and a file from before it opens where
+    /// it was left.
+    #[test]
+    fn the_tablets_page_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("stash-search.json"),
+            r#"{"gear_shown": true}"#,
+        )
+        .unwrap();
+        let mut s = StashTab::new(dir.path(), true);
+        assert_eq!(s.kept.page(), Page::Gear);
+        s.kept.turn_to(Page::Tablets);
+        s.changed();
+        assert_eq!(s.text, "");
+        s.kept.tablets.kinds.insert("Ritual".into());
+        s.changed();
+        s.save();
+        let mut again = StashTab::new(dir.path(), true);
+        assert_eq!(again.text, r#""ritual tablet""#);
+        again.show_waystones();
+        assert_eq!(again.kept.page(), Page::Waystones);
     }
 
     /// A mod marked in the price panel is in the search at once, and a

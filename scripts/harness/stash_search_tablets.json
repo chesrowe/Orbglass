@@ -1,0 +1,27 @@
+{
+  "about": "The Stash search tab's Tablets page: nothing asked for at first; a kind alone, two modifiers any or all, Copy, and back to the gear page.",
+  "steps": [
+    {"market": "Currency"},
+    {"wait": "ready"},
+    {"click": {"label": "Stash search", "role": "Tab"}},
+    {"click": {"label": "Tablets", "exact": true}},
+    {"expect_state": {"path": "/market/stash/tablets_shown", "equals": true}},
+    {"expect_state": {"path": "/market/stash/text", "equals": ""}},
+    {"tree": "stash-search-tablets.txt"},
+    {"click": {"label": "Ritual", "role": "CheckBox", "exact": true}},
+    {"expect_state": {"path": "/market/stash/text", "equals": "\"ritual tablet\""}},
+    {"expect_text": "More rare monsters"},
+    {"click": {"label": "More rare monsters", "exact": true}},
+    {"click": {"label": "Pack size", "exact": true}},
+    {"expect_text": "rolls 5 to 7%"},
+    {"expect_state": {"path": "/market/stash/text", "equals": "\"ritual tablet\" \"number of rare|size in\""}},
+    {"click": {"label": "all of these", "exact": true}},
+    {"expect_state": {"path": "/market/stash/text", "equals": "\"ritual tablet\" \"number of rare\" \"size in\""}},
+    {"shot": "stash-search-tablets.png"},
+    {"click": {"label": "Copy", "role": "Button", "exact": true}},
+    {"expect_state": {"path": "/clipboard", "contains": "ritual tablet"}},
+    {"click": {"label": "Gear and vendors", "exact": true}},
+    {"expect_state": {"path": "/market/stash/tablets_shown", "equals": false}},
+    {"expect_state": {"path": "/market/stash/gear_shown", "equals": true}}
+  ]
+}
