@@ -7,6 +7,7 @@ use super::desc::{Descriptions, Value};
 use super::forge::Mark;
 use super::orbs::{CraftItem, Rarity, Sockets};
 use super::pool::{self, Entry, ItemMod};
+use super::priced::Weapon;
 use super::{Affix, BaseDef, CraftData, ModDef};
 use crate::item::{self, ModKind, ParsedItem, ParsedMod};
 use crate::item_rules::Allowed;
@@ -141,6 +142,7 @@ pub fn from_parsed<'a>(
             added_sockets: 0,
             sockets: sockets_of(item),
             unique_lines: Vec::new(),
+            weapon: Weapon::of(item),
             allowed: Allowed::of_implicits(item, &base.name),
         },
         base,
@@ -637,6 +639,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         let text = copy_text(copied, &item);
@@ -670,6 +673,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         let text = copy_text(copied, &item);
@@ -721,6 +725,7 @@ mod tests {
             added_sockets: 0,
             sockets: sockets_of(&parsed),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         assert_eq!(item.socket_count(), 3);
@@ -775,6 +780,7 @@ mod tests {
             added_sockets: 0,
             sockets: sockets_of(&parsed),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         // As if it were a helmet: one socket, a Soul Core of Tacati.
@@ -823,6 +829,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         let text = copy_text(copied, &item);
@@ -907,6 +914,7 @@ mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         let text = copy_text(copied, &normal);

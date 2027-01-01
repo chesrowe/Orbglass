@@ -310,7 +310,7 @@ crates/
                                        listing the app's checks saw lately (which modifiers
                                        people pay for);
                                        paid_for.rs: what a kind of item is paid for, learned from
-                                       a collected sample (data/prices/; rings, amulets), and how
+                                       a collected sample (data/prices/; rings, amulets, daggers by their DPS), and how
                                        to learn the next kind;
                                        advisor_words.rs: a craft as numbered steps, what it
                                        might give; making.rs: "Make an item": the cheapest way

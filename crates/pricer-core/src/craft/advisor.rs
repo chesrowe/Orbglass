@@ -55,6 +55,7 @@ use super::omens::{OmenKind, Target};
 use super::orbs::{self, CraftItem, Orb, OrbKind, Rarity, Tier};
 use super::paid_for::{self, PaidFor};
 use super::pool::{self, Entry, ItemMod};
+use super::priced::Hits;
 use super::session::{Ask, Dice, Session, omen_name};
 use super::{Affix, CraftData, CurrencyDef};
 use crate::quick;
@@ -761,6 +762,8 @@ pub struct Bench<'a> {
     /// mod that can come up adds by it (worked out once: every roll asks).
     paid: Option<&'static PaidFor>,
     adds: HashMap<String, f64>,
+    /// The mods that change a weapon's own damage, where that is paid for.
+    hitting: HashMap<String, &'a ModDef>,
 }
 
 /// A mod told by its name, where the simulator didn't recognise the roll.
@@ -856,8 +859,16 @@ impl<'a> Bench<'a> {
             worth,
             paid,
             adds: HashMap::new(),
+            hitting: HashMap::new(),
             category,
         };
+        if session.item.weapon.is_some() {
+            let own = kit.data.mods.iter().filter(|m| ids.contains(m.id.as_str()));
+            bench.hitting = own
+                .filter(|m| Hits::of_rolls(m.stats.iter().map(|s| (s.id.as_str(), s.max))).any())
+                .map(|m| (m.id.clone(), m))
+                .collect();
+        }
         if let Some(paid) = bench.paid {
             let adds = |m: &ModDef| {
                 let kind = paid_for::kind(m.affix, &m.families);
@@ -965,15 +976,43 @@ impl<'a> Bench<'a> {
         let mut goods = self.goods(item);
         goods.extend(more.map(|m| good(m.affix, &m.families, &m.id, self.worth[&m.id])));
         let look = Look::of(goods);
-        let Some(paid) = self.paid else {
+        // A weapon's prices go by its damage: one whose damage isn't known goes
+        // by the ratings, as they at least count the mods that make it.
+        let dps = self.dps(item, more);
+        let Some(paid) = self.paid.filter(|p| dps.is_some() || !p.by_dps()) else {
             return look;
         };
+        let damage = dps
+            .filter(|_| paid.by_dps())
+            .map_or(0.0, |dps| paid.of_dps(dps));
         let own = item.mods.iter().map(|m| self.adds(paid, m));
         let more = more.map_or(0.0, |m| self.adds[&m.id]);
         Look {
-            score: Market::score_for(paid.start + own.sum::<f64>() + more),
+            score: Market::score_for(paid.start + damage + own.sum::<f64>() + more),
             ..look
         }
+    }
+
+    /// What a mod does for a weapon's damage.
+    pub(super) fn hits(&self, m: &ItemMod) -> Hits {
+        match m.id.as_deref() {
+            Some(id) => self.hitting.get(id).map_or(Hits::default(), |d| {
+                let stats = d.stats.iter().map(|s| s.id.as_str());
+                Hits::of_rolls(stats.zip(m.values.iter().copied()))
+            }),
+            None => Hits::of_lines(m.lines.iter().map(String::as_str)),
+        }
+    }
+
+    /// A weapon's physical and elemental damage per second, with one mod more
+    /// at its middle rolls if given; `None` for anything else.
+    pub(super) fn dps(&self, item: &CraftItem, more: Option<&ModDef>) -> Option<(f64, f64)> {
+        let weapon = item.weapon?;
+        let more = more.and_then(|m| self.hitting.get(&m.id)).map(|m| {
+            let middle = m.stats.iter().map(|s| (s.id.as_str(), (s.min + s.max) / 2));
+            Hits::of_rolls(middle)
+        });
+        Some(weapon.dps(item.mods.iter().map(|m| self.hits(m)).chain(more)))
     }
 
     /// A mod's kind as [`PaidFor`] names it, and its rating.
@@ -1998,6 +2037,7 @@ pub(super) mod tests {
             added_sockets: 0,
             sockets: Default::default(),
             unique_lines: Vec::new(),
+            weapon: None,
             allowed: Default::default(),
         };
         for id in mods {
@@ -2236,6 +2276,105 @@ pub(super) mod tests {
         market.learn_item(&item, bench.look(&item), Some(48_000.0));
         let lost = market.curve().of(&look(&["Minion", "Cold"]));
         assert!(lost < 5_000.0, "{lost}");
+    }
+
+    /// A dagger is told by what it does, not by how good each of its mods is:
+    /// increased damage is worth little on a weak one and much on a strong one.
+    #[test]
+    fn a_dagger_is_told_by_its_damage() {
+        let stat = |id: &str, min, max| StatRange {
+            id: id.into(),
+            min,
+            max,
+        };
+        let def = |id: &str, affix, family: &str, stats| ModDef {
+            id: id.into(),
+            name: id.into(),
+            affix,
+            level: 1,
+            families: vec![family.into()],
+            stats,
+            enchant: false,
+        };
+        let flat = ["minimum", "maximum"]
+            .map(|end| stat(&format!("local_{end}_added_physical_damage"), 40, 40));
+        let mods = vec![
+            def("Flat", Affix::Prefix, "PhysicalDamage", flat.to_vec()),
+            def(
+                "Percent",
+                Affix::Prefix,
+                "LocalPhysicalDamagePercent",
+                vec![stat("local_physical_damage_+%", 150, 150)],
+            ),
+            def(
+                "Leech",
+                Affix::Suffix,
+                "LifeLeech",
+                vec![stat("leech", 8, 8)],
+            ),
+        ];
+        let words = "description\n\t2 local_minimum_added_physical_damage \
+                     local_maximum_added_physical_damage\n\t1\n\t\t# # \
+                     \"Adds {0} to {1} Physical Damage\"\n\
+                     description\n\t1 local_physical_damage_+%\n\t1\n\t\t# \
+                     \"{0}% increased Physical Damage\"\n\
+                     description\n\t1 leech\n\t1\n\t\t# \
+                     \"Leeches {0}% of Physical Damage as Life\"\n";
+        let base = BaseDef {
+            id: "Dagger1".into(),
+            name: "Glass Shank".into(),
+            class: "Daggers".into(),
+            drop_level: 1,
+        };
+        let mut coe = CoeData::default();
+        coe.base_class.insert("Dagger1".into(), 1);
+        let rolls = mods.iter().map(|m| (m.id.clone(), 100)).collect();
+        coe.class_mods.insert(1, rolls);
+        let kit = Kit::new(
+            CraftData {
+                mods,
+                bases: vec![base],
+                descriptions: desc::parse(words, |_| true),
+                ..CraftData::default()
+            },
+            coe,
+        );
+        let copied = crate::parse(
+            "Item Class: Daggers\nRarity: Normal\nGlass Shank\n--------\n\
+             Physical Damage: 20-60\nAttacks per Second: 1.50\n--------\nItem Level: 80",
+        )
+        .unwrap();
+        let (s, pool) = kit.open(&copied).unwrap();
+        let dagger = |mods: &[&str]| {
+            let mut item = s.item.clone();
+            item.rarity = Rarity::Rare;
+            for id in mods {
+                item.add(kit.find(id).unwrap(), &[], &wordless());
+            }
+            item
+        };
+        let bench = Bench::new(&kit, &s, &pool);
+        // 40 a hit, 20% quality, 1.5 a second: 72; with 40 more 144, and with
+        // 150% on top 360.
+        let dps = |mods: &[&str]| bench.dps(&dagger(mods), None).unwrap().0.round();
+        assert_eq!(
+            [dps(&[]), dps(&["Flat"]), dps(&["Flat", "Percent"])],
+            [72.0, 144.0, 360.0]
+        );
+        let price = |mods: &[&str]| Market::typical(bench.look(&dagger(mods)).score);
+        let paid = PaidFor::of("weapon.dagger").unwrap();
+        let by_hand = paid.start + paid.of_dps((360.0, 0.0));
+        assert!((price(&["Flat", "Percent"]) - by_hand).abs() < 1e-9);
+        let on_weak = price(&["Percent"]) - price(&[]);
+        let on_strong = price(&["Flat", "Percent"]) - price(&["Flat"]);
+        assert!(on_strong > 3.0 * on_weak, "{on_strong} {on_weak}");
+        // One mod more by an orb comes to the same as having it.
+        let more = bench.look_with(&dagger(&["Flat"]), kit.find("Percent"));
+        assert!((more.score - bench.look(&dagger(&["Flat", "Percent"])).score).abs() < 1e-9);
+        // A copy without its damage goes by the ratings.
+        let mut blind = dagger(&["Flat"]);
+        blind.weapon = None;
+        assert!(bench.look(&blind).score > 0.0);
     }
 
     /// Mods no orb gives a ring, and those a catalyst raised past their range,
