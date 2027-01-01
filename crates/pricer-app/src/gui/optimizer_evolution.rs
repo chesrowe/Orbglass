@@ -289,7 +289,7 @@ fn pick_lines(
 
 /// Opens a find's row in the list, which has it whether or not it is one of
 /// the best ten (`super::rows`).
-fn open(o: &mut Optimizer, file: &Path, found_at: u64, score: f64) {
+pub(super) fn open(o: &mut Optimizer, file: &Path, found_at: u64, score: f64) {
     let id = RowId::Find((file.to_owned(), found_at, score.to_bits()));
     o.open_row(&id, false);
     o.evolution.bring = true;

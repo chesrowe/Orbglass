@@ -365,7 +365,17 @@ fn search(k: &Kept, now: u64) -> Search {
             let steps = pricer_core::steps::long_steps(&s.ask);
             pricer_core::steps::line(&steps, step)
         }),
-        finds: s.top.iter().take(FINDS).map(|f| found(s, f)).collect(),
+        finds: if s.top.is_empty() {
+            // The build changed and nothing is found on it yet: what there
+            // was before, each marked so, not an empty page.
+            s.earlier()
+                .into_iter()
+                .take(FINDS)
+                .map(|f| found(s, f))
+                .collect()
+        } else {
+            s.top.iter().take(FINDS).map(|f| found(s, f)).collect()
+        },
         can: can(k),
     }
 }
@@ -386,9 +396,14 @@ fn found(s: &LongState, f: &Find) -> Found {
             items.push(format!("{n} {one}{}", plural(n)));
         }
     }
+    let kind = stage_label(&f.stage);
     Found {
-        gain: s.gain_text(f.score).unwrap_or_default(),
-        kind: stage_label(&f.stage).to_owned(),
+        gain: s.gain_of(f).unwrap_or_default(),
+        kind: if s.build_of(f) == s.build_hash {
+            kind.to_owned()
+        } else {
+            format!("{kind}, before your build changed")
+        },
         items,
     }
 }
@@ -754,6 +769,29 @@ mod tests {
         assert_eq!(v["searches"][0]["name"], "Poison Shadow");
         assert_eq!(v["searches"][0]["id"], "ab12");
         assert_eq!(v["searches"][0]["can"][0]["do"], "stop");
+    }
+
+    /// The build changed and nothing is found on it yet: the finds from
+    /// before, marked so, each told against the build it was found on.
+    #[test]
+    fn finds_from_before_the_build_changed_are_shown_till_there_are_others() {
+        let mut k = kept(state(Status::Paused, 5));
+        for f in &mut k.state.top {
+            f.start = Some(f.score / 1.5);
+            f.moves = vec![
+                serde_json::from_value(json!({
+                    "kind": "item", "text": "Belt", "gain": "", "score_after": f.score,
+                    "change": {"kind": "alloc", "node": 1},
+                }))
+                .unwrap(),
+            ];
+        }
+        let now = super::search(&k, 0).finds;
+        assert!(!now.is_empty() && !now[0].kind.contains("changed"));
+        k.state.build_changed("another".into(), 5);
+        let before = super::search(&k, 0).finds;
+        assert!(before[0].kind.ends_with(", before your build changed"));
+        assert_eq!(before[0].gain, "+50.0%");
     }
 
     #[test]

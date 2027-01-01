@@ -239,10 +239,44 @@ pub fn saved_hash(path: &Path) -> Option<String> {
 }
 
 fn hash_with_plan(text: &str, plan: &str) -> String {
-    hash_text(&format!(
-        "{}\n{plan}",
-        pricer_core::long_search::build_fingerprint(text)
-    ))
+    use pricer_core::long_search::build_fingerprint as print;
+    // (The plan is the whole build with the changes in it, written by PoB
+    // as the build's file is: the same noise.)
+    format!(
+        "{HASH_KIND}{}",
+        hash_text(&format!("{}\n{}", print(text), print(plan)))
+    )
+}
+
+/// What a hash of today's fingerprint starts with, so that one made by the
+/// fingerprint of before 2027-01-01 (bare) is known for what it is.
+const HASH_KIND: &str = "2-";
+
+/// A search kept with a hash of the old fingerprint, told by today's when
+/// its build is still the one it ran on. Left alone, the hash would differ
+/// from any made now, and every search anyone has would start over at the
+/// update. One whose build did change keeps its old hash: changed it is.
+fn hash_by_todays_rules(file: &Path, state: &mut LongState) {
+    if state.build_hash.starts_with(HASH_KIND) {
+        return;
+    }
+    // (`<cache>/pob-calc/long/<id>.json`: the plan is beside that folder.)
+    let Some(calc_dir) = file.parent().and_then(Path::parent) else {
+        return;
+    };
+    let build = Path::new(&state.build);
+    let Ok(text) = std::fs::read_to_string(build) else {
+        return;
+    };
+    let old = pricer_core::long_search::build_fingerprint_before_2027(&text);
+    let open = crate::pob_calc::plan_text(calc_dir, build).unwrap_or_default();
+    // With the plan open on it or without, as `found_on` looks.
+    for plan in ["", &open] {
+        if hash_text(&format!("{old}\n{plan}")) == state.build_hash {
+            state.build_hash = hash_with_plan(&text, plan);
+            return;
+        }
+    }
 }
 
 /// The build a search's finds are changes to, as text: the build's file, or
@@ -320,7 +354,9 @@ pub fn now() -> u64 {
 
 pub fn read(path: &Path) -> Option<LongState> {
     let text = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&text).ok()
+    let mut state = serde_json::from_str(&text).ok()?;
+    hash_by_todays_rules(path, &mut state);
+    Some(state)
 }
 
 fn write(path: &Path, state: &LongState) -> Result<()> {
@@ -1919,6 +1955,26 @@ pub fn print_state(state: &LongState, at: u64) {
             println!("        {item}");
         }
     }
+    // (Each against the build it was found on: the new one's start says
+    // nothing of it.)
+    let earlier = state.earlier();
+    if !earlier.is_empty() {
+        println!("  from before the build changed:");
+    }
+    for f in earlier {
+        println!(
+            "   -  {}{}  ({})",
+            pricer_core::pob::thousands(f.score),
+            (state
+                .gain_of(f)
+                .map(|g| format!(" ({g} over the build then)")))
+            .unwrap_or_default(),
+            stage_label(&f.stage)
+        );
+        for item in f.items() {
+            println!("        {item}");
+        }
+    }
     print_ideas(state);
     if !state.tally.is_empty() {
         println!("  each new best:");
@@ -2769,6 +2825,47 @@ mod tests {
             ..find
         };
         assert!(find_to_send(cache.path(), &build, &hash, &bare).is_err());
+    }
+
+    /// A search kept by a version from before the fingerprint changed
+    /// (2027-01-01) isn't told its build changed by the update alone; one
+    /// whose build did change still is.
+    #[test]
+    fn an_older_versions_search_still_knows_its_build() {
+        let cache = tempfile::tempdir().unwrap();
+        let build = cache.path().join("A.xml");
+        let text = "<PathOfBuilding2>\n\t<Build level=\"90\">\n\t</Build>\n</PathOfBuilding2>\n";
+        std::fs::write(&build, text).unwrap();
+        let old = |plan: &str| {
+            let print = pricer_core::long_search::build_fingerprint_before_2027(text);
+            hash_text(&format!("{print}\n{plan}"))
+        };
+        let file = dir(cache.path()).join("a.json");
+        let read_back = |hash: String| {
+            let ask = OptimizeRequest::default();
+            let state = LongState::new(build.display().to_string(), hash, ask, 1);
+            write(&file, &state).unwrap();
+            read(&file).unwrap().build_hash
+        };
+        let now = || build_hash(cache.path(), &build).unwrap();
+        assert_eq!(read_back(old("")), now());
+        // One of today's is left as it is.
+        assert_eq!(read_back(now()), now());
+
+        // With a plan open: found on the build under it, or on the plan.
+        let saved = now();
+        let plan = crate::pob_calc::plan_file(&cache.path().join("pob-calc"), &build);
+        std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
+        std::fs::write(&plan, "the plan").unwrap();
+        assert_eq!(read_back(old("")), saved);
+        assert_eq!(read_back(old("the plan")), now());
+        std::fs::remove_file(&plan).unwrap();
+
+        // The build changed, or is gone: its own hash stays, none of today's.
+        std::fs::write(&build, text.replace("90", "91")).unwrap();
+        assert_eq!(read_back(old("")), old(""));
+        std::fs::remove_file(&build).unwrap();
+        assert_eq!(read_back(old("")), old(""));
     }
 
     /// The prices (fetched each run) don't make another search; a budget

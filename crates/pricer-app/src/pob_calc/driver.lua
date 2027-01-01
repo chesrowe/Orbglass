@@ -7297,6 +7297,16 @@ function full_rage.optimize(req)
 	-- one place, from inside ops.optimize, after it is defined.
 	local long_fns = {}
 	local b = build()
+	-- PoB's list of uniques, read before anything is changed. Reading it
+	-- runs PoB's frames, and a frame brings the build's skills up to date:
+	-- with an item that grants one taken off by then, its group goes and
+	-- every group after it moves up one. The search knows the main skill and
+	-- the rotation's steps by their group's number, so each step was then
+	-- looked for in the wrong group, found gone, and dealt nothing. That is
+	-- how a worker handed Ches's seed (another dagger, then a unique flask)
+	-- had 5,459,757 down to 0.6, and searched from there for a night
+	-- (2027-01-01). Once it is read no frame runs until the search is over.
+	if not req.dry then unique_db() end
 	pick_main(b, main_asked(req))
 	-- One rotation played over both weapon sets (Ches, 2026-12-29: his traps
 	-- are thrown from set 2 before the boss wakes, the fight is in set 1).
