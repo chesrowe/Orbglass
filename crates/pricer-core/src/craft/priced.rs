@@ -441,6 +441,35 @@ impl Hits {
         Hits::of(&locals_of(lines))
     }
 
+    /// Of a modifier's rolls, for a craft's thousands of results, whose lines
+    /// aren't written out. By the game's names for the stats, the same lines'.
+    pub fn of_rolls<'a>(rolls: impl Iterator<Item = (&'a str, i64)>) -> Hits {
+        let mut h = Hits::default();
+        for (stat, v) in rolls {
+            let v = v as f64;
+            match stat {
+                "local_minimum_added_physical_damage" | "local_maximum_added_physical_damage" => {
+                    h.phys += v / 2.0;
+                }
+                "local_minimum_added_fire_damage"
+                | "local_maximum_added_fire_damage"
+                | "local_minimum_added_cold_damage"
+                | "local_maximum_added_cold_damage"
+                | "local_minimum_added_lightning_damage"
+                | "local_maximum_added_lightning_damage" => h.ele += v / 2.0,
+                "local_physical_damage_+%" => h.phys_inc += v,
+                "local_attack_speed_+%" => h.speed_inc += v,
+                _ => {}
+            }
+        }
+        h
+    }
+
+    /// Whether the modifier does anything for the weapon's damage per second.
+    pub fn any(&self) -> bool {
+        *self != Hits::default()
+    }
+
     fn and(self, o: Hits) -> Hits {
         Hits {
             phys: self.phys + o.phys,
@@ -509,6 +538,35 @@ impl Weapon {
 mod tests {
     use super::*;
     use crate::parse::parse;
+
+    /// A craft's results are told by their rolls, the listings by their lines:
+    /// the two must say the same of a modifier, or one's prices would say
+    /// nothing of the other.
+    #[test]
+    fn rolls_and_lines_say_the_same_of_a_weapon() {
+        let same = |rolls: &[(&str, i64)], line: &str| {
+            let hits = Hits::of_rolls(rolls.iter().copied());
+            assert!(hits.any(), "{line}");
+            assert_eq!(hits, Hits::of_lines([line].into_iter()), "{line}");
+        };
+        for kind in ["Physical", "Fire", "Cold", "Lightning"] {
+            let stat = |end: &str| format!("local_{end}_added_{}_damage", kind.to_lowercase());
+            let (min, max) = (stat("minimum"), stat("maximum"));
+            let line = format!("Adds 21 to 34 {kind} Damage");
+            same(&[(&min, 21), (&max, 34)], &line);
+        }
+        same(
+            &[("local_physical_damage_+%", 80)],
+            "80% increased Physical Damage",
+        );
+        same(
+            &[("local_attack_speed_+%", 12)],
+            "12% increased Attack Speed",
+        );
+        // An amulet's, which no weapon's own damage has.
+        let other = [("physical_damage_+%", 20), ("attack_speed_+%", 5)];
+        assert!(!Hits::of_rolls(other.into_iter()).any());
+    }
 
     /// Taken apart and put together again, a weapon does what the trade site's
     /// rule says of the copy; and with a modifier less, what it did without.

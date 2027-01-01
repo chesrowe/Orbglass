@@ -15,6 +15,14 @@
 //! levels of melee skills that Ches, one orb later, sold for 13 Divine Orbs was
 //! 7 Exalted Orbs by the ratings, and 319 by a trade search.
 //!
+//! Daggers, 688 of them (2027-01-01), are paid for by their damage per second:
+//! 331 the app had seen went from 13 times off to 2.5, and their rank
+//! correlation from 0.43 to 0.83. A weapon's table holds what its physical and
+//! elemental damage add ([`PDPS`], [`EDPS`]), and nothing for the modifiers that
+//! make it up, which would count twice. Each modifier for itself was 3.5 times
+//! off, as added and increased damage multiply, and the two kinds of damage in
+//! one sum 3.8: physical is paid for more.
+//!
 //! What was tried, and what it came to:
 //!
 //! - **By the square of the rating, not the rating.** A top tier is paid for,
@@ -63,6 +71,27 @@ pub struct PaidFor {
 /// The rating the table's numbers are for: a good modifier's.
 const RATED: f64 = 6.0;
 
+/// A weapon's physical damage per second, as a kind of its own in the table of
+/// one: what the first 100 add.
+pub(super) const PDPS: &str = "Weapon PhysicalDps";
+/// Its elemental damage per second, the same.
+pub(super) const EDPS: &str = "Weapon ElementalDps";
+
+/// Up to here each further 100 damage per second is worth more than the last.
+/// Beyond, the daggers' sellers ask about twice as much for 150 more, where the
+/// square alone made it 25 times and put the best ones at 400 Divine Orbs.
+const DPS_STEEP: f64 = 400.0;
+/// What 100 more add beyond, of what the first 100 add.
+const DPS_BEYOND: f64 = 2.0;
+
+/// Damage per second as the rating the sums take it for, which they square: 100
+/// counts as a good modifier's.
+fn dps_worth(dps: f64) -> f64 {
+    let steep = (dps.min(DPS_STEEP) / 100.0).powi(2);
+    let beyond = (dps - DPS_STEEP).max(0.0) / 100.0 * DPS_BEYOND;
+    (steep + beyond).sqrt() * RATED
+}
+
 /// A modifier's kind as the table names it: the game's families, and its side,
 /// since rarity as a prefix and as a suffix are two.
 pub(super) fn kind(affix: Affix, families: &[String]) -> String {
@@ -85,6 +114,7 @@ impl PaidFor {
             [
                 include_str!("../../../../data/prices/accessory.ring.json"),
                 include_str!("../../../../data/prices/accessory.amulet.json"),
+                include_str!("../../../../data/prices/weapon.dagger.json"),
             ]
             .map(|table| serde_json::from_str(table).expect("a test reads them"))
             .into()
@@ -102,6 +132,16 @@ impl PaidFor {
             .collect();
         let known = kinds.iter().filter(|k| self.kinds.contains_key(*k));
         !kinds.is_empty() && known.count() * 2 >= kinds.len()
+    }
+
+    /// Whether it is a weapon's, told by its damage.
+    pub(super) fn by_dps(&self) -> bool {
+        self.kinds.contains_key(PDPS)
+    }
+
+    /// What a weapon's physical and elemental damage per second add.
+    pub(super) fn of_dps(&self, (phys, ele): (f64, f64)) -> f64 {
+        self.adds(PDPS, dps_worth(phys)) + self.adds(EDPS, dps_worth(ele))
     }
 
     /// What a modifier of this kind and rating adds.
@@ -129,7 +169,7 @@ mod tests {
         assert!(life(6.5) > life(3.3) * 3.0);
         assert!(rings.start < 0.0);
         assert_eq!(rings.adds("Prefix Unheard", 6.0), rings.other);
-        assert!(PaidFor::of("weapon.dagger").is_none(), "not learned yet");
+        assert!(PaidFor::of("weapon.bow").is_none(), "not learned yet");
     }
 
     #[test]
@@ -146,12 +186,36 @@ mod tests {
         assert!(levels > 5.0 * amulets.adds("Prefix IncreasedAccuracy", 3.0));
     }
 
+    #[test]
+    fn the_daggers_table_is_sane() {
+        let daggers = PaidFor::of("weapon.dagger").unwrap();
+        for (kind, adds) in &daggers.kinds {
+            assert!((0.0..12.0).contains(adds), "{kind}: {adds}");
+        }
+        // What the damage counts already counts for nothing by itself.
+        assert!(daggers.by_dps() && !PaidFor::of("accessory.ring").unwrap().by_dps());
+        for kind in [
+            "Prefix LocalPhysicalDamagePercent",
+            "Prefix PhysicalDamage",
+            "Suffix IncreasedAttackSpeed",
+        ] {
+            assert_eq!(daggers.adds(kind, 6.0), 0.0, "{kind}");
+        }
+        // 400 physical damage per second asks many times what 200 does, and
+        // levels of skills are paid for besides.
+        let more = daggers.of_dps((400.0, 50.0)) - daggers.of_dps((200.0, 50.0));
+        assert!(more > 5f64.ln(), "{more}");
+        assert!(daggers.adds("Suffix IncreaseSocketedGemLevel", 10.0) > 1.0);
+    }
+
     /// One listing to learn from.
     struct Seen {
         seller: String,
         mods: Vec<(String, f64)>,
         /// The kinds among them that an essence or an alloy put there.
         crafted: Vec<String>,
+        /// The kinds among them that a weapon's damage counts already.
+        hits: Vec<String>,
         /// The logarithm of its price.
         price: f64,
     }
@@ -224,6 +288,7 @@ mod tests {
         // And a mod the game's files don't have has no families to go by.
         let told = |k: &str| often[k].0 >= OFTEN && !k.ends_with(' ') && !crafted(k);
         let kinds = kinds.iter().zip(adds).filter(|(k, _)| told(k));
+        let hits = seen.iter().flat_map(|s| &s.hits).map(|k| (k.clone(), 0.0));
         PaidFor {
             start,
             other: USUAL,
@@ -233,6 +298,7 @@ mod tests {
                     let most = if n < WELL_KNOWN { MOST / best } else { adds };
                     (k.to_string(), adds.min(most))
                 })
+                .chain(hits)
                 .collect(),
             ..PaidFor::default()
         }
@@ -294,6 +360,7 @@ mod tests {
                 };
                 Seen {
                     seller: String::new(),
+                    hits: Vec::new(),
                     crafted,
                     mods,
                     price,
@@ -312,6 +379,7 @@ mod tests {
                 seller: String::new(),
                 mods: s.mods.clone(),
                 crafted: Vec::new(),
+                hits: Vec::new(),
                 price: found.says(&s.mods) * 2.0 + 1.0,
             })
             .collect();
@@ -375,15 +443,31 @@ mod tests {
                 m.id.as_ref()
                     .is_some_and(|id| essences.contains(&id) && !rolls(id))
             };
+            // A weapon's damage in place of the modifiers it comes from.
+            let mut mods = Vec::new();
+            let mut hits = Vec::new();
+            if let Some(dps) = bench.dps(&item, None) {
+                mods.push((PDPS.to_owned(), dps_worth(dps.0)));
+                mods.push((EDPS.to_owned(), dps_worth(dps.1)));
+            }
+            for m in &item.mods {
+                let (kind, worth) = bench.kind_of(m);
+                if item.weapon.is_some() && bench.hits(m).any() {
+                    hits.push(kind);
+                } else {
+                    mods.push((kind, worth));
+                }
+            }
             Some(Seen {
                 seller,
+                hits,
                 crafted: item
                     .mods
                     .iter()
                     .filter(from_one)
                     .map(|m| bench.kind_of(m).0)
                     .collect(),
-                mods: item.mods.iter().map(|m| bench.kind_of(m)).collect(),
+                mods,
                 price: price.max(0.5).ln(),
             })
         };
