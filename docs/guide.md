@@ -835,6 +835,12 @@ up. The app never types it into the game itself.
     least one mod you want** go by the marks of the price panel's waystone
     check. Add to or take from either list here or there; it is the same
     list. The panel's "Find waystones in your stash..." opens this page.
+- **Tablets:** tick the kinds you are after (none ticked is all of them), the
+  least uses left, and the modifiers you want, each with the least roll you'd
+  take. What every tablet can have is listed first, then each kind's own.
+  Choose whether a tablet needs any one of the modifiers or all. Hover a
+  modifier to read the game's own line. Unique tablets' own modifiers aren't
+  in the list.
 - **Gear and vendors:** movement speed, life, resistances, attributes, skill
   levels and more, each with the least you'd take, and whether an item needs
   any one of them or all.

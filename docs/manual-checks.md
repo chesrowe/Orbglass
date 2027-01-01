@@ -1373,6 +1373,12 @@ Its list is a tab of Progress, beside the Road to 100.
 - [ ] In game, paste the waystone search over a tab of waystones: exactly
       the ones with that much item rarity and no mod you avoid light up.
 - [ ] The same at a vendor with movement speed 10% or more.
+- [ ] (Harness, `stash_search_tablets`) The Tablets page: kinds of tablet,
+      modifiers any or all, and Copy.
+- [ ] In game, paste a tablet search over a tab of tablets: the right kinds
+      with the right modifiers light up. Try **Monster effectiveness** alone
+      too: an Abyss tablet with only "Abyssal Monsters have...
+      Effectiveness" must stay dark.
 
 ### Check-up window
 
